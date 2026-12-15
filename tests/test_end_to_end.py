@@ -215,6 +215,35 @@ def test_preview_and_detection(server):
     assert suggestions["suggestions"][0]["count"] == 8
 
 
+def test_smart_mode_stays_on_fast_for_a_plain_page(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop", "mode": "auto"}).json()
+    assert result["suggestions"][0]["count"] == 6
+    assert result["engine"]["mode"] == "http"
+    assert "fast" in result["engine"]["reason"].lower() or "no browser needed" in result["engine"]["reason"].lower()
+
+
+def test_smart_mode_escalates_to_browser_for_a_javascript_page(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop-js", "mode": "auto"}).json()
+    assert result["engine"]["mode"] == "browser"
+    assert "javascript" in result["engine"]["reason"].lower()
+    assert result["suggestions"], "Browser mode should have found the JS-rendered product cards"
+    assert result["suggestions"][0]["count"] == 6
+
+
+def test_smart_mode_reports_a_block_without_switching_engines(server):
+    response = server.client.post("/api/detect", json={"start_url": server.url + "/demo/blocked", "mode": "auto"})
+    assert response.status_code == 422
+    assert "CAPTCHA" in response.json()["detail"]
+
+
+def test_smart_mode_still_respects_robots_txt(server):
+    response = server.client.post("/api/detect", json={"start_url": server.url + "/demo/private", "mode": "auto"})
+    assert response.status_code == 422
+    assert "robots.txt" in response.json()["detail"]
+
+
 def test_other_websites_cannot_change_data(server):
     plain = httpx.post(f"{server.url}/api/scrapers", json={}, trust_env=False)
     assert plain.status_code == 403

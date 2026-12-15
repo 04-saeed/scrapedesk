@@ -239,3 +239,24 @@ def looks_like_challenge(html: str) -> bool:
         body = Selector(text=html).css("body")
         return not body or len(visible_text(body[0].root)) < 400
     return False
+
+
+# Common markers of a JavaScript framework's empty "shell" page: real content gets
+# filled in by a script after the page loads, so a plain HTTP fetch never sees it.
+SPA_SHELL_MARKERS = ('id="root"', "id='root'", 'id="app"', "id='app'", "ng-version", "data-reactroot", "__next")
+
+
+def looks_js_rendered(html: str) -> bool:
+    """True if a plain HTTP fetch probably won't see this page's real content -
+    an (almost) empty shell that a JavaScript framework fills in client-side.
+
+    Used by Smart Mode to decide whether Browser mode is technically necessary.
+    """
+    lowered = html.lower()
+    body = Selector(text=html).css("body")
+    text_length = len(visible_text(body[0].root)) if body else 0
+    if text_length >= 200:
+        return False
+    # Sparse text plus any script at all is enough: a real content page this
+    # short wouldn't be a useful scraping target anyway, framework or not.
+    return any(marker in lowered for marker in SPA_SHELL_MARKERS) or "<script" in lowered

@@ -303,7 +303,7 @@ async function runsPage(id) {
 /* ---------------------------------------------------------------- scraper builder */
 
 const newDraft = () => ({
-  name: '', start_url: '', mode: 'http', obey_robots: true, use_proxy: false, scroll_times: 0,
+  name: '', start_url: '', mode: 'auto', obey_robots: true, use_proxy: false, scroll_times: 0,
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
@@ -417,9 +417,18 @@ async function builderPage(id, scraperId) {
     renderPreview(suggestion.rows, suggestion.count);
   }
 
-  function showSuggestions(list) {
+  const engineNote = h('p', { class: 'hint', hidden: true });
+  const ENGINE_LABELS = { http: 'Fast', browser: 'Browser', api: 'JSON/API extraction', file: 'File import' };
+  function showEngineNote(engine) {
+    engineNote.hidden = !engine;
+    if (engine) engineNote.textContent = `Smart Mode picked ${ENGINE_LABELS[engine.mode] ?? engine.mode}: ${engine.reason}`;
+  }
+
+  function showSuggestions(list, engine) {
     if (!list.length) {
-      suggestions.replaceChildren(h('p', { class: 'hint', text: 'No repeating list or table found here. Try Browser mode, or type the selectors yourself below.' }));
+      // An engine note (Smart Mode) already explains why nothing was found; don't repeat it.
+      suggestions.replaceChildren(engine ? '' : h('p', { class: 'hint', text:
+        'No repeating list or table found here. Try Browser mode, or type the selectors yourself below.' }));
       return;
     }
     const titles = { table: 'Table', list: 'Repeating list', ai: 'AI suggestion' };
@@ -446,7 +455,14 @@ async function builderPage(id, scraperId) {
         draft.name = new URL(draft.start_url).hostname.replace(/^www\./, '');
         controls.name.value = draft.name;
       }
-      showSuggestions(result.suggestions);
+      // Smart Mode resolved to a concrete engine - show the radio that is actually in effect.
+      if (result.engine && (result.engine.mode === 'http' || result.engine.mode === 'browser')) {
+        draft.mode = result.engine.mode;
+        controls[`mode_${result.engine.mode}`].checked = true;
+        showBrowserOptions();
+      }
+      showEngineNote(result.engine);
+      showSuggestions(result.suggestions, result.engine);
     });
   };
 
@@ -476,7 +492,8 @@ async function builderPage(id, scraperId) {
     h('div', { class: 'step-body' },
       h('h2', { text: 'The page' }),
       h('div', { class: 'address' }, input('start_url', { type: 'url', class: 'mono', placeholder: 'https://example.com/products', 'aria-label': 'Page address' }), findButton),
-      h('div', { class: 'modes' }, modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript')),
+      h('div', { class: 'modes' }, modeChoice('auto', 'Smart: looks at the page and picks Fast or Browser (recommended)'),
+        modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript')),
       h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
         practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'), practice('Job table', '/demo/jobs', 'http')),
       h('details', {}, h('summary', { text: 'Loading options' }),
@@ -485,6 +502,7 @@ async function builderPage(id, scraperId) {
           h('div', { class: 'step-body' },
             checkbox('obey_robots', 'Follow the site’s robots.txt rules'),
             checkbox('use_proxy', meta.proxy_configured ? 'Send requests through the proxy' : 'Use a proxy (add PROXY_URL to .env first)', { disabled: !meta.proxy_configured })))),
+      engineNote,
       suggestions));
 
   // Step 2: the data
@@ -553,6 +571,9 @@ async function builderPage(id, scraperId) {
   function showBrowserOptions() { loadMore.hidden = draft.mode !== 'browser'; }
 
   const save = (button, andRun) => ready() && busy(button, 'Saving…', async () => {
+    // Smart Mode resolves to a concrete engine when "Find data" runs; if it never
+    // did (selectors typed by hand), fall back to Fast rather than saving "auto".
+    if (draft.mode === 'auto') draft.mode = 'http';
     const scraper = scraperId
       ? await api(`/scrapers/${scraperId}`, { method: 'PUT', body: draft })
       : await api('/scrapers', { method: 'POST', body: draft });

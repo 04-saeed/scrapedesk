@@ -37,7 +37,9 @@ class PageSource(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     start_url: str = Field(max_length=2000)
-    mode: Literal["http", "browser"] = "http"
+    # "auto" (Smart Mode) is only meaningful while finding data - resolved to a
+    # concrete engine before anything is saved, see ScraperConfig.mode below.
+    mode: Literal["http", "browser", "auto"] = "auto"
     obey_robots: bool = True
     use_proxy: bool = False
     scroll_times: int = Field(default=0, ge=0, le=50)
@@ -52,8 +54,13 @@ class PageSource(BaseModel):
 
 
 class ScraperConfig(PageSource):
-    """A saved scraper."""
+    """A saved scraper. Unlike PageSource, mode is always concrete: Smart Mode
 
+    resolves "auto" to a real engine before a scraper is ever saved, so every run
+    is repeatable and the dashboard always shows which engine is actually used.
+    """
+
+    mode: Literal["http", "browser"] = "http"
     name: str = Field(default="Untitled scraper", max_length=100)
     item_selector: str = Field(min_length=1, max_length=500)
     fields: list[FieldRule] = Field(min_length=1, max_length=40)

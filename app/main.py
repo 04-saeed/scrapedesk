@@ -18,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, compare, config, db, export
 from app.demo.routes import router as demo_router
-from app.engine import ai
+from app.engine import ai, smart
 from app.engine.detect import detect
 from app.engine.extract import extract_rows, extract_rows_with_links
 from app.jobs import Dispatcher, FetchError, fetch_page
@@ -78,6 +78,21 @@ def load(source, wait_for: str = "") -> dict:
         return fetch_page(source, wait_for)
     except FetchError as error:
         raise HTTPException(422, str(error)) from error
+
+
+def smart_fetch(source) -> tuple[dict, smart.SmartDecision | None]:
+    """Load a page, resolving mode="auto" (Smart Mode) to a concrete engine first.
+
+    An explicit http/browser request is untouched: no probing, no extra fetch.
+    A blocked or CAPTCHA'd probe is left blocked - never retried under another engine.
+    """
+    if source.mode != "auto":
+        return load(source), None
+    page = load(source.model_copy(update={"mode": "http"}))
+    decision = smart.decide(page["status"], page.get("content_type", ""), page["url"], page["html"])
+    if decision.mode == "browser":
+        page = load(source.model_copy(update={"mode": "browser"}))
+    return page, decision
 
 
 def next_run_time(settings: ScraperConfig) -> str | None:
@@ -150,8 +165,12 @@ def run_scraper(scraper_id: int):
 
 @app.post("/api/detect")
 def detect_fields(source: DetectRequest):
-    page = load(source)
-    return {"suggestions": detect(page["html"], page["url"])}
+    page, decision = smart_fetch(source)
+    suggestions = detect(page["html"], page["url"]) if not decision or decision.mode in ("http", "browser") else []
+    response = {"suggestions": suggestions}
+    if decision:
+        response["engine"] = {"mode": decision.mode, "reason": decision.reason, "classification": decision.classification}
+    return response
 
 
 PREVIEW_DETAIL_LIMIT = 3  # how many detail pages "Test on first page" will actually fetch
@@ -183,7 +202,9 @@ def preview(settings: ScraperConfig):
 def ai_suggest(source: AIRequest):
     if not ai.available():
         raise HTTPException(409, "AI is not set up. Add AI_BASE_URL and AI_MODEL to the .env file.")
-    page = load(source)
+    page, decision = smart_fetch(source)
+    if decision and decision.mode not in ("http", "browser"):
+        raise HTTPException(409, decision.reason)
     try:
         suggestion = ai.suggest(page["html"], source.wanted)
     except httpx.HTTPStatusError as error:

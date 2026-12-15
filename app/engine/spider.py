@@ -148,11 +148,17 @@ class ListingSpider(scrapy.Spider):
 
     def parse(self, response):
         self.visited.add(response.url)
+        content_type = response.headers.get("Content-Type", b"").decode("latin-1", "replace")
         if not hasattr(response, "text"):
+            if self.fetch_only:  # a binary response (PDF, ZIP, spreadsheet...) is still a valid probe result
+                self.outcome.page = {"url": response.url, "status": response.status, "html": "",
+                                      "content_type": content_type}
+                return
             self.outcome.error = "That address did not return a web page."
             return
         if self.fetch_only:
-            self.outcome.page = {"url": response.url, "status": response.status, "html": response.text}
+            self.outcome.page = {"url": response.url, "status": response.status, "html": response.text,
+                                  "content_type": content_type}
             return
         if response.status >= 400:
             self.report_status(response.status, response.text)

@@ -9,7 +9,8 @@ from app import config
 from app import compare, export
 from app.engine.ai import parse_reply, simplify_html
 from app.engine.detect import detect
-from app.engine.extract import extract_rows, extract_rows_with_links, find_next_url, looks_like_challenge
+from app.engine.extract import extract_rows, extract_rows_with_links, find_next_url, looks_js_rendered, looks_like_challenge
+from app.engine.smart import decide
 from app.models import FieldRule, ScraperConfig
 
 PAGE = """
@@ -121,6 +122,46 @@ def test_full_title_is_used_when_link_text_is_cut_off():
     best = detect(books, "https://a.test")[0]
     assert "A long book title 1" in best["rows"][0].values()
     assert "A long ..." not in best["rows"][0].values()
+
+
+SPA_SHELL = '<html><body><div id="root"></div><script src="bundle.js"></script></body></html>'
+
+
+def test_js_shell_pages_are_recognised():
+    assert looks_js_rendered(SPA_SHELL)
+    assert not looks_js_rendered(PAGE)  # the fixture page already has real content
+
+
+def test_smart_mode_stays_on_http_when_a_list_is_found():
+    decision = decide(200, "text/html", "https://a.test/list", PAGE)
+    assert decision.mode == "http" and decision.classification == "list"
+
+
+def test_smart_mode_switches_to_browser_for_a_js_shell():
+    decision = decide(200, "text/html", "https://a.test/app", SPA_SHELL)
+    assert decision.mode == "browser" and decision.classification == "js_rendered"
+    assert "javascript" in decision.reason.lower()
+
+
+def test_smart_mode_recognises_json_and_downloadable_files():
+    json_decision = decide(200, "application/json", "https://a.test/api/items", '{"items": []}')
+    assert json_decision.mode == "api" and json_decision.classification == "json"
+
+    file_decision = decide(200, "application/pdf", "https://a.test/report.pdf", "")
+    assert file_decision.mode == "file" and file_decision.classification == "file"
+
+    csv_decision = decide(200, "text/plain", "https://a.test/export.csv", "a,b\n1,2\n")
+    assert csv_decision.mode == "file" and csv_decision.classification == "file"
+
+
+def test_smart_mode_never_escalates_a_block_to_try_another_engine():
+    challenge = "<title>Just a moment...</title>"
+    decision = decide(503, "text/html", "https://a.test/", challenge)
+    assert decision.mode == "http" and decision.classification == "blocked"
+    assert "does not switch engines" in decision.reason
+
+    forbidden = decide(403, "text/html", "https://a.test/", "<p>Forbidden</p>")
+    assert forbidden.classification == "blocked"
 
 
 def test_comparison_reports_added_removed_and_changed():
