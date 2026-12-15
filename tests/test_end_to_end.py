@@ -109,6 +109,48 @@ def test_deleting_a_scraper_removes_its_runs(server):
     assert server.client.get(f"/api/runs/{run_id}").status_code == 404
 
 
+def test_deleting_a_scraper_with_an_active_run_removes_its_log_file(server):
+    scraper = create(server, "/demo/shop", delay=20)
+    run_id = server.client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
+    for _ in range(50):  # wait for the worker to actually start, so its log file exists
+        if server.client.get(f"/api/runs/{run_id}").json()["status"] == "running":
+            break
+        time.sleep(0.2)
+    log_path = server.database.parent / "logs" / f"run_{run_id}.log"
+    assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    assert not log_path.exists(), "the log file of a run stopped by deletion should not be left behind"
+
+
+def test_overlapping_schedule_does_not_drift_or_skip(server):
+    scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
+    with sqlite3.connect(server.database) as database:
+        config_json = database.execute("SELECT config FROM scrapers WHERE id = ?", (scraper,)).fetchone()[0]
+        database.execute(
+            "INSERT INTO runs (scraper_id, config, source, status, created_at, started_at) "
+            "VALUES (?, ?, 'manual', 'running', '2000-01-01T00:00:00', '2000-01-01T00:00:00')",
+            (scraper, config_json))
+        database.execute("UPDATE scrapers SET next_run_at = '2000-01-01T00:00:00' WHERE id = ?", (scraper,))
+
+    time.sleep(1.5)  # a few dispatcher ticks while the fake run looks active
+    with sqlite3.connect(server.database) as database:
+        count = database.execute("SELECT COUNT(*) FROM runs WHERE scraper_id = ?", (scraper,)).fetchone()[0]
+        next_run_at = database.execute("SELECT next_run_at FROM scrapers WHERE id = ?", (scraper,)).fetchone()[0]
+    assert count == 1, "no second run should be queued while one is still active"
+    assert next_run_at == "2000-01-01T00:00:00", "the schedule must not advance while the run is still active"
+
+    with sqlite3.connect(server.database) as database:
+        database.execute("UPDATE runs SET status = 'completed' WHERE scraper_id = ? AND status = 'running'", (scraper,))
+    runs = []
+    for _ in range(100):
+        runs = server.client.get("/api/runs", params={"scraper_id": scraper}).json()
+        if len(runs) > 1 and runs[0]["status"] == "completed":
+            break
+        time.sleep(0.3)
+    assert len(runs) == 2, runs
+    next_run_at = server.client.get(f"/api/scrapers/{scraper}").json()["next_run_at"]
+    assert next_run_at > "2000-01-01T00:00:00"
+
+
 def test_arabic_text_survives_the_round_trip(server):
     original = server.products.read_text(encoding="utf-8")
     try:

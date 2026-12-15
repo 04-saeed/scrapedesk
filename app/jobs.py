@@ -116,6 +116,25 @@ class Dispatcher:
                 process.terminate()
                 self.stopping[run_id] = time.monotonic()
 
+    def stop_and_wait(self, run_id: int, timeout: float = 10) -> None:
+        """Like stop(), but blocks until the worker process has actually exited.
+
+        Used before deleting a scraper: its run's log file would otherwise still be
+        open on Windows, and the delete would silently leave it behind on disk.
+        """
+        with self.lock:
+            db.finish_run(run_id, "stopped", "Stopped by you.")
+            process = self.processes.pop(run_id, None)
+            self.stopping.pop(run_id, None)
+            if not process:
+                return
+            process.terminate()
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
     def _collect_finished(self) -> None:
         for run_id, process in list(self.processes.items()):
             if process.poll() is None:
@@ -129,7 +148,9 @@ class Dispatcher:
 
     def _queue_scheduled(self) -> None:
         for scraper in db.due_scrapers():
-            self.queue(scraper, "schedule")
+            if db.active_run(scraper["id"]):
+                continue  # still running: try again next tick, don't push the schedule forward
+            db.create_run(scraper["id"], scraper["config"], "schedule")
             db.set_next_run(scraper["id"], db.now(scraper["config"]["schedule_minutes"]))
 
     def _start_queued(self) -> None:
