@@ -15,7 +15,7 @@ class FieldRule(BaseModel):
 
     name: str = Field(min_length=1, max_length=60)
     selector: str = Field(default="", max_length=500)
-    type: Literal["text", "link", "image", "attribute"] = "text"
+    type: Literal["text", "link", "image", "attribute", "email", "phone"] = "text"
     attribute: str = Field(default="", max_length=60)
 
     @field_validator("selector")
@@ -64,8 +64,12 @@ class ScraperConfig(PageSource):
     delay: float = Field(default=1.0, ge=0, le=60)
     schedule_minutes: int = Field(default=0, ge=0, le=60 * 24 * 30)
     key_field: str = Field(default="", max_length=60)
+    # Deep scraping: follow each item's own link to a detail page and merge its fields in.
+    detail_link_selector: str = Field(default="", max_length=500)
+    detail_fields: list[FieldRule] = Field(default_factory=list, max_length=40)
+    detail_depth: int = Field(default=0, ge=0, le=1)  # 0 = off, 1 = follow one hop to the detail page
 
-    @field_validator("item_selector", "next_selector")
+    @field_validator("item_selector", "next_selector", "detail_link_selector")
     @classmethod
     def valid_selector(cls, value):
         check_selector(value)
@@ -79,12 +83,22 @@ class ScraperConfig(PageSource):
     @model_validator(mode="after")
     def consistent(self):
         names = [field.name for field in self.fields]
+        detail_names = [field.name for field in self.detail_fields]
         if len(names) != len(set(names)):
             raise ValueError("Each field needs a different name")
+        if len(detail_names) != len(set(detail_names)):
+            raise ValueError("Each detail-page field needs a different name")
+        reserved = {"source_url", "scraped_at"}
+        if reserved & set(names) or reserved & set(detail_names):
+            raise ValueError("'source_url' and 'scraped_at' are added automatically and can't be used as a field name")
         if self.key_field and self.key_field not in names:
             raise ValueError("The key field must be one of the fields")
         if 0 < self.schedule_minutes < 15:
             raise ValueError("Scheduled runs must be at least 15 minutes apart")
+        if self.detail_depth and not self.detail_link_selector:
+            raise ValueError("Set a detail-page link selector, or turn crawl depth back to 0")
+        if self.detail_fields and not self.detail_link_selector:
+            raise ValueError("Detail-page fields need a detail-page link selector")
         return self
 
 

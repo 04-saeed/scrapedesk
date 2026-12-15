@@ -306,13 +306,60 @@ const newDraft = () => ({
   name: '', start_url: '', mode: 'http', obey_robots: true, use_proxy: false, scroll_times: 0,
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
-  schedule_minutes: 0, key_field: '',
+  schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
 });
+
+const FIELD_TYPES = [['text', 'Text'], ['link', 'Link address'], ['image', 'Image address'],
+  ['email', 'Email address'], ['phone', 'Phone number'], ['attribute', 'HTML attribute']];
+
+// One editable list of columns (listing fields, or detail-page fields). Renaming or
+// removing a row re-renders only through onChange, so typing a name never loses focus.
+function fieldEditor(list, { labelPrefix, onChange = () => {} } = {}) {
+  const container = h('div');
+  function fieldRow(field, index) {
+    const bind = (key, attributes) => {
+      const node = h('input', { ...attributes, value: field[key] });
+      node.addEventListener('input', () => {
+        field[key] = node.value.trim();
+        if (key === 'name') onChange();
+      });
+      return node;
+    };
+    const type = h('select', {
+      'aria-label': `${labelPrefix} ${index + 1}: read as`, value: field.type,
+      onchange: () => { field.type = type.value; render(); },
+    }, FIELD_TYPES.map(([value, text]) => h('option', { value, text })));
+    return h('div', { class: 'field-row' },
+      bind('name', { 'aria-label': `${labelPrefix} ${index + 1}: name` }),
+      bind('selector', { class: 'mono', 'aria-label': `${labelPrefix} ${index + 1}: selector`, placeholder: 'empty means the whole item' }),
+      type,
+      h('button', { class: 'btn small', type: 'button', 'aria-label': `Remove ${field.name || 'column'}`, text: '✕',
+        onclick: () => { list.splice(index, 1); render(); } }),
+      field.type === 'attribute' && h('div', { class: 'extra' },
+        bind('attribute', { class: 'mono', placeholder: 'attribute name, for example data-id', 'aria-label': `${labelPrefix} ${index + 1}: attribute name` })));
+  }
+  function render() {
+    container.replaceChildren(
+      list.length ? h('div', { class: 'field-row field-head', 'aria-hidden': 'true' },
+        ['Column name', 'Selector inside one item (CSS or XPath)', 'Read as', ''].map(text => h('span', { text }))) : '',
+      ...list.map(fieldRow));
+    onChange();
+  }
+  render();
+  return {
+    node: container, render,
+    add: () => { list.push({ name: `column_${list.length + 1}`, selector: '', type: 'text', attribute: '' }); render(); },
+  };
+}
 
 async function builderPage(id, scraperId) {
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
   const draft = saved ? structuredClone(saved.config) : newDraft();
+  // Scrapers saved before deep scraping existed won't have these keys yet.
+  draft.detail_link_selector ??= '';
+  draft.detail_fields ??= [];
+  draft.detail_depth ??= 0;
   const controls = {};  // inputs that other code needs to update
 
   const input = (key, attributes = {}) => {
@@ -338,7 +385,6 @@ async function builderPage(id, scraperId) {
 
   const suggestions = h('div', { class: 'suggestions', 'aria-live': 'polite' });
   const preview = h('div', { class: 'step-body', 'aria-live': 'polite' });
-  const fieldList = h('div');
   const keySelect = h('select', { onchange: () => { draft.key_field = keySelect.value; } });
 
   function renderKeyOptions() {
@@ -349,51 +395,25 @@ async function builderPage(id, scraperId) {
     keySelect.value = draft.key_field;
   }
 
-  function fieldRow(field, index) {
-    const bind = (key, attributes) => {
-      const node = h('input', { ...attributes, value: field[key] });
-      node.addEventListener('input', () => {
-        field[key] = node.value.trim();
-        if (key === 'name') renderKeyOptions();
-      });
-      return node;
-    };
-    const type = h('select', {
-      'aria-label': `Column ${index + 1}: read as`, value: field.type,
-      onchange: () => { field.type = type.value; renderFields(); },
-    },
-      [['text', 'Text'], ['link', 'Link address'], ['image', 'Image address'], ['attribute', 'HTML attribute']]
-        .map(([value, text]) => h('option', { value, text })));
-    return h('div', { class: 'field-row' },
-      bind('name', { 'aria-label': `Column ${index + 1}: name` }),
-      bind('selector', { class: 'mono', 'aria-label': `Column ${index + 1}: selector`, placeholder: 'empty means the whole item' }),
-      type,
-      h('button', { class: 'btn small', type: 'button', 'aria-label': `Remove column ${field.name}`, text: '✕', onclick: () => { draft.fields.splice(index, 1); renderFields(); } }),
-      field.type === 'attribute' && h('div', { class: 'extra' },
-        bind('attribute', { class: 'mono', placeholder: 'attribute name, for example data-id', 'aria-label': `Column ${index + 1}: attribute name` })));
-  }
+  const fieldsEditor = fieldEditor(draft.fields, { labelPrefix: 'Column', onChange: renderKeyOptions });
+  const detailFieldsEditor = fieldEditor(draft.detail_fields, { labelPrefix: 'Detail column' });
 
-  function renderFields() {
-    fieldList.replaceChildren(
-      h('div', { class: 'field-row field-head', 'aria-hidden': 'true' },
-        ['Column name', 'Selector inside one item (CSS or XPath)', 'Read as', ''].map(text => h('span', { text }))),
-      ...draft.fields.map(fieldRow));
-    renderKeyOptions();
-  }
-
-  function renderPreview(rows, count) {
+  function renderPreview(rows, count, detailLimit = 0) {
+    const columns = detailLimit ? [...draft.fields, ...draft.detail_fields] : draft.fields;
     preview.replaceChildren(
       h('p', {}, h('mark', { class: 'hl', text: `${count} ${count === 1 ? 'item' : 'items'}` }), ' found on the first page.',
         !count && ' Check the item selector, or try Browser mode if the page is built with JavaScript.'),
-      count ? dataTable(draft.fields.map(f => f.name), rows.slice(0, 5), draft.fields) : '');
+      detailLimit > 0 && count > 0 ? h('p', { class: 'hint', text:
+        `Detail-page columns are filled in for the first ${Math.min(detailLimit, count)} row(s) only, to keep the test quick.` }) : '',
+      count ? dataTable(columns.map(f => f.name), rows.slice(0, 5), columns) : '');
   }
 
   function choose(suggestion, button) {
     draft.item_selector = suggestion.item_selector;
-    draft.fields = structuredClone(suggestion.fields);
+    draft.fields.splice(0, draft.fields.length, ...structuredClone(suggestion.fields));
     controls.item_selector.value = draft.item_selector;
     suggestions.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
-    renderFields();
+    fieldsEditor.render();
     renderPreview(suggestion.rows, suggestion.count);
   }
 
@@ -484,20 +504,49 @@ async function builderPage(id, scraperId) {
   const testButton = h('button', {
     class: 'btn', type: 'button', text: 'Test on first page', onclick: () => ready() && busy(testButton, 'Testing…', async () => {
       const result = await api('/preview', { method: 'POST', body: draft });
-      renderPreview(result.rows, result.count);
+      renderPreview(result.rows, result.count, result.detail_preview_limit);
     }),
   });
+
+  // Deep scraping: follow each item's own link, and merge fields from that page in.
+  const detailLinkInput = h('input', {
+    class: 'mono', value: draft.detail_link_selector,
+    placeholder: 'selector for the link to the detail page, e.g. h3 a',
+  });
+  detailLinkInput.addEventListener('input', () => { draft.detail_link_selector = detailLinkInput.value.trim(); });
+  const detailEnabled = h('input', { type: 'checkbox' });
+  detailEnabled.checked = !!draft.detail_depth;
+  const detailBody = h('div', { class: 'step-body' },
+    labeled('Detail-page link selector', detailLinkInput, 'Found inside each item above - often the same selector as its title link'),
+    detailFieldsEditor.node,
+    h('button', { class: 'btn small', type: 'button', text: 'Add detail column', onclick: () => detailFieldsEditor.add() }));
+  function showDetailOptions() { detailBody.hidden = !detailEnabled.checked; }
+  detailEnabled.addEventListener('change', () => {
+    draft.detail_depth = detailEnabled.checked ? 1 : 0;
+    if (detailEnabled.checked && !draft.detail_link_selector) {
+      const likelyLink = draft.fields.find(f => f.type === 'link');
+      if (likelyLink) { draft.detail_link_selector = likelyLink.selector; detailLinkInput.value = likelyLink.selector; }
+    }
+    showDetailOptions();
+  });
+  showDetailOptions();
+  const detailSection = h('div', { class: 'step-body' },
+    h('label', { class: 'check' }, detailEnabled,
+      h('span', { text: 'Also open each item’s own page, to collect fields that aren’t on the listing (phone, email, address, …)' })),
+    detailBody);
+
   const dataStep = h('section', { class: 'step' },
     h('div', { class: 'step-number', text: '2' }),
     h('div', { class: 'step-body' },
       h('h2', { text: 'What to collect' }),
       meta.ai_enabled && h('div', { class: 'ask-ai' }, wanted, aiButton),
       labeled('Item selector', input('item_selector', { class: 'mono', placeholder: 'article.product' }), 'Matches each repeated block, such as one product or one table row'),
-      fieldList,
+      fieldsEditor.node,
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => { draft.fields.push({ name: `column_${draft.fields.length + 1}`, selector: '', type: 'text', attribute: '' }); renderFields(); } }),
+        h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => fieldsEditor.add() }),
         testButton),
-      preview));
+      preview,
+      detailSection));
 
   // Step 3: how to run
   const loadMore = labeled('“Load more” button selector', input('load_more_selector', { class: 'mono', placeholder: 'button.load-more' }), 'Clicked until it disappears or the page limit is reached');
@@ -530,7 +579,6 @@ async function builderPage(id, scraperId) {
         loadMore),
       h('div', { class: 'actions' }, saveRunButton, saveButton)));
 
-  renderFields();
   showBrowserOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
 

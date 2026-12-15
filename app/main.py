@@ -20,9 +20,9 @@ from app import __version__, compare, config, db, export
 from app.demo.routes import router as demo_router
 from app.engine import ai
 from app.engine.detect import detect
-from app.engine.extract import extract_rows
+from app.engine.extract import extract_rows, extract_rows_with_links
 from app.jobs import Dispatcher, FetchError, fetch_page
-from app.models import AIRequest, DetectRequest, ScraperConfig
+from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
 
 log = logging.getLogger("scrapedesk")
 dispatcher = Dispatcher()
@@ -82,6 +82,13 @@ def load(source, wait_for: str = "") -> dict:
 
 def next_run_time(settings: ScraperConfig) -> str | None:
     return db.now(settings.schedule_minutes) if settings.schedule_minutes else None
+
+
+def output_columns(cfg: dict) -> list[str]:
+    """The columns a run actually produced: the user's listing fields, any
+    detail-page fields, then the two fields ScrapeDesk stamps on every row."""
+    return ([f["name"] for f in cfg["fields"]] + [f["name"] for f in cfg.get("detail_fields", [])]
+            + ["source_url", "scraped_at"])
 
 
 # ---------------------------------------------------------------- overview
@@ -147,11 +154,29 @@ def detect_fields(source: DetectRequest):
     return {"suggestions": detect(page["html"], page["url"])}
 
 
+PREVIEW_DETAIL_LIMIT = 3  # how many detail pages "Test on first page" will actually fetch
+
+
 @app.post("/api/preview")
 def preview(settings: ScraperConfig):
     page = load(settings, settings.item_selector)
-    rows = extract_rows(page["html"], page["url"], settings.item_selector, settings.fields)
-    return {"count": len(rows), "rows": rows[:10]}
+    link_selector = settings.detail_link_selector if settings.detail_depth else ""
+    pairs = extract_rows_with_links(page["html"], page["url"], settings.item_selector, settings.fields, link_selector)
+    rows = [row for row, _ in pairs]
+    if settings.detail_depth and settings.detail_fields:
+        wait_for = settings.detail_fields[0].selector
+        for index, (row, detail_url) in enumerate(pairs[:PREVIEW_DETAIL_LIMIT]):
+            if not detail_url:
+                continue
+            try:
+                detail_page = load(PageSource(start_url=detail_url, mode=settings.mode,
+                                               obey_robots=settings.obey_robots, use_proxy=settings.use_proxy), wait_for)
+            except HTTPException:
+                continue  # keep the listing-only row rather than failing the whole preview
+            detail_rows = extract_rows(detail_page["html"], detail_page["url"], "", settings.detail_fields)
+            rows[index] = {**row, **(detail_rows[0] if detail_rows else {})}
+    return {"count": len(rows), "rows": rows[:10],
+            "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0}
 
 
 @app.post("/api/ai-suggest")
@@ -196,7 +221,7 @@ def stop_run(run_id: int):
 def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
     run = require_run(run_id)
     total, rows = db.get_items(run_id, q, offset, limit)
-    return {"total": total, "columns": [f["name"] for f in run["config"]["fields"]], "rows": rows}
+    return {"total": total, "columns": output_columns(run["config"]), "rows": rows}
 
 
 @app.get("/api/runs/{run_id}/changes")
@@ -224,7 +249,7 @@ def run_log(run_id: int):
 def export_run(run_id: int, format: Literal["csv", "xlsx", "json"] = "csv"):
     run = require_run(run_id)
     rows = db.all_items(run_id)
-    columns = [f["name"] for f in run["config"]["fields"]]
+    columns = output_columns(run["config"])
     content, media_type = {
         "csv": lambda: (export.to_csv(rows, columns), "text/csv"),
         "xlsx": lambda: (export.to_xlsx(rows, columns),

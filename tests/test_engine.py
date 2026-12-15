@@ -9,7 +9,7 @@ from app import config
 from app import compare, export
 from app.engine.ai import parse_reply, simplify_html
 from app.engine.detect import detect
-from app.engine.extract import extract_rows, find_next_url, looks_like_challenge
+from app.engine.extract import extract_rows, extract_rows_with_links, find_next_url, looks_like_challenge
 from app.models import FieldRule, ScraperConfig
 
 PAGE = """
@@ -45,6 +45,35 @@ def test_xpath_stays_inside_each_item():
 def test_text_of_neighbouring_blocks_is_separated():
     html = "<ul><li><div>Name</div><div>Price</div></li></ul>"
     assert extract_rows(html, "https://a.test", "li", rules(("all", "", "text"))) == [{"all": "Name Price"}]
+
+
+def test_extracts_email_and_phone_from_links_and_text():
+    html = ("<div class='biz'>"
+            "<a href='mailto:info@example.test?subject=hi'>Email us</a>"
+            "<a href='tel:+962790123456'>Call</a>"
+            "<p>Or reach the front desk at +962 6 580 1234 any time.</p>"
+            "</div>")
+    rows = extract_rows(html, "https://a.test", "div.biz", rules(
+        ("email", "a:nth-of-type(1)", "email"), ("phone", "a:nth-of-type(2)", "phone"),
+        ("desk_phone", "p", "phone")))
+    assert rows[0]["email"] == "info@example.test"
+    assert rows[0]["phone"] == "+962 7 9012 3456"
+    assert rows[0]["desk_phone"] == "+962 6 580 1234"
+
+
+def test_extracts_email_from_plain_text_when_no_mailto_link():
+    html = "<div class='biz'><p>Write to sales@shop.test for a quote.</p></div>"
+    rows = extract_rows(html, "https://a.test", "div.biz", rules(("email", "p", "email")))
+    assert rows[0]["email"] == "sales@shop.test"
+
+
+def test_extract_rows_with_links_pairs_each_item_with_its_detail_link():
+    html = ("<ul><li><a href='/biz/1'>Alpha</a></li>"
+            "<li><a href='/biz/2'>Beta</a></li>"
+            "<li><span>No link here</span></li></ul>")
+    pairs = extract_rows_with_links(html, "https://a.test", "li", rules(("name", "", "text")), "a")
+    assert [link for _, link in pairs] == ["https://a.test/biz/1", "https://a.test/biz/2", ""]
+    assert [row["name"] for row, _ in pairs] == ["Alpha", "Beta", "No link here"]
 
 
 def test_finds_the_next_page():

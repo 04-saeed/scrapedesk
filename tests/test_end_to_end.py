@@ -56,6 +56,39 @@ def test_fast_mode_follows_pages_and_reports_changes(server):
         assert download.status_code == 200 and len(download.content) > 500
 
 
+DIRECTORY_FIELDS = [{"name": "name", "selector": "h3"}, {"name": "category", "selector": "span.category"}]
+DIRECTORY_DETAIL_FIELDS = [
+    {"name": "phone", "selector": "dl.facts dd:nth-of-type(1)", "type": "phone"},
+    {"name": "email", "selector": "dl.facts dd:nth-of-type(2)", "type": "email"},
+    {"name": "address", "selector": "dl.facts dd:nth-of-type(3)"},
+    {"name": "website", "selector": "dl.facts dd:nth-of-type(4) a", "type": "link"},
+]
+
+
+def test_deep_scraping_follows_detail_pages_and_merges_fields(server):
+    scraper = create(server, "/demo/directory", item_selector="article.listing", fields=DIRECTORY_FIELDS,
+                     detail_link_selector="h3 a", detail_fields=DIRECTORY_DETAIL_FIELDS, detail_depth=1)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["pages"], run["items"]) == ("completed", 2, 8), run
+
+    items = server.client.get(f"/api/runs/{run['id']}/items", params={"limit": 20}).json()
+    assert items["columns"] == ["name", "category", "phone", "email", "address", "website", "source_url", "scraped_at"]
+    cedar = next(r for r in items["rows"] if r["name"] == "Cedar Labs Consulting")
+    assert cedar["category"] == "Software"  # from the listing page
+    assert cedar["phone"] == "+962 7 9012 3456"  # the rest from its detail page
+    assert cedar["email"] == "contact@cedarlabs.test"
+    assert cedar["address"] == "12 Rainbow St, Amman"
+    assert cedar["website"] == "https://cedarlabs.test"
+    assert cedar["source_url"].endswith("/demo/directory/1")
+    assert cedar["scraped_at"]
+
+    preview = server.client.post("/api/preview", json={
+        "start_url": server.url + "/demo/directory", "item_selector": "article.listing", "fields": DIRECTORY_FIELDS,
+        "detail_link_selector": "h3 a", "detail_fields": DIRECTORY_DETAIL_FIELDS, "detail_depth": 1}).json()
+    assert preview["count"] == 4  # first page only, like any other preview
+    assert preview["rows"][0]["phone"] == "+962 7 9012 3456"  # merged live, within the preview's detail-page limit
+
+
 def test_browser_mode_clicks_load_more(server):
     scraper = create(server, "/demo/shop-js", mode="browser", load_more_selector="#more")
     run = server.run_to_end(scraper)

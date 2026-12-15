@@ -4,9 +4,22 @@ These are pure functions (no network, no database) so they are easy to test.
 Selectors are CSS by default. A selector starting with "/", "./" or "(" is XPath.
 """
 
-from urllib.parse import urljoin, urlsplit
+import re
+from collections import namedtuple
+from urllib.parse import unquote, urljoin, urlsplit
 
+import phonenumbers
 from parsel import Selector
+
+# A one-off field rule for internal use (the detail-page link), without importing
+# FieldRule from app.models - that module imports from here, so importing back
+# would create a circular import. extract_value only needs these three attributes.
+_Rule = namedtuple("_Rule", "selector type attribute")
+
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+# Default region for phone numbers written without a country code. A number
+# written with a leading "+" is read correctly regardless of this setting.
+PHONE_REGION = "JO"
 
 SKIPPED_TAGS = {"script", "style", "noscript", "template"}
 BLOCK_TAGS = {
@@ -86,6 +99,29 @@ def _first(element, tag: str, attribute: str):
     return next((child for child in element.iter(tag) if child.get(attribute)), None)
 
 
+def find_email(text: str) -> str:
+    match = EMAIL_RE.search(text)
+    return match.group(0) if match else ""
+
+
+def find_phone(text: str) -> str:
+    for match in phonenumbers.PhoneNumberMatcher(text, PHONE_REGION):
+        return phonenumbers.format_number(match.number, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
+    return ""
+
+
+def normalize_phone(raw: str) -> str:
+    """Format a phone number consistently. Falls back to the original text if it
+    doesn't parse as a number (a tel: link can hold anything)."""
+    try:
+        parsed = phonenumbers.parse(raw, PHONE_REGION)
+    except phonenumbers.NumberParseException:
+        return raw.strip()
+    if not phonenumbers.is_possible_number(parsed):
+        return raw.strip()
+    return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
+
+
 def extract_value(item: Selector, rule, base_url: str) -> str:
     matches = select(item, rule.selector, inside_item=True)
     if not matches:
@@ -93,7 +129,13 @@ def extract_value(item: Selector, rule, base_url: str) -> str:
     element = matches[0].root
     if not hasattr(element, "tag"):  # the selector ended in ::text or ::attr(...)
         value = " ".join(str(element).split())
-        return safe_url(base_url, value) if rule.type in ("link", "image") else value
+        if rule.type in ("link", "image"):
+            return safe_url(base_url, value)
+        if rule.type == "email":
+            return find_email(value)
+        if rule.type == "phone":
+            return find_phone(value)
+        return value
     if rule.type == "text":
         return visible_text(element)
     if rule.type == "link":
@@ -108,6 +150,16 @@ def extract_value(item: Selector, rule, base_url: str) -> str:
                 if value and not value.startswith("data:"):
                     return safe_url(base_url, value)
         return ""
+    if rule.type == "email":
+        anchor = _first(element, "a", "href")
+        if anchor is not None and anchor.get("href", "").lower().startswith("mailto:"):
+            return unquote(anchor.get("href")[len("mailto:"):].split("?", 1)[0])
+        return find_email(visible_text(element))
+    if rule.type == "phone":
+        anchor = _first(element, "a", "href")
+        if anchor is not None and anchor.get("href", "").lower().startswith("tel:"):
+            return normalize_phone(unquote(anchor.get("href")[len("tel:"):]))
+        return find_phone(visible_text(element))
     return element.get(rule.attribute, "").strip()
 
 
@@ -116,15 +168,25 @@ def base_of(page: Selector, url: str) -> str:
     return urljoin(url, base) if base else url
 
 
-def extract_rows(html: str, url: str, item_selector: str, rules) -> list[dict]:
+def extract_rows_with_links(html: str, url: str, item_selector: str, rules,
+                             link_selector: str = "") -> list[tuple[dict, str]]:
+    """Like extract_rows, but also returns the detail-page link found in each item
+    (or "" if link_selector is empty or doesn't match). Used for deep scraping."""
     page = Selector(text=html)
     base_url = base_of(page, url)
-    rows = []
+    link_rule = _Rule(link_selector, "link", "") if link_selector else None
+    results = []
     for item in select(page, item_selector):
         row = {rule.name: extract_value(item, rule, base_url) for rule in rules}
-        if any(row.values()):
-            rows.append(row)
-    return rows
+        if not any(row.values()):
+            continue
+        link = extract_value(item, link_rule, base_url) if link_rule else ""
+        results.append((row, link))
+    return results
+
+
+def extract_rows(html: str, url: str, item_selector: str, rules) -> list[dict]:
+    return [row for row, _ in extract_rows_with_links(html, url, item_selector, rules)]
 
 
 def find_next_url(html: str, url: str, next_selector: str = "") -> str:

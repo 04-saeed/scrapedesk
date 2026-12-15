@@ -192,9 +192,16 @@ def recover_interrupted() -> None:
 
 # ---------------------------------------------------------------- items
 
+# Metadata ScrapeDesk stamps on every row, not data the user configured - two rows
+# are the same for deduplication purposes if their actual fields match, even if
+# they were fetched from a different URL or a second apart.
+STAMPED_FIELDS = {"source_url", "scraped_at"}
+
+
 def add_item(run_id: int, row: dict) -> bool:
     data = json.dumps(row, ensure_ascii=False)
-    digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+    dedup_key = {k: v for k, v in row.items() if k not in STAMPED_FIELDS}
+    digest = hashlib.sha256(json.dumps(dedup_key, sort_keys=True).encode()).hexdigest()
     with connect() as db:
         added = db.execute(
             "INSERT OR IGNORE INTO items (run_id, data, hash) VALUES (?, ?, ?)", (run_id, data, digest)

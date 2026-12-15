@@ -20,6 +20,35 @@ JOBS = [
     ("Mobile Developer", "Wadi Studio", "Remote", "900 JOD"),
     ("Support Specialist", "Petra Analytics", "Irbid", "450 JOD"),
 ]
+# A small business directory: the listing shows only name/category, so following
+# each "Details" link is the only way to collect phone, email and address.
+BUSINESSES = [
+    {"id": 1, "name": "Cedar Labs Consulting", "category": "Software", "city": "Amman",
+     "phone": "+962 7 9012 3456", "email": "contact@cedarlabs.test", "website": "https://cedarlabs.test",
+     "address": "12 Rainbow St, Amman"},
+    {"id": 2, "name": "Petra Analytics", "category": "Data services", "city": "Amman",
+     "phone": "+962 6 580 1234", "email": "hello@petra-analytics.test", "website": "https://petra-analytics.test",
+     "address": "Al-Abdali, Amman"},
+    {"id": 3, "name": "Wadi Studio", "category": "Design", "city": "Irbid",
+     "phone": "+962 2 727 9981", "email": "studio@wadistudio.test", "website": "https://wadistudio.test",
+     "address": "University St, Irbid"},
+    {"id": 4, "name": "Aqaba Systems", "category": "IT support", "city": "Aqaba",
+     "phone": "+962 3 201 7744", "email": "support@aqabasystems.test", "website": "https://aqabasystems.test",
+     "address": "King Hussein St, Aqaba"},
+    {"id": 5, "name": "Zarqa Net", "category": "Networking", "city": "Zarqa",
+     "phone": "+962 5 382 6610", "email": "info@zarqanet.test", "website": "https://zarqanet.test",
+     "address": "Industrial Area, Zarqa"},
+    {"id": 6, "name": "Amman Bakes", "category": "Bakery", "city": "Amman",
+     "phone": "06 464 7890", "email": "orders@ammanbakes.test", "website": "https://ammanbakes.test",
+     "address": "Wasfi Al-Tal St, Amman"},
+    {"id": 7, "name": "Dead Sea Wellness", "category": "Wellness", "city": "Balqa",
+     "phone": "+962 7 7788 9900", "email": "spa@deadseawellness.test", "website": "https://deadseawellness.test",
+     "address": "Dead Sea Highway, Balqa"},
+    {"id": 8, "name": "Highland Hardware", "category": "Retail", "city": "Amman",
+     "phone": "+962 6 462 1180", "email": "sales@highlandhw.test", "website": "https://highlandhw.test",
+     "address": "Khalda, Amman"},
+]
+DIR_PER_PAGE = 4
 STYLE = """<style>
 body{font-family:system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#1d2b28}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
@@ -28,6 +57,11 @@ body{font-family:system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0
 .product-card h3{margin:10px 0 4px;font-size:1rem}.price{font-weight:700}
 .category,.rating{color:#5d6f69;font-size:.85rem;margin-right:8px}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d5ded9;padding:8px;text-align:left}
+.listings{display:flex;flex-direction:column;gap:10px}
+.listing{border:1px solid #d5ded9;border-radius:8px;padding:10px 14px}
+.listing h3{margin:0 0 4px}
+dl.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px}
+dl.facts dt{font-weight:600;color:#5d6f69}dl.facts dd{margin:0}
 </style>"""
 
 
@@ -58,6 +92,7 @@ def index():
 <li><a href="/demo/shop">Shop with 3 pages</a> (Fast mode)</li>
 <li><a href="/demo/shop-js">Shop built by JavaScript with a "Load more" button</a> (Browser mode)</li>
 <li><a href="/demo/jobs">Job table</a></li>
+<li><a href="/demo/directory">Business directory with detail pages</a> (deep scraping: phone, email, address)</li>
 <li><a href="/demo/private">A page robots.txt disallows</a></li>
 <li><a href="/demo/blocked">A page that refuses scrapers</a></li></ul>""")
 
@@ -141,6 +176,37 @@ def jobs():
     rows = "".join("<tr>" + "".join(f"<td>{escape(v)}</td>" for v in job) + "</tr>" for job in JOBS)
     return page("Job openings", "<table class='jobs'><thead><tr><th>Title</th><th>Company</th>"
                                 f"<th>City</th><th>Salary</th></tr></thead><tbody>{rows}</tbody></table>")
+
+
+def business_card(business: dict) -> str:
+    return (f'<article class="listing"><h3><a href="/demo/directory/{business["id"]}">{escape(business["name"])}</a></h3>'
+            f'<span class="category">{escape(business["category"])}</span> &middot; '
+            f'<span class="city">{escape(business["city"])}</span></article>')
+
+
+@router.get("/demo/directory")
+def directory(page_number: int = 1):
+    pages = max(1, -(-len(BUSINESSES) // DIR_PER_PAGE))
+    page_number = min(max(page_number, 1), pages)
+    items = BUSINESSES[(page_number - 1) * DIR_PER_PAGE:page_number * DIR_PER_PAGE]
+    cards = "".join(business_card(b) for b in items)
+    next_link = (f'<a rel="next" href="/demo/directory?page_number={page_number + 1}">Next</a>'
+                 if page_number < pages else "")
+    return page("Business directory", f'<div class="listings">{cards}</div>'
+                f'<p>Page {page_number} of {pages} {next_link}</p>')
+
+
+@router.get("/demo/directory/{identifier}")
+def business_detail(identifier: int):
+    match = next((b for b in BUSINESSES if b["id"] == identifier), None)
+    if not match:
+        return PlainTextResponse("Not found", status_code=404)
+    body = (f'<p class="category">{escape(match["category"])} &middot; {escape(match["city"])}</p>'
+            f'<dl class="facts"><dt>Phone</dt><dd><a href="tel:{escape(match["phone"])}">{escape(match["phone"])}</a></dd>'
+            f'<dt>Email</dt><dd><a href="mailto:{escape(match["email"])}">{escape(match["email"])}</a></dd>'
+            f'<dt>Address</dt><dd>{escape(match["address"])}</dd>'
+            f'<dt>Website</dt><dd><a href="{escape(match["website"])}">{escape(match["website"])}</a></dd></dl>')
+    return page(escape(match["name"]), body)
 
 
 @router.get("/demo/private")

@@ -3,12 +3,18 @@
 import json
 from collections import Counter
 
+# Metadata ScrapeDesk stamps on every row (mirrors db.STAMPED_FIELDS). Excluded
+# from "what changed": the scrape timestamp always differs between two runs, and
+# that alone must not make every row look changed.
+STAMPED_FIELDS = {"source_url", "scraped_at"}
+
 
 def _keyed(rows: list[dict], key_field: str) -> dict:
     seen: Counter[str] = Counter()
     result = {}
     for row in rows:
-        key = row.get(key_field) or json.dumps(row, sort_keys=True, ensure_ascii=False)
+        stable = {k: v for k, v in row.items() if k not in STAMPED_FIELDS}
+        key = row.get(key_field) or json.dumps(stable, sort_keys=True, ensure_ascii=False)
         seen[key] += 1
         result[(key, seen[key])] = row  # the counter separates rows sharing a key
     return result
@@ -26,7 +32,8 @@ def compare(previous: list[dict], current: list[dict], key_field: str) -> dict:
     for key in before.keys() & after.keys():
         old, new = before[key], after[key]
         differences = {name: {"old": old.get(name, ""), "new": new.get(name, "")}
-                       for name in old.keys() | new.keys() if old.get(name, "") != new.get(name, "")}
+                       for name in (old.keys() | new.keys()) - STAMPED_FIELDS
+                       if old.get(name, "") != new.get(name, "")}
         if differences:
             changed.append({"key": key[0], "row": new, "changes": differences})
     return {

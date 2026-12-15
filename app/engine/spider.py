@@ -10,11 +10,10 @@ from scrapy_playwright.page import PageMethod
 
 from app import config, db
 from app.engine import proxy
-from app.engine.extract import NOT_FOUND, extract_rows, find_next_url, is_xpath, looks_like_challenge
+from app.engine.extract import NOT_FOUND, extract_rows, extract_rows_with_links, find_next_url, is_xpath, looks_like_challenge
 
-# Runs inside the browser page: wait for content to settle, then scroll or click "load more".
-PAGE_SCRIPT = """
-async ({waitFor, scrolls, loadMore, clicks}) => {
+# Shared by both page scripts below: wait for content to settle after it changes.
+PAGE_HELPERS = """
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const find = selector => { try { return document.querySelector(selector); } catch (e) { return null; } };
   const settle = async () => {
@@ -26,6 +25,12 @@ async ({waitFor, scrolls, loadMore, clicks}) => {
       last = count;
     }
   };
+"""
+
+# Runs inside the browser page: wait for content to settle, then scroll or click "load more".
+PAGE_SCRIPT = """
+async ({waitFor, scrolls, loadMore, clicks}) => {
+""" + PAGE_HELPERS + """
   if (waitFor) for (let i = 0; i < 50 && !find(waitFor); i++) await sleep(200);
   await settle();
   for (let i = 0; i < scrolls; i++) {
@@ -38,6 +43,17 @@ async ({waitFor, scrolls, loadMore, clicks}) => {
     button.click();
     await settle();
   }
+}
+"""
+
+# A lighter variant for detail pages reached by deep scraping: just wait, no
+# scrolling or clicking - those options belong to the listing page, not to
+# whatever a detail page happens to contain.
+DETAIL_PAGE_SCRIPT = """
+async ({waitFor}) => {
+""" + PAGE_HELPERS + """
+  if (waitFor) for (let i = 0; i < 50 && !find(waitFor); i++) await sleep(200);
+  await settle();
 }
 """
 
@@ -105,6 +121,31 @@ class ListingSpider(scrapy.Spider):
             })]
         return scrapy.Request(url, callback=self.parse, errback=self.on_error, meta=meta)
 
+    def build_detail_request(self, url: str, listing_row: dict, listing_url: str) -> scrapy.Request:
+        meta = {"listing_row": listing_row, "listing_url": listing_url}
+        if self.source.mode == "browser":
+            detail_fields = getattr(self.source, "detail_fields", [])
+            wait_for = detail_fields[0].selector if detail_fields else ""
+            meta["playwright"] = True
+            meta["playwright_page_goto_kwargs"] = {"wait_until": "domcontentloaded"}
+            meta["playwright_page_methods"] = [PageMethod("evaluate", DETAIL_PAGE_SCRIPT, {
+                "waitFor": browser_wait_target(wait_for),
+            })]
+        return scrapy.Request(url, callback=self.parse_detail, errback=self.on_detail_error, meta=meta)
+
+    def emit_row(self, row: dict, source_url: str) -> dict | None:
+        """Stamp a finished record with where it came from and when, and count it
+        against max_items. Returns None once the limit is reached."""
+        if self.outcome.rows >= self.source.max_items:
+            return None
+        self.outcome.rows += 1
+        return {**row, "source_url": source_url, "scraped_at": db.now()}
+
+    def wants_detail_page(self, detail_url: str, listing_url: str) -> bool:
+        if not detail_url or detail_url in self.visited or detail_url == listing_url:
+            return False
+        return urlsplit(detail_url).hostname == urlsplit(listing_url).hostname
+
     def parse(self, response):
         self.visited.add(response.url)
         if not hasattr(response, "text"):
@@ -117,19 +158,26 @@ class ListingSpider(scrapy.Spider):
             self.report_status(response.status, response.text)
             return
 
-        rows = extract_rows(response.text, response.url, self.source.item_selector, self.source.fields)
+        link_selector = self.source.detail_link_selector if getattr(self.source, "detail_depth", 0) else ""
+        pairs = extract_rows_with_links(response.text, response.url, self.source.item_selector,
+                                         self.source.fields, link_selector)
         self.outcome.pages += 1
         db.set_pages(self.outcome.run_id, self.outcome.pages)
-        if not rows:
+        if not pairs:
             if looks_like_challenge(response.text) and not self.outcome.rows:
                 self.outcome.blocked = True
             return
 
-        for row in rows:
+        for row, detail_url in pairs:
             if self.outcome.rows >= self.source.max_items:
                 return
-            self.outcome.rows += 1
-            yield row
+            if self.wants_detail_page(detail_url, response.url):
+                self.visited.add(detail_url)
+                yield self.build_detail_request(detail_url, row, response.url)
+                continue
+            finished = self.emit_row(row, response.url)
+            if finished:
+                yield finished
 
         if self.source.mode == "browser" and self.source.load_more_selector:
             return  # all the "pages" were loaded into this one by clicking
@@ -138,6 +186,31 @@ class ListingSpider(scrapy.Spider):
             same_site = next_url and urlsplit(next_url).hostname == urlsplit(response.url).hostname
             if same_site and next_url not in self.visited:
                 yield self.build_request(next_url)
+
+    def parse_detail(self, response):
+        self.visited.add(response.url)
+        listing_row, listing_url = response.meta["listing_row"], response.meta["listing_url"]
+        if not hasattr(response, "text") or response.status >= 400:
+            # The detail page didn't load, but the listing already had something -
+            # keep that rather than losing the record entirely.
+            finished = self.emit_row(listing_row, listing_url)
+            if finished:
+                yield finished
+            return
+        detail_rows = extract_rows(response.text, response.url, "", self.source.detail_fields)
+        merged = {**listing_row, **(detail_rows[0] if detail_rows else {})}
+        finished = self.emit_row(merged, response.url)
+        if finished:
+            yield finished
+
+    def on_detail_error(self, failure):
+        """A single detail page failing (dead link, one-off block) shouldn't end the
+        whole run - fall back to the listing's own data for that one record."""
+        self.logger.warning("Detail page failed: %s", failure.value)
+        listing_row, listing_url = failure.request.meta["listing_row"], failure.request.meta["listing_url"]
+        finished = self.emit_row(listing_row, listing_url)
+        if finished:
+            yield finished
 
     def report_status(self, status: int, html: str) -> None:
         if status == 407:
