@@ -25,6 +25,7 @@ class SmartDecision:
     mode: str  # "http" | "browser" | "api" | "file"
     reason: str
     classification: str  # "table" | "list" | "json" | "file" | "js_rendered" | "blocked" | "empty"
+    scroll_times: int = 0  # > 0 when Smart Mode found that scrolling reveals more items
 
 
 def _looks_like_json(content_type: str, html: str) -> bool:

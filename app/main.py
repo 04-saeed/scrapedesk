@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import __version__, compare, config, db, export
 from app.demo.routes import router as demo_router
 from app.engine import ai, smart
-from app.engine.detect import detect
+from app.engine.detect import detect, find_load_more
 from app.engine.extract import extract_rows, extract_rows_with_links
 from app.jobs import Dispatcher, FetchError, fetch_page
 from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
@@ -80,6 +80,14 @@ def load(source, wait_for: str = "") -> dict:
         raise HTTPException(422, str(error)) from error
 
 
+SCROLL_PROBE_TIMES = 3  # how many times Smart Mode tries scrolling, to see if it reveals more items
+
+
+def _best_count(html: str, url: str) -> int:
+    found = detect(html, url, limit=1)
+    return found[0]["count"] if found else 0
+
+
 def smart_fetch(source) -> tuple[dict, smart.SmartDecision | None]:
     """Load a page, resolving mode="auto" (Smart Mode) to a concrete engine first.
 
@@ -92,6 +100,16 @@ def smart_fetch(source) -> tuple[dict, smart.SmartDecision | None]:
     decision = smart.decide(page["status"], page.get("content_type", ""), page["url"], page["html"])
     if decision.mode == "browser":
         page = load(source.model_copy(update={"mode": "browser"}))
+        try:
+            scrolled = load(source.model_copy(update={"mode": "browser", "scroll_times": SCROLL_PROBE_TIMES}))
+            if _best_count(scrolled["html"], scrolled["url"]) > _best_count(page["html"], page["url"]):
+                page = scrolled
+                decision = smart.SmartDecision(
+                    "browser", decision.reason + f" This page also loads more as you scroll, so Smart Mode will "
+                    f"scroll {SCROLL_PROBE_TIMES} times by default - raise it below if you need even more.",
+                    decision.classification, scroll_times=SCROLL_PROBE_TIMES)
+        except HTTPException:
+            pass  # the plain browser fetch above already succeeded; skip the scroll recommendation, not the result
     return page, decision
 
 
@@ -166,10 +184,12 @@ def run_scraper(scraper_id: int):
 @app.post("/api/detect")
 def detect_fields(source: DetectRequest):
     page, decision = smart_fetch(source)
-    suggestions = detect(page["html"], page["url"]) if not decision or decision.mode in ("http", "browser") else []
-    response = {"suggestions": suggestions}
+    has_page = not decision or decision.mode in ("http", "browser")
+    suggestions = detect(page["html"], page["url"]) if has_page else []
+    response = {"suggestions": suggestions, "load_more_selector": find_load_more(page["html"]) if has_page else ""}
     if decision:
-        response["engine"] = {"mode": decision.mode, "reason": decision.reason, "classification": decision.classification}
+        response["engine"] = {"mode": decision.mode, "reason": decision.reason,
+                              "classification": decision.classification, "scroll_times": decision.scroll_times}
     return response
 
 

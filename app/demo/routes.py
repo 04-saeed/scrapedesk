@@ -91,6 +91,7 @@ def index():
     return page("Practice pages", """<ul>
 <li><a href="/demo/shop">Shop with 3 pages</a> (Fast mode)</li>
 <li><a href="/demo/shop-js">Shop built by JavaScript with a "Load more" button</a> (Browser mode)</li>
+<li><a href="/demo/shop-scroll">Shop that loads more as you scroll</a> (Browser mode, infinite scroll)</li>
 <li><a href="/demo/jobs">Job table</a></li>
 <li><a href="/demo/directory">Business directory with detail pages</a> (deep scraping: phone, email, address)</li>
 <li><a href="/demo/private">A page robots.txt disallows</a></li>
@@ -144,6 +145,52 @@ def shop_script():
   };
   button.addEventListener('click', showMore);
   setTimeout(showMore, 400);
+})();
+"""
+    return Response(script, media_type="text/javascript")
+
+
+@router.get("/demo/shop-scroll")
+def shop_scroll():
+    return page("Tech shop (infinite scroll)",
+                '<div class="grid" id="grid"></div><p id="end" hidden>End of results.</p>'
+                '<script src="/demo/shop-scroll.js"></script>')
+
+
+@router.get("/demo/shop-scroll.js")
+def shop_scroll_script():
+    script = """
+(async () => {
+  const items = await (await fetch('/demo/api/products')).json();
+  const grid = document.getElementById('grid'), end = document.getElementById('end');
+  let shown = 0;
+  const add = (parent, tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    parent.appendChild(node);
+    return node;
+  };
+  const showMore = () => {
+    if (shown >= items.length) return;
+    for (const p of items.slice(shown, shown + 6)) {
+      const card = add(grid, 'article', 'product-card');
+      add(card, 'img').src = `/demo/img/${p.id}.svg`;
+      const link = add(add(card, 'h3'), 'a', '', p.name);
+      link.href = `/demo/product/${p.id}`;
+      add(card, 'p', 'price', p.price);
+      add(card, 'span', 'category', p.category);
+      add(card, 'span', 'rating', p.rating);
+    }
+    shown += 6;
+    end.hidden = shown < items.length;
+  };
+  const checkScroll = () => {
+    if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 80) showMore();
+  };
+  window.addEventListener('scroll', checkScroll);
+  showMore();
+  setTimeout(checkScroll, 300);
 })();
 """
     return Response(script, media_type="text/javascript")

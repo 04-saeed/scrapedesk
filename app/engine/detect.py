@@ -241,6 +241,21 @@ def _tables(page: Selector, url: str) -> list[dict]:
     return results
 
 
+LOAD_MORE_WORDS = {"load more", "show more", "view more", "more results", "see more",
+                   "load more results", "show more results"}
+
+
+def find_load_more(html: str) -> str:
+    """A selector for a "Load more" button, if the page has one - so Browser mode
+    can click it without the user having to find and type the selector themselves."""
+    page = Selector(text=html)
+    for element in page.css("button, a"):
+        label = visible_text(element.root).strip().lower()
+        if label in LOAD_MORE_WORDS and not _in_ignored_region(element.root):
+            return _unique_selector(element.root, page)
+    return ""
+
+
 def detect(html: str, url: str, limit: int = 3) -> list[dict]:
     """Return up to `limit` suggestions, best first."""
     page = Selector(text=html)

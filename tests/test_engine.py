@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 from app import config
 from app import compare, export
 from app.engine.ai import parse_reply, simplify_html
-from app.engine.detect import detect
+from app.engine.detect import detect, find_load_more
 from app.engine.extract import extract_rows, extract_rows_with_links, find_next_url, looks_js_rendered, looks_like_challenge
 from app.engine.smart import decide
 from app.models import FieldRule, ScraperConfig
@@ -83,11 +83,34 @@ def test_finds_the_next_page():
     assert find_next_url("<p>end</p>", "https://shop.test/list") == ""
 
 
+NUMBERED_PAGES = ('<ul><li class="result">Item</li></ul>'
+                  '<nav class="pagination"><a href="?page=1">1</a><a href="?page=2">2</a>'
+                  '<a href="?page=3">3</a><a href="?page=4">4</a></nav>')
+
+
+def test_finds_numbered_pages_with_no_next_link():
+    assert find_next_url(NUMBERED_PAGES, "https://shop.test/list?page=1") == "https://shop.test/list?page=2"
+    assert find_next_url(NUMBERED_PAGES, "https://shop.test/list?page=3") == "https://shop.test/list?page=4"
+    assert find_next_url(NUMBERED_PAGES, "https://shop.test/list?page=4") == ""  # no "5" link exists
+
+
+def test_finds_numbered_pages_from_a_url_path_segment():
+    html = '<ul><li>Item</li></ul><a href="/list/page/3">3</a>'
+    assert find_next_url(html, "https://shop.test/list/page/2") == "https://shop.test/list/page/3"
+
+
 def test_detects_repeating_items_and_ignores_menus():
     best = detect(PAGE, "https://shop.test/list")[0]
     assert best["item_selector"] == "div.result"
     assert best["count"] == 3
     assert {f["name"] for f in best["fields"]} == {"name", "price", "link", "image"}
+
+
+def test_finds_a_load_more_button():
+    html = '<div class="grid"></div><p><button id="more">Load more</button></p>'
+    assert find_load_more(html) == "button#more"
+    assert find_load_more("<p>No such button here</p>") == ""
+    assert find_load_more('<nav><button>Load more</button></nav>') == ""  # inside an ignored region
 
 
 def test_detects_tables():

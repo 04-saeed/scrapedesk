@@ -461,6 +461,14 @@ async function builderPage(id, scraperId) {
         controls[`mode_${result.engine.mode}`].checked = true;
         showBrowserOptions();
       }
+      if (result.load_more_selector && !draft.load_more_selector) {
+        draft.load_more_selector = result.load_more_selector;
+        controls.load_more_selector.value = result.load_more_selector;
+      }
+      if (result.engine?.scroll_times && !draft.scroll_times) {
+        draft.scroll_times = result.engine.scroll_times;
+        controls.scroll_times.value = result.engine.scroll_times;
+      }
       showEngineNote(result.engine);
       showSuggestions(result.suggestions, result.engine);
     });

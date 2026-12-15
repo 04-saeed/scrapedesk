@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import scrapy
 from scrapy.http import HtmlResponse
 
+from app import db
 from app.engine.spider import ListingSpider, Outcome
 from app.models import FieldRule, ScraperConfig
 
@@ -74,3 +75,34 @@ def test_on_detail_error_falls_back_to_listing_row_without_touching_run_outcome(
 
     assert results == [{"t": "Alpha", "source_url": "https://a.test/list", "scraped_at": results[0]["scraped_at"]}]
     assert not s.outcome.error and not s.outcome.blocked  # one bad detail page must not fail the whole run
+
+
+def page_response(url, next_href):
+    html = f'<ul><li>Alpha</li><li>Beta</li></ul><a rel="next" href="{next_href}">Next</a>'
+    return HtmlResponse(url=url, body=html.encode(), encoding="utf-8", request=scrapy.Request(url))
+
+
+def test_parse_stops_pagination_when_the_next_page_repeats_the_same_content(monkeypatch):
+    monkeypatch.setattr(db, "set_pages", lambda *a, **k: None)
+    s = spider(item_selector="li", fields=[FieldRule(name="t", selector="")], max_pages=5)
+
+    first = list(s.parse(page_response("https://a.test/list?page=1", "?page=2")))
+    assert sum(isinstance(r, scrapy.Request) for r in first) == 1  # a real next page to follow
+
+    second = list(s.parse(page_response("https://a.test/list?page=2", "?page=3")))
+    assert sum(isinstance(r, scrapy.Request) for r in second) == 0, "identical content must stop pagination"
+    assert sum(isinstance(r, dict) for r in second) == 2  # the (duplicate) rows are still returned for this page
+
+
+def test_parse_keeps_paginating_when_content_actually_changes(monkeypatch):
+    monkeypatch.setattr(db, "set_pages", lambda *a, **k: None)
+    s = spider(item_selector="li", fields=[FieldRule(name="t", selector="")], max_pages=5)
+
+    list(s.parse(page_response("https://a.test/list?page=1", "?page=2")))
+    html = '<ul><li>Gamma</li><li>Delta</li></ul><a rel="next" href="?page=3">Next</a>'
+    second = HtmlResponse(url="https://a.test/list?page=2", body=html.encode(), encoding="utf-8",
+                           request=scrapy.Request("https://a.test/list?page=2"))
+
+    results = list(s.parse(second))
+
+    assert sum(isinstance(r, scrapy.Request) for r in results) == 1

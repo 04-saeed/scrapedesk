@@ -189,8 +189,32 @@ def extract_rows(html: str, url: str, item_selector: str, rules) -> list[dict]:
     return [row for row, _ in extract_rows_with_links(html, url, item_selector, rules)]
 
 
+PAGE_PARAM_RE = re.compile(r"[?&](page|p|pg|pagenum|page_number)=(\d+)", re.I)
+TRAILING_NUM_RE = re.compile(r"/(\d+)/?$")
+
+
+def _current_page_number(url: str) -> int:
+    """Best guess at which numbered page this URL is. 1 if there's no sign of one."""
+    match = PAGE_PARAM_RE.search(url)
+    if match:
+        return int(match.group(2))
+    match = TRAILING_NUM_RE.search(urlsplit(url).path)
+    return int(match.group(1)) if match else 1
+
+
+def _numbered_page_url(page: Selector, url: str, base_url: str) -> str:
+    """A link whose visible text is just the next page number, e.g. "3" after page 2."""
+    wanted = _current_page_number(url) + 1
+    for anchor in page.css("a[href]"):
+        label = visible_text(anchor.root).strip()
+        if label.isdigit() and int(label) == wanted:
+            return safe_url(base_url, anchor.attrib["href"])
+    return ""
+
+
 def find_next_url(html: str, url: str, next_selector: str = "") -> str:
-    """Find the next page: the user's selector first, then common conventions."""
+    """Find the next page: the user's selector first, then common conventions -
+    a rel="next" link, a "Next" button, or numbered page links (?page=N, /page/N)."""
     page = Selector(text=html)
     base_url = base_of(page, url)
     if next_selector:
@@ -213,7 +237,7 @@ def find_next_url(html: str, url: str, next_selector: str = "") -> str:
                 href = anchor.attrib["href"]
                 break
     if not href or href.startswith("#"):
-        return ""
+        return _numbered_page_url(page, url, base_url)
     return safe_url(base_url, href)
 
 

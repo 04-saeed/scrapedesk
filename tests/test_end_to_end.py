@@ -95,6 +95,28 @@ def test_browser_mode_clicks_load_more(server):
     assert (run["status"], run["items"]) == ("completed", 18), run
 
 
+def test_browser_mode_scrolls_an_infinite_list(server):
+    scraper = create(server, "/demo/shop-scroll", mode="browser", scroll_times=3, max_pages=1)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 18), run
+
+
+def test_smart_mode_detects_a_load_more_button(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop-js", "mode": "auto"}).json()
+    assert result["engine"]["mode"] == "browser"
+    assert result["load_more_selector"] == "button#more"
+
+
+def test_smart_mode_detects_infinite_scroll(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop-scroll", "mode": "auto"}).json()
+    assert result["engine"]["mode"] == "browser"
+    assert result["engine"]["scroll_times"] > 0
+    assert "scroll" in result["engine"]["reason"].lower()
+    assert result["suggestions"][0]["count"] > 6  # more than just the first unscrolled batch
+
+
 def test_page_limit_is_respected(server):
     run = server.run_to_end(create(server, "/demo/shop", max_pages=2))
     assert (run["pages"], run["items"]) == (2, 12)

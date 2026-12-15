@@ -1,5 +1,7 @@
 """The Scrapy spider. It loads pages (plain HTTP or a real browser) and yields rows."""
 
+import hashlib
+import json
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
@@ -102,6 +104,7 @@ class ListingSpider(scrapy.Spider):
         self.fetch_only = fetch_only
         self.wait_for = wait_for or getattr(source, "item_selector", "")
         self.visited: set[str] = set()
+        self.last_page_signature: str | None = None
 
     async def start(self):
         yield self.build_request(self.source.start_url)
@@ -146,6 +149,17 @@ class ListingSpider(scrapy.Spider):
             return False
         return urlsplit(detail_url).hostname == urlsplit(listing_url).hostname
 
+    def repeats_previous_page(self, pairs) -> bool:
+        """True if this page's rows are identical to the page before it - a sign
+        that pagination has looped (an out-of-range page clamped back to an
+        earlier one, a broken "next" link, and so on). Guards against looping
+        forever rather than stopping cleanly at the real last page."""
+        rows = [row for row, _ in pairs]
+        signature = hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        repeats = signature == self.last_page_signature
+        self.last_page_signature = signature
+        return repeats
+
     def parse(self, response):
         self.visited.add(response.url)
         content_type = response.headers.get("Content-Type", b"").decode("latin-1", "replace")
@@ -173,6 +187,7 @@ class ListingSpider(scrapy.Spider):
             if looks_like_challenge(response.text) and not self.outcome.rows:
                 self.outcome.blocked = True
             return
+        repeated_page = self.repeats_previous_page(pairs)
 
         for row, detail_url in pairs:
             if self.outcome.rows >= self.source.max_items:
@@ -187,6 +202,9 @@ class ListingSpider(scrapy.Spider):
 
         if self.source.mode == "browser" and self.source.load_more_selector:
             return  # all the "pages" were loaded into this one by clicking
+        if repeated_page:
+            self.logger.info("The next page looks identical to this one - stopping pagination.")
+            return
         if self.outcome.pages < self.source.max_pages:
             next_url = find_next_url(response.text, response.url, self.source.next_selector)
             same_site = next_url and urlsplit(next_url).hostname == urlsplit(response.url).hostname
