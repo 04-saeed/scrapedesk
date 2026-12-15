@@ -1,0 +1,143 @@
+"""Fast tests of the pure functions: extraction, detection, comparison and export."""
+
+import io
+
+import pytest
+from openpyxl import load_workbook
+
+from app import config
+from app import compare, export
+from app.engine.ai import parse_reply, simplify_html
+from app.engine.detect import detect
+from app.engine.extract import extract_rows, find_next_url, looks_like_challenge
+from app.models import FieldRule, ScraperConfig
+
+PAGE = """
+<html><body>
+  <nav><ul><li><a href="/a">Home</a></li><li><a href="/b">About</a></li><li><a href="/c">Help</a></li></ul></nav>
+  <div class="result"><div class="name">Alpha</div><span class="cost">$5.00</span>
+    <a href="/item/1">More</a><img data-src="/1.png" src="data:image/gif;base64,xx"></div>
+  <div class="result"><div class="name">Beta</div><span class="cost">$7.50</span>
+    <a href="/item/2">More</a><img src="/2.png"></div>
+  <div class="result"><div class="name">Gamma</div><span class="cost">$9.00</span>
+    <a href="javascript:alert(1)">More</a><img src="/3.png"></div>
+  <ul><li class="next"><a href="?page=2">Next</a></li></ul>
+</body></html>
+"""
+
+
+def rules(*specs):
+    return [FieldRule(name=n, selector=s, type=t) for n, s, t in specs]
+
+
+def test_extracts_text_links_and_images():
+    rows = extract_rows(PAGE, "https://shop.test/list", "div.result",
+                        rules(("name", ".name", "text"), ("link", "a", "link"), ("image", "img", "image")))
+    assert rows[0] == {"name": "Alpha", "link": "https://shop.test/item/1", "image": "https://shop.test/1.png"}
+    assert rows[2]["link"] == ""  # javascript: links are dropped
+
+
+def test_xpath_stays_inside_each_item():
+    rows = extract_rows(PAGE, "https://shop.test/", "//div[@class='result']", rules(("cost", "//span", "text")))
+    assert [r["cost"] for r in rows] == ["$5.00", "$7.50", "$9.00"]
+
+
+def test_text_of_neighbouring_blocks_is_separated():
+    html = "<ul><li><div>Name</div><div>Price</div></li></ul>"
+    assert extract_rows(html, "https://a.test", "li", rules(("all", "", "text"))) == [{"all": "Name Price"}]
+
+
+def test_finds_the_next_page():
+    assert find_next_url(PAGE, "https://shop.test/list") == "https://shop.test/list?page=2"
+    assert find_next_url(PAGE, "https://shop.test/list", "li.next") == "https://shop.test/list?page=2"
+    assert find_next_url("<p>end</p>", "https://shop.test/list") == ""
+
+
+def test_detects_repeating_items_and_ignores_menus():
+    best = detect(PAGE, "https://shop.test/list")[0]
+    assert best["item_selector"] == "div.result"
+    assert best["count"] == 3
+    assert {f["name"] for f in best["fields"]} == {"name", "price", "link", "image"}
+
+
+def test_detects_tables():
+    html = ("<table><tr><th>City</th><th>Population</th></tr>"
+            + "".join(f"<tr><td>City {i}</td><td>{i}000</td></tr>" for i in range(1, 6)) + "</table>")
+    best = detect(html, "https://a.test")[0]
+    assert best["kind"] == "table"
+    assert best["count"] == 5
+    assert [f["name"] for f in best["fields"]] == ["city", "population"]
+
+
+def test_challenge_pages_are_recognised():
+    assert looks_like_challenge("<title>Just a moment...</title>")
+    assert looks_like_challenge('<body><div class="g-recaptcha"></div></body>')
+    assert not looks_like_challenge("<p>Welcome to our shop</p>")
+    assert not looks_like_challenge("<body><p>" + "Real content. " * 60 + '</p><div class="g-recaptcha"></div></body>')
+
+
+MENU = "<nav><ul>" + "".join(f'<li><a href="/m{i}">Menu {i}</a></li>' for i in range(9)) + "</ul></nav>"
+
+
+def test_suggested_selector_never_matches_menu_entries():
+    jobs = "".join(f'<li class="p-4"><a href="/job/{i}"><h2>Role {i}</h2><p>Company {i}</p></a></li>' for i in range(5))
+    html = f'{MENU}<ul class="grid">{jobs}</ul>'
+    for suggestion in detect(html, "https://a.test"):
+        assert suggestion["count"] == 5, suggestion
+
+
+def test_full_title_is_used_when_link_text_is_cut_off():
+    books = "".join(f'<div class="book"><h3><a href="/{i}" title="A long book title {i}">A long ...</a></h3>'
+                    f"<p>£{i}.00</p></div>" for i in range(1, 6))
+    best = detect(books, "https://a.test")[0]
+    assert "A long book title 1" in best["rows"][0].values()
+    assert "A long ..." not in best["rows"][0].values()
+
+
+def test_comparison_reports_added_removed_and_changed():
+    before = [{"link": "/1", "price": "5"}, {"link": "/2", "price": "7"}]
+    after = [{"link": "/2", "price": "8"}, {"link": "/3", "price": "9"}]
+    result = compare.compare(before, after, "link")
+    assert result["added"] == [{"link": "/3", "price": "9"}]
+    assert result["removed"] == [{"link": "/1", "price": "5"}]
+    assert result["changed"][0]["changes"] == {"price": {"old": "7", "new": "8"}}
+
+
+def test_exports_cannot_inject_spreadsheet_formulas():
+    rows = [{"a": '=HYPERLINK("http://evil.test")', "b": "-5.50"}]
+    text = export.to_csv(rows, ["a", "b"]).decode("utf-8-sig")
+    assert "'=HYPERLINK" in text and ",-5.50" in text
+    sheet = load_workbook(io.BytesIO(export.to_xlsx(rows, ["a", "b"]))).active
+    assert sheet["A2"].data_type == "s"
+
+
+@pytest.mark.parametrize("change", [
+    {"start_url": "file:///etc/passwd"},
+    {"item_selector": "div[["},
+    {"schedule_minutes": 1},
+    {"key_field": "missing"},
+])
+def test_bad_settings_are_rejected(change):
+    settings = {"start_url": "https://a.test", "item_selector": "li", "fields": [{"name": "t"}], **change}
+    with pytest.raises(ValueError):
+        ScraperConfig.model_validate(settings)
+
+
+def test_ai_reply_is_parsed_and_validated():
+    reply = '```json\n{"item_selector": "li", "fields": [{"name": "title", "selector": "a"}]}\n```'
+    assert parse_reply(reply).item_selector == "li"
+    with pytest.raises(ValueError):
+        parse_reply("I cannot help with that.")
+
+
+def test_page_is_simplified_before_sending_to_ai():
+    text = simplify_html("<html><head><style>x{}</style></head><body><script>bad()</script>"
+                         "<div class='a' onclick='x()'>Hi</div></body></html>")
+    assert "bad()" not in text and "onclick" not in text and 'class="a"' in text
+
+
+def test_secrets_are_hidden_from_logs(monkeypatch):
+    monkeypatch.setattr(config, "PROXY_URL", "http://login:p%40ss-word@gw.example.test:823")
+    monkeypatch.setattr(config, "AI_API_KEY", "key-123456")
+    log = "proxy http://login:p%40ss-word@gw.example.test:823 auth p@ss-word key key-123456 ok"
+    assert config.hide_secrets(log) == "proxy [hidden] auth [hidden] key [hidden] ok"

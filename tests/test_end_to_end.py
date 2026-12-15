@@ -1,0 +1,218 @@
+"""Whole-system tests against the built-in demo site. They need Chromium installed."""
+
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+
+import httpx
+import pytest
+from conftest import ROOT, FakeServices
+
+from app.jobs import FetchError, fetch_page
+from app.models import PageSource
+
+FIELDS = [
+    {"name": "title", "selector": "h3"},
+    {"name": "link", "selector": "h3 > a", "type": "link"},
+    {"name": "price", "selector": "p.price"},
+]
+
+
+def create(server, path, **extra):
+    settings = {"name": path, "start_url": server.url + path, "item_selector": "article.product-card",
+                "fields": FIELDS, "delay": 0.1, **extra}
+    response = server.client.post("/api/scrapers", json=settings)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def test_fast_mode_follows_pages_and_reports_changes(server):
+    scraper = create(server, "/demo/shop")
+    first = server.run_to_end(scraper)
+    assert (first["status"], first["pages"], first["items"]) == ("completed", 3, 18), first
+
+    original = server.products.read_text(encoding="utf-8")
+    try:
+        items = json.loads(original)
+        items[0]["price"] = "9.99 JOD"
+        items.pop(1)
+        server.products.write_text(json.dumps(items), encoding="utf-8")
+        second = server.run_to_end(scraper)
+    finally:
+        server.products.write_text(original, encoding="utf-8")
+
+    changes = server.client.get(f"/api/runs/{second['id']}/changes").json()
+    assert changes["counts"] == {"added": 0, "removed": 1, "changed": 1}, changes
+    assert changes["changed"][0]["changes"]["price"] == {"old": "12.50 JOD", "new": "9.99 JOD"}
+
+    found = server.client.get(f"/api/runs/{first['id']}/items", params={"q": "headphones"}).json()
+    assert found["total"] == 1
+    for kind in ("csv", "xlsx", "json"):
+        download = server.client.get(f"/api/runs/{first['id']}/export", params={"format": kind})
+        assert download.status_code == 200 and len(download.content) > 500
+
+
+def test_browser_mode_clicks_load_more(server):
+    scraper = create(server, "/demo/shop-js", mode="browser", load_more_selector="#more")
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 18), run
+
+
+def test_page_limit_is_respected(server):
+    run = server.run_to_end(create(server, "/demo/shop", max_pages=2))
+    assert (run["pages"], run["items"]) == (2, 12)
+
+
+def test_robots_txt_is_obeyed(server):
+    run = server.run_to_end(create(server, "/demo/private"))
+    assert run["status"] == "failed" and "robots.txt" in run["message"]
+
+
+def test_refusals_are_reported_as_blocked(server):
+    run = server.run_to_end(create(server, "/demo/blocked"))
+    assert run["status"] == "blocked", run
+
+
+def test_wrong_selector_explains_the_problem(server):
+    run = server.run_to_end(create(server, "/demo/shop", item_selector="div.nothing"))
+    assert run["status"] == "failed" and "selectors" in run["message"]
+
+
+def test_stopping_a_run(server):
+    scraper = create(server, "/demo/shop", delay=20)
+    run_id = server.client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
+    assert server.client.post(f"/api/runs/{run_id}/stop").json()["status"] == "stopped"
+
+
+def test_scheduled_scrapers_run_by_themselves(server):
+    scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
+    with sqlite3.connect(server.database) as database:  # pretend the hour has passed
+        database.execute("UPDATE scrapers SET next_run_at = '2000-01-01' WHERE id = ?", (scraper,))
+    for _ in range(100):
+        runs = server.client.get("/api/runs", params={"scraper_id": scraper}).json()
+        if runs and runs[0]["status"] == "completed":
+            break
+        time.sleep(0.3)
+    assert (runs[0]["source"], runs[0]["items"], len(runs)) == ("schedule", 6, 1), runs
+    next_run = server.client.get(f"/api/scrapers/{scraper}").json()["next_run_at"]
+    assert next_run > runs[0]["created_at"]
+
+
+def test_deleting_a_scraper_removes_its_runs(server):
+    scraper = create(server, "/demo/shop", delay=20)
+    run_id = server.client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
+    assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    assert server.client.get(f"/api/runs/{run_id}").status_code == 404
+
+
+def test_arabic_text_survives_the_round_trip(server):
+    original = server.products.read_text(encoding="utf-8")
+    try:
+        items = json.loads(original)
+        items[0]["name"] = "فأرة لاسلكية"
+        server.products.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+        run = server.run_to_end(create(server, "/demo/shop", max_pages=1))
+    finally:
+        server.products.write_text(original, encoding="utf-8")
+    found = server.client.get(f"/api/runs/{run['id']}/items", params={"q": "لاسلكية"}).json()
+    assert found["total"] == 1
+    csv_file = server.client.get(f"/api/runs/{run['id']}/export", params={"format": "csv"}).content
+    assert "فأرة لاسلكية" in csv_file.decode("utf-8-sig")
+
+
+@pytest.mark.parametrize(("address", "message"), [
+    ("http://no-such-site.invalid/", "Couldn't find that address"),
+    ("http://127.0.0.1:1/", "Couldn't load the page"),
+])
+def test_unreachable_addresses_explain_why(server, address, message):
+    run = server.run_to_end(create(server, "/", start_url=address))
+    assert run["status"] == "failed" and message in run["message"], run
+
+
+def test_preview_and_detection(server):
+    settings = {"start_url": server.url + "/demo/shop", "item_selector": "article.product-card", "fields": FIELDS}
+    assert server.client.post("/api/preview", json=settings).json()["count"] == 6
+    suggestions = server.client.post("/api/detect", json={"start_url": server.url + "/demo/jobs"}).json()
+    assert suggestions["suggestions"][0]["count"] == 8
+
+
+def test_other_websites_cannot_change_data(server):
+    plain = httpx.post(f"{server.url}/api/scrapers", json={}, trust_env=False)
+    assert plain.status_code == 403
+    rebinding = httpx.get(f"{server.url}/api/stats", headers={"Host": "evil.test"}, trust_env=False)
+    assert rebinding.status_code == 400
+
+
+@pytest.mark.parametrize("mode", ["http", "browser"])
+def test_requests_go_through_the_proxy(server, mode):
+    FakeServices.proxied.clear()
+    scraper = create(server, "/", start_url="http://shop.example.test/list", mode=mode, use_proxy=True,
+                     item_selector="li", fields=[{"name": "title"}])
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 3), run
+    assert "http://shop.example.test/list" in FakeServices.proxied
+    assert "http://shop.example.test/robots.txt" in FakeServices.proxied
+    assert "secret-pass" not in server.client.get(f"/api/runs/{run['id']}/log").json()["log"]
+
+
+def test_https_sites_work_through_the_proxy(server):
+    FakeServices.proxied.clear()
+    scraper = create(server, "/", start_url="https://shop.example.test/list", use_proxy=True,
+                     item_selector="li", fields=[{"name": "title"}])
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 3), run
+    assert "CONNECT shop.example.test:443" in FakeServices.proxied
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("mode", ["http", "browser"])
+def test_a_wrong_proxy_password_is_explained(fake_services, monkeypatch, mode, scheme):
+    monkeypatch.setenv("PROXY_URL", f"http://user1:not-the-password@127.0.0.1:{fake_services}")
+    source = PageSource(start_url=f"{scheme}://shop.example.test/list", mode=mode, use_proxy=True)
+    with pytest.raises(FetchError, match="proxy"):
+        fetch_page(source)
+
+
+def test_ai_suggestion_is_tested_on_the_page(server):
+    body = {"start_url": server.url + "/demo/shop", "wanted": "product names and prices"}
+    suggestion = server.client.post("/api/ai-suggest", json=body).json()["suggestions"][0]
+    assert suggestion["count"] == 6
+    assert suggestion["rows"][0] == {"title": "Wireless Mouse", "price": "12.50 JOD"}
+
+
+def test_an_ai_refusal_says_what_to_check(server):
+    body = {"start_url": server.url + "/demo/shop", "wanted": "please-refuse"}
+    response = server.client.post("/api/ai-suggest", json=body)
+    detail = response.json()["detail"]
+    assert response.status_code == 502
+    assert "401" in detail and "AI_API_KEY" in detail and "API key not valid" in detail
+
+
+def start_environment(port, data) -> dict:
+    return {**os.environ, "PORT": str(port), "DATA_DIR": str(data), "OPEN_BROWSER": "0"}
+
+
+def test_a_second_start_reuses_the_open_app(server):
+    environment = start_environment(server.url.rsplit(":", 1)[1], server.database.parent)
+    second = subprocess.run([sys.executable, "run.py"], cwd=ROOT, env=environment,
+                            capture_output=True, text=True, timeout=30)
+    assert second.returncode == 0 and "already running" in second.stdout, second.stderr
+
+
+def test_a_busy_port_is_skipped(tmp_path):
+    with socket.socket() as other_program:
+        other_program.bind(("127.0.0.1", 0))
+        other_program.listen()
+        environment = start_environment(other_program.getsockname()[1], tmp_path)
+        app = subprocess.Popen([sys.executable, "-u", "run.py"], cwd=ROOT, env=environment,
+                               stdout=subprocess.PIPE, text=True)
+        try:
+            assert "used by another program" in app.stdout.readline()
+            assert "running at" in app.stdout.readline()
+        finally:
+            app.kill()
+            app.wait()

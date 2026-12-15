@@ -1,0 +1,11 @@
+scrapy==2.20.0
+scrapy-playwright==0.0.48
+playwright==1.63.0
+parsel==1.12.1
+lxml==6.2.1
+fastapi==0.168.0
+uvicorn==0.54.0
+pydantic==2.14.4
+httpx==0.29.0
+openpyxl==3.1.5
+python-dotenv==1.2.3

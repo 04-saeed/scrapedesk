@@ -1,0 +1,20 @@
+[
+  {"id": 1, "name": "Wireless Mouse", "price": "12.50 JOD", "category": "Accessories", "rating": "4.4"},
+  {"id": 2, "name": "Mechanical Keyboard", "price": "38.00 JOD", "category": "Accessories", "rating": "4.7"},
+  {"id": 3, "name": "USB-C Hub", "price": "21.75 JOD", "category": "Accessories", "rating": "4.1"},
+  {"id": 4, "name": "27-inch Monitor", "price": "169.00 JOD", "category": "Displays", "rating": "4.6"},
+  {"id": 5, "name": "Laptop Stand", "price": "15.90 JOD", "category": "Desk", "rating": "4.3"},
+  {"id": 6, "name": "Noise Cancelling Headphones", "price": "85.00 JOD", "category": "Audio", "rating": "4.8"},
+  {"id": 7, "name": "Bluetooth Speaker", "price": "29.50 JOD", "category": "Audio", "rating": "4.0"},
+  {"id": 8, "name": "HD Webcam", "price": "33.25 JOD", "category": "Video", "rating": "3.9"},
+  {"id": 9, "name": "External SSD 1TB", "price": "64.00 JOD", "category": "Storage", "rating": "4.9"},
+  {"id": 10, "name": "Flash Drive 128GB", "price": "8.75 JOD", "category": "Storage", "rating": "4.2"},
+  {"id": 11, "name": "Desk Lamp", "price": "17.00 JOD", "category": "Desk", "rating": "4.5"},
+  {"id": 12, "name": "Gaming Chair", "price": "142.00 JOD", "category": "Desk", "rating": "4.1"},
+  {"id": 13, "name": "Ethernet Cable 5m", "price": "4.50 JOD", "category": "Network", "rating": "4.6"},
+  {"id": 14, "name": "Wi-Fi Router", "price": "47.00 JOD", "category": "Network", "rating": "4.3"},
+  {"id": 15, "name": "Power Bank", "price": "19.99 JOD", "category": "Power", "rating": "4.4"},
+  {"id": 16, "name": "Surge Protector", "price": "11.25 JOD", "category": "Power", "rating": "4.0"},
+  {"id": 17, "name": "Graphics Tablet", "price": "58.50 JOD", "category": "Creative", "rating": "4.7"},
+  {"id": 18, "name": "Ring Light", "price": "23.00 JOD", "category": "Creative", "rating": "3.8"}
+]

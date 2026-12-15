@@ -1,0 +1,239 @@
+"""The web server: REST API, dashboard files and the demo site.
+
+Routes are plain "def" functions on purpose: FastAPI runs them in a thread pool,
+so a slow page test never freezes the rest of the dashboard.
+"""
+
+import logging
+import re
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app import __version__, compare, config, db, export
+from app.demo.routes import router as demo_router
+from app.engine import ai
+from app.engine.detect import detect
+from app.engine.extract import extract_rows
+from app.jobs import Dispatcher, FetchError, fetch_page
+from app.models import AIRequest, DetectRequest, ScraperConfig
+
+log = logging.getLogger("scrapedesk")
+dispatcher = Dispatcher()
+STATIC = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init()
+    dispatcher.start()
+    yield
+    dispatcher.shutdown()
+
+
+app = FastAPI(title="ScrapeDesk", version=__version__, lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
+app.include_router(demo_router)
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    # Other websites open in your browser cannot add this header without permission
+    # (which we never give), so they can't start or delete your scrapers.
+    changes_data = request.method not in ("GET", "HEAD", "OPTIONS")
+    if changes_data and request.url.path.startswith("/api/") and request.headers.get("x-scrapedesk") != "1":
+        return JSONResponse({"detail": "Missing X-ScrapeDesk header."}, status_code=403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.url.path in ("/", "/index.html"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data: http: https:; object-src 'none'; frame-ancestors 'none'")
+    if not request.url.path.startswith(("/api/", "/demo")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+def require_scraper(scraper_id: int) -> dict:
+    scraper = db.get_scraper(scraper_id)
+    if not scraper:
+        raise HTTPException(404, "Scraper not found")
+    return scraper
+
+
+def require_run(run_id: int) -> dict:
+    run = db.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+def load(source, wait_for: str = "") -> dict:
+    try:
+        return fetch_page(source, wait_for)
+    except FetchError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+def next_run_time(settings: ScraperConfig) -> str | None:
+    return db.now(settings.schedule_minutes) if settings.schedule_minutes else None
+
+
+# ---------------------------------------------------------------- overview
+
+@app.get("/api/meta")
+def meta():
+    return {"version": __version__, "ai_enabled": ai.available(), "proxy_configured": bool(config.PROXY_URL)}
+
+
+@app.get("/api/stats")
+def stats():
+    return db.stats()
+
+
+# ---------------------------------------------------------------- scrapers
+
+@app.get("/api/scrapers")
+def list_scrapers():
+    return db.list_scrapers()
+
+
+@app.post("/api/scrapers", status_code=201)
+def create_scraper(settings: ScraperConfig):
+    scraper_id = db.create_scraper(settings.model_dump(), next_run_time(settings))
+    return db.get_scraper(scraper_id)
+
+
+@app.get("/api/scrapers/{scraper_id}")
+def get_scraper(scraper_id: int):
+    return require_scraper(scraper_id)
+
+
+@app.put("/api/scrapers/{scraper_id}")
+def update_scraper(scraper_id: int, settings: ScraperConfig):
+    require_scraper(scraper_id)
+    db.update_scraper(scraper_id, settings.model_dump(), next_run_time(settings))
+    return db.get_scraper(scraper_id)
+
+
+@app.delete("/api/scrapers/{scraper_id}", status_code=204)
+def delete_scraper(scraper_id: int):
+    require_scraper(scraper_id)
+    with dispatcher.lock:
+        active = db.active_run(scraper_id)
+        if active:
+            dispatcher.stop(active["id"])
+        for run in db.list_runs(scraper_id, limit=100_000):
+            with suppress(OSError):  # Windows keeps a log open while its process is ending
+                (config.LOG_DIR / f"run_{run['id']}.log").unlink(missing_ok=True)
+        db.delete_scraper(scraper_id)
+
+
+@app.post("/api/scrapers/{scraper_id}/run", status_code=202)
+def run_scraper(scraper_id: int):
+    return {"run_id": dispatcher.queue(require_scraper(scraper_id))}
+
+
+# ---------------------------------------------------------------- building a scraper
+
+@app.post("/api/detect")
+def detect_fields(source: DetectRequest):
+    page = load(source)
+    return {"suggestions": detect(page["html"], page["url"])}
+
+
+@app.post("/api/preview")
+def preview(settings: ScraperConfig):
+    page = load(settings, settings.item_selector)
+    rows = extract_rows(page["html"], page["url"], settings.item_selector, settings.fields)
+    return {"count": len(rows), "rows": rows[:10]}
+
+
+@app.post("/api/ai-suggest")
+def ai_suggest(source: AIRequest):
+    if not ai.available():
+        raise HTTPException(409, "AI is not set up. Add AI_BASE_URL and AI_MODEL to the .env file.")
+    page = load(source)
+    try:
+        suggestion = ai.suggest(page["html"], source.wanted)
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(502, ai.explain_refusal(error.response)) from error
+    except httpx.HTTPError as error:
+        raise HTTPException(502, f"The AI service could not be reached: {config.hide_secrets(str(error))}") from error
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise HTTPException(502, "The AI answer was not usable. Try describing the data differently.") from error
+    rows = extract_rows(page["html"], page["url"], suggestion.item_selector, suggestion.fields)
+    return {"suggestions": [{
+        "kind": "ai", "item_selector": suggestion.item_selector, "count": len(rows), "rows": rows[:5],
+        "fields": [field.model_dump() for field in suggestion.fields]}]}
+
+
+# ---------------------------------------------------------------- runs and results
+
+@app.get("/api/runs")
+def list_runs(scraper_id: int | None = None, limit: int = Query(100, ge=1, le=500)):
+    return db.list_runs(scraper_id, limit)
+
+
+@app.get("/api/runs/{run_id}")
+def get_run(run_id: int):
+    return require_run(run_id)
+
+
+@app.post("/api/runs/{run_id}/stop")
+def stop_run(run_id: int):
+    require_run(run_id)
+    dispatcher.stop(run_id)
+    return db.get_run(run_id)
+
+
+@app.get("/api/runs/{run_id}/items")
+def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
+    run = require_run(run_id)
+    total, rows = db.get_items(run_id, q, offset, limit)
+    return {"total": total, "columns": [f["name"] for f in run["config"]["fields"]], "rows": rows}
+
+
+@app.get("/api/runs/{run_id}/changes")
+def run_changes(run_id: int):
+    run = require_run(run_id)
+    previous = db.previous_completed_run(run["scraper_id"], run_id)
+    if run["status"] != "completed" or not previous:
+        return {"previous_run": None}
+    key = run["config"]["key_field"] or compare.default_key(run["config"]["fields"])
+    result = compare.compare(db.all_items(previous["id"]), db.all_items(run_id), key)
+    return {"previous_run": previous["id"], "key_field": key,
+            "counts": {name: len(rows) for name, rows in result.items()},
+            **{name: rows[:200] for name, rows in result.items()}}
+
+
+@app.get("/api/runs/{run_id}/log")
+def run_log(run_id: int):
+    require_run(run_id)
+    path = config.LOG_DIR / f"run_{run_id}.log"
+    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    return {"log": config.hide_secrets(text)[-20_000:]}
+
+
+@app.get("/api/runs/{run_id}/export")
+def export_run(run_id: int, format: Literal["csv", "xlsx", "json"] = "csv"):
+    run = require_run(run_id)
+    rows = db.all_items(run_id)
+    columns = [f["name"] for f in run["config"]["fields"]]
+    content, media_type = {
+        "csv": lambda: (export.to_csv(rows, columns), "text/csv"),
+        "xlsx": lambda: (export.to_xlsx(rows, columns),
+                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "json": lambda: (export.to_json(rows), "application/json"),
+    }[format]()
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", run["config"]["name"]).strip("-") or "scraper"
+    return Response(content, media_type=media_type,
+                    headers={"Content-Disposition": f'attachment; filename="{name}-run{run_id}.{format}"'})
+
+
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

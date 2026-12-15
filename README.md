@@ -1,0 +1,100 @@
+# ScrapeDesk
+
+A web scraper with a dashboard. Paste the address of a page, let ScrapeDesk find the
+list or table on it, run it, and download the data as Excel, CSV or JSON.
+
+Built with Scrapy, Playwright, FastAPI, SQLite and plain JavaScript.
+
+## Start it
+
+You need **Python 3.11 or newer** (from python.org; on Windows tick "Add Python to PATH").
+
+| System  | Do this                                   |
+|---------|-------------------------------------------|
+| Windows | Double-click `start.bat`                  |
+| macOS   | In Terminal, in this folder: `bash start.sh` |
+| Linux   | `bash start.sh` (if the browser fails: `.venv/bin/python -m playwright install --with-deps chromium`) |
+
+The first start downloads the libraries (about 60 MB) and a Chromium browser (a few hundred
+MB), so it needs the internet and takes a few minutes. Later starts take seconds. Then the
+dashboard opens at <http://127.0.0.1:8000> (if another program uses that port, the next free
+one). Press `Ctrl+C` in the black window to stop it.
+
+If it does not start, everything the window showed is also in `data/logs/setup.log`.
+
+<details><summary>Manual setup</summary>
+
+```
+python -m venv .venv
+.venv\Scripts\activate          (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+python -m playwright install chromium
+python run.py
+```
+</details>
+
+## Use it
+
+1. On **New scraper**, paste a page address and press **Find data**.
+2. Pick the suggestion that matches, then rename, add or remove columns.
+3. Press **Test on first page** to check the result.
+4. Set the page limit and schedule, then **Save and run**.
+5. On the run page, search the rows, download them, and after a second run open **Changes**
+   to see what is new, gone or different.
+
+**Fast or Browser?** Try Fast first. Use Browser when Fast finds nothing because the page
+builds its content with JavaScript, or when more items appear on scrolling or a "Load more"
+button.
+
+**Selectors.** If auto-detect misses something, right-click it in Chrome, choose *Inspect*,
+and write a CSS selector for it (for example `h2.title`). XPath works too.
+
+## Practice pages (work offline)
+
+The app includes a small website at <http://127.0.0.1:8000/demo>: a shop with several pages,
+a JavaScript shop, a job table, a page that `robots.txt` disallows and a page that refuses
+scrapers. To demonstrate **Changes**, run the shop, edit a price in
+`app/demo/products.json`, and run it again.
+
+## Optional extras
+
+Settings live in a file called `.env`. On Windows, double-click `settings.bat`; elsewhere,
+open `.env` in a text editor (it is created on the first start). Save, then restart
+ScrapeDesk. That file holds your passwords, so never share it.
+
+**Proxy (DataImpulse).** You only need it for country-specific results, or when a site limits
+how often one address may visit.
+
+1. Create an account at <https://dataimpulse.com> and buy traffic.
+2. In their dashboard, find the proxy login and password.
+3. In `.env`, set `PROXY_URL=http://LOGIN:PASSWORD@gw.dataimpulse.com:823`
+   (`LOGIN__cr.jo` instead of `LOGIN` gives a Jordanian address).
+4. In a scraper's loading options, tick "Send requests through the proxy".
+
+**AI suggestions.** Adds a "Suggest with AI" box where you describe the data in words. A
+simplified copy of the page is sent to the service you choose.
+
+1. With Google Gemini: create a key at <https://aistudio.google.com>. It has a free tier;
+   on that tier Google may use what you send to improve its products.
+2. In `.env`, set the three `AI_` lines shown there under "Option A".
+
+## Tests
+
+```
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## What it does not do
+
+- It does not solve or get around CAPTCHAs and bot checks. Such runs end as **Blocked**.
+- It does not log in to websites.
+- Auto-detect is a good first guess, not a guarantee. Unusual layouts need manual selectors.
+- Schedules run only while the app is open.
+- It has no user accounts. Keep it on your own computer and do not expose it to the internet.
+
+## Use it responsibly
+
+Check a site's terms and whether it offers an API before scraping it. Keep the delay between
+requests, leave "Follow robots.txt" on, and be careful with personal data: collecting it can
+be restricted by law even when it is publicly visible.

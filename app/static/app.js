@@ -1,0 +1,705 @@
+'use strict';
+// ScrapeDesk dashboard. Plain JavaScript, no build step.
+// Scraped text is untrusted, so it is only ever inserted as text (never innerHTML).
+
+const view = document.getElementById('view');
+let meta = { ai_enabled: false, proxy_configured: false };
+let pageId = 0;          // goes up on every navigation so old refresh loops stop
+let quickStartUrl = '';  // address typed on the overview page
+
+/* ---------------------------------------------------------------- helpers */
+
+function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  let value;
+  for (const [key, entry] of Object.entries(props)) {
+    if (entry === null || entry === undefined || entry === false) continue;
+    if (key === 'class') node.className = entry;
+    else if (key === 'text') node.textContent = entry;
+    else if (key === 'value') value = entry;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), entry);
+    else node.setAttribute(key, entry === true ? '' : entry);
+  }
+  node.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+  if (value !== undefined) node.value = value;  // after options exist, so <select> works
+  return node;
+}
+
+function svg(tag, attributes = {}, text) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const FORM_LABELS = {
+  start_url: 'Page address', item_selector: 'Item selector', next_selector: '“Next page” selector',
+  max_pages: 'Pages to visit', max_items: 'Rows to collect', delay: 'Seconds between requests',
+  scroll_times: 'Scroll times', wanted: 'Description', fields: 'Column',
+};
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = { 'X-ScrapeDesk': '1' };
+  if (body) headers['Content-Type'] = 'application/json';
+  let response;
+  try {
+    response = await fetch('/api' + path, { method, headers, body: body && JSON.stringify(body) });
+  } catch {
+    throw new Error('Can’t reach ScrapeDesk. Check that it is still running.');
+  }
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return data;
+  if (typeof data.detail === 'string') throw new Error(data.detail);
+  if (Array.isArray(data.detail)) {
+    throw new Error(data.detail.map(problem => {
+      const place = problem.loc.slice(1).map(part => FORM_LABELS[part] ?? part).join(' ').replaceAll('_', ' ');
+      const message = problem.msg.replace(/^Value error, /, '');
+      return place ? `${place}: ${message}` : message;
+    }).join('\n'));
+  }
+  throw new Error(`The request failed (${response.status}).`);
+}
+
+let toastTimer;
+function toast(message, kind = 'info') {
+  const box = document.getElementById('toast');
+  box.textContent = message;
+  box.className = `show ${kind}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.className = ''; }, kind === 'error' ? 8000 : 3000);
+}
+
+// Run an action while its button shows what is happening. A problem stays on screen
+// under the button until the next try, so it can't be missed.
+async function busy(button, label, action) {
+  const original = button.textContent;
+  const row = button.closest('.address, .ask-ai, .step-body > .actions');
+  if (row?.nextElementSibling?.classList.contains('problem')) row.nextElementSibling.remove();
+  button.disabled = true;
+  button.textContent = label;
+  try {
+    await action();
+  } catch (error) {
+    if (row?.isConnected) row.after(h('p', { class: 'notice bad problem', role: 'alert', text: error.message }));
+    else toast(error.message, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+const STATUS = {
+  queued: ['⋯', 'Waiting'], running: ['▸', 'Running'], completed: ['✓', 'Done'],
+  failed: ['✕', 'Failed'], blocked: ['!', 'Blocked'], stopped: ['■', 'Stopped'],
+};
+const badge = status => h('span', { class: `badge ${status}` },
+  h('i', { 'aria-hidden': 'true', text: STATUS[status]?.[0] ?? '?' }), STATUS[status]?.[1] ?? status);
+const isActive = status => status === 'queued' || status === 'running';
+const when = iso => iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '–';
+const SCHEDULES = [[0, 'Only when I press Run'], [15, 'Every 15 minutes'], [60, 'Every hour'],
+  [360, 'Every 6 hours'], [1440, 'Every day'], [10080, 'Every week']];
+const scheduleName = minutes => SCHEDULES.find(s => s[0] === minutes)?.[1] ?? `Every ${minutes} minutes`;
+const number = value => value.toLocaleString('en-US');
+
+function refreshLater(id, delay, action) {
+  setTimeout(async () => {
+    if (id !== pageId) return;
+    try { await action(); } catch (error) { toast(error.message, 'error'); }
+  }, delay);
+}
+
+async function startRun(scraperId) {
+  const { run_id: runId } = await api(`/scrapers/${scraperId}/run`, { method: 'POST' });
+  location.hash = `#/run/${runId}`;
+}
+
+/* ---------------------------------------------------------------- shared tables */
+
+function cell(value, type) {
+  if (!value) return h('span', { class: 'empty-cell', text: '–' });
+  const isAddress = /^https?:\/\//i.test(value);
+  const linkProps = { href: value, target: '_blank', rel: 'noopener noreferrer' };
+  if (isAddress && type === 'image') {
+    return h('a', linkProps, h('img', { src: value, alt: 'Open image', loading: 'lazy', referrerpolicy: 'no-referrer' }));
+  }
+  if (isAddress) return h('a', { ...linkProps, class: 'clamp', text: value.replace(/^https?:\/\/(www\.)?/i, '') });
+  return h('span', { class: 'clamp', text: value, title: value.length > 120 ? value : null });
+}
+
+function dataTable(columns, rows, fields) {
+  const types = Object.fromEntries(fields.map(f => [f.name, f.type]));
+  return h('div', { class: 'table-wrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, columns.map(c => h('th', { scope: 'col', text: c })))),
+    h('tbody', {}, rows.map(row => h('tr', {}, columns.map(c => h('td', { dir: 'auto' }, cell(row[c], types[c]))))))));
+}
+
+function emptyState(text, linkText, href) {
+  return h('div', { class: 'sheet empty-state' }, h('p', { text }),
+    linkText && h('a', { class: 'btn primary', href, text: linkText }));
+}
+
+function runsTable(runs) {
+  if (!runs.length) return emptyState('No runs yet. Create a scraper to collect your first rows.', 'New scraper', '#/new');
+  return h('div', { class: 'table-wrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['Run', 'Status', 'Rows', 'Pages', 'Started', 'Started by'].map(t => h('th', { scope: 'col', text: t })))),
+    h('tbody', {}, runs.map(run => h('tr', {},
+      h('td', { class: 'run-name' }, h('a', { href: `#/run/${run.id}`, text: `${run.config.name} #${run.id}` })),
+      h('td', {}, badge(run.status)),
+      h('td', { text: number(run.items) }),
+      h('td', { text: run.pages || '–' }),
+      h('td', { class: 'nowrap', text: when(run.started_at ?? run.created_at) }),
+      h('td', { text: run.source === 'schedule' ? 'Schedule' : 'You' }))))));
+}
+
+/* ---------------------------------------------------------------- overview */
+
+function activityChart(activity) {
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - (13 - i));
+    return { day, rows: 0 };
+  });
+  for (const run of activity) {
+    const match = days.find(d => d.day.toDateString() === new Date(run.finished_at).toDateString());
+    if (match) match.rows += run.items;
+  }
+  const label = day => day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const peak = Math.max(...days.map(d => d.rows), 1);
+  const power = 10 ** Math.floor(Math.log10(peak));
+  const top = peak <= 4 ? 4 : [1, 2, 4, 5, 10].map(m => m * power).find(v => v >= peak);
+
+  const box = h('div', { class: 'chart' });
+  const tip = h('div', { class: 'tooltip', hidden: true });
+
+  function draw() {
+    const width = Math.max(box.clientWidth, 280);
+    const height = 190, left = 44, bottom = 22, plot = height - bottom - 8;
+    const band = (width - left) / days.length;
+    const bar = Math.min(24, band * 0.6);
+    const picture = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': 'Rows collected per day' });
+    for (const tick of [0, top / 2, top]) {
+      const y = 8 + plot - (tick / top) * plot;
+      picture.append(svg('line', { x1: left, x2: width, y1: y, y2: y, class: tick ? 'gridline' : 'baseline' }),
+        svg('text', { x: left - 8, y: y + 4, 'text-anchor': 'end' }, number(tick)));
+    }
+    days.forEach((entry, i) => {
+      const x = left + i * band + (band - bar) / 2;
+      const size = (entry.rows / top) * plot;
+      const base = 8 + plot, y = base - size, r = Math.min(4, size);
+      let shape = null;
+      if (entry.rows) {
+        shape = svg('path', { class: 'bar', d: `M${x} ${base}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + bar - r}Q${x + bar} ${y} ${x + bar} ${y + r}V${base}Z` });
+        picture.append(shape);
+      }
+      if ((days.length - 1 - i) % (band < 46 ? 3 : 2) === 0) {
+        picture.append(svg('text', { x: x + bar / 2, y: height - 6, 'text-anchor': 'middle' }, label(entry.day)));
+      }
+      const text = `${number(entry.rows)} rows on ${label(entry.day)}`;
+      const hit = svg('rect', { class: 'hit', x: left + i * band, y: 8, width: band, height: plot, tabindex: 0, role: 'img', 'aria-label': text });
+      const show = () => {
+        tip.textContent = text;
+        tip.hidden = false;
+        tip.style.left = `${Math.min(Math.max(x + bar / 2, 70), width - 70)}px`;
+        tip.style.top = `${Math.max(y, 30)}px`;
+        shape?.classList.add('active');
+      };
+      const hide = () => { tip.hidden = true; shape?.classList.remove('active'); };
+      hit.addEventListener('pointerenter', show);
+      hit.addEventListener('focus', show);
+      hit.addEventListener('pointerleave', hide);
+      hit.addEventListener('blur', hide);
+      picture.append(hit);
+    });
+    box.replaceChildren(picture, tip);
+  }
+  new ResizeObserver(draw).observe(box);
+
+  const table = h('details', {}, h('summary', { text: 'Show as a table' }),
+    h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', { text: 'Day' }), h('th', { text: 'Rows' }))),
+      h('tbody', {}, days.map(d => h('tr', {}, h('td', { text: label(d.day) }), h('td', { text: number(d.rows) })))))));
+  return h('div', {}, box, table);
+}
+
+async function overviewPage(id) {
+  const input = h('input', { type: 'url', class: 'mono', required: true, placeholder: 'https://example.com/products', 'aria-label': 'Page address' });
+  const quickStart = h('form', {
+    class: 'quick-start', onsubmit: event => {
+      event.preventDefault();
+      quickStartUrl = input.value.trim();
+      location.hash = '#/new';
+    },
+  },
+    h('div', { class: 'address' }, input, h('button', { class: 'btn primary', text: 'Find data' })),
+    h('p', { class: 'hint', text: 'Paste the address of a page with a list or a table, and ScrapeDesk will look for the data in it.' }));
+  const summary = h('div', { class: 'stack' });
+
+  async function load() {
+    const [stats, runs] = await Promise.all([api('/stats'), api('/runs?limit=8')]);
+    if (id !== pageId) return;
+    const stat = (value, name) => h('div', { class: 'stat' }, h('strong', { text: value }), h('span', { text: name }));
+    summary.replaceChildren(
+      h('div', { class: 'stats' },
+        stat(number(stats.scrapers), 'Scrapers'), stat(number(stats.runs), 'Runs'),
+        stat(number(stats.items), 'Rows stored'),
+        stat(stats.success_rate === null ? '–' : `${stats.success_rate}%`, 'Runs that succeeded')),
+      h('section', { class: 'sheet' }, h('h2', { text: 'Rows collected in the last 14 days' }), activityChart(stats.activity)),
+      h('section', {}, h('h2', { text: 'Recent runs' }), runsTable(runs)));
+    if (runs.some(r => isActive(r.status))) refreshLater(id, 2000, load);
+  }
+
+  await load();
+  if (id !== pageId) return;
+  view.replaceChildren(h('h1', { text: 'Overview' }), quickStart, summary);
+}
+
+/* ---------------------------------------------------------------- lists */
+
+async function scrapersPage(id) {
+  const scrapers = await api('/scrapers');
+  if (id !== pageId) return;
+
+  const remove = async scraper => {
+    if (!confirm(`Delete “${scraper.config.name}” and all the data it collected? This can’t be undone.`)) return;
+    try {
+      await api(`/scrapers/${scraper.id}`, { method: 'DELETE' });
+      toast('Scraper deleted');
+      await scrapersPage(id);
+    } catch (error) { toast(error.message, 'error'); }
+  };
+
+  const row = scraper => {
+    const run = scraper.last_run;
+    const runButton = h('button', { class: 'btn small primary', type: 'button', text: 'Run', onclick: () => busy(runButton, 'Starting…', () => startRun(scraper.id)) });
+    return h('tr', {},
+      h('td', {}, h('strong', { dir: 'auto', text: scraper.config.name }), h('span', { class: 'sub', text: scraper.config.start_url })),
+      h('td', { text: scraper.config.mode === 'browser' ? 'Browser' : 'Fast' }),
+      h('td', { text: scraper.config.schedule_minutes ? scheduleName(scraper.config.schedule_minutes) : '–' }),
+      h('td', {}, run ? h('a', { href: `#/run/${run.id}` }, badge(run.status), h('span', { class: 'sub', text: `${number(run.items)} rows, ${when(run.created_at)}` })) : 'Never run'),
+      h('td', {}, h('div', { class: 'actions' }, runButton,
+        h('a', { class: 'btn small', href: `#/edit/${scraper.id}`, text: 'Edit' }),
+        h('button', { class: 'btn small danger', type: 'button', text: 'Delete', onclick: () => remove(scraper) }))));
+  };
+
+  view.replaceChildren(
+    h('div', { class: 'page-head' }, h('h1', { text: 'Scrapers' }), h('a', { class: 'btn primary', href: '#/new', text: 'New scraper' })),
+    scrapers.length
+      ? h('div', { class: 'table-wrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Name and page', 'Loads with', 'Repeats', 'Last run', 'Actions'].map(t => h('th', { scope: 'col', text: t })))),
+        h('tbody', {}, scrapers.map(row))))
+      : emptyState('No scrapers yet.', 'Create your first scraper', '#/new'));
+  if (scrapers.some(s => s.last_run && isActive(s.last_run.status))) refreshLater(id, 2000, () => scrapersPage(id));
+}
+
+async function runsPage(id) {
+  const runs = await api('/runs?limit=200');
+  if (id !== pageId) return;
+  view.replaceChildren(h('h1', { text: 'Runs' }), runsTable(runs));
+  if (runs.some(r => isActive(r.status))) refreshLater(id, 2000, () => runsPage(id));
+}
+
+/* ---------------------------------------------------------------- scraper builder */
+
+const newDraft = () => ({
+  name: '', start_url: '', mode: 'http', obey_robots: true, use_proxy: false, scroll_times: 0,
+  item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
+  next_selector: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
+  schedule_minutes: 0, key_field: '',
+});
+
+async function builderPage(id, scraperId) {
+  const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
+  if (id !== pageId) return;
+  const draft = saved ? structuredClone(saved.config) : newDraft();
+  const controls = {};  // inputs that other code needs to update
+
+  const input = (key, attributes = {}) => {
+    const node = h('input', { ...attributes, value: draft[key] });
+    node.addEventListener('input', () => {
+      draft[key] = node.type === 'number' ? Number(node.value) : node.value.trim();
+    });
+    controls[key] = node;
+    return node;
+  };
+  const checkbox = (key, label, attributes = {}) => {
+    const node = h('input', { type: 'checkbox', ...attributes });
+    node.checked = draft[key];
+    node.addEventListener('change', () => { draft[key] = node.checked; });
+    return h('label', { class: 'check' }, node, h('span', { text: label }));
+  };
+  const labeled = (label, control, hint) => h('label', { class: 'labeled' },
+    h('span', { text: label }), control, hint && h('small', { text: hint }));
+  const pageSettings = () => ({
+    start_url: draft.start_url, mode: draft.mode, obey_robots: draft.obey_robots,
+    use_proxy: draft.use_proxy, scroll_times: draft.scroll_times,
+  });
+
+  const suggestions = h('div', { class: 'suggestions', 'aria-live': 'polite' });
+  const preview = h('div', { class: 'step-body', 'aria-live': 'polite' });
+  const fieldList = h('div');
+  const keySelect = h('select', { onchange: () => { draft.key_field = keySelect.value; } });
+
+  function renderKeyOptions() {
+    const names = draft.fields.map(f => f.name).filter(Boolean);
+    if (!names.includes(draft.key_field)) draft.key_field = '';
+    keySelect.replaceChildren(h('option', { value: '', text: 'Choose automatically' }),
+      ...names.map(name => h('option', { value: name, text: name })));
+    keySelect.value = draft.key_field;
+  }
+
+  function fieldRow(field, index) {
+    const bind = (key, attributes) => {
+      const node = h('input', { ...attributes, value: field[key] });
+      node.addEventListener('input', () => {
+        field[key] = node.value.trim();
+        if (key === 'name') renderKeyOptions();
+      });
+      return node;
+    };
+    const type = h('select', {
+      'aria-label': `Column ${index + 1}: read as`, value: field.type,
+      onchange: () => { field.type = type.value; renderFields(); },
+    },
+      [['text', 'Text'], ['link', 'Link address'], ['image', 'Image address'], ['attribute', 'HTML attribute']]
+        .map(([value, text]) => h('option', { value, text })));
+    return h('div', { class: 'field-row' },
+      bind('name', { 'aria-label': `Column ${index + 1}: name` }),
+      bind('selector', { class: 'mono', 'aria-label': `Column ${index + 1}: selector`, placeholder: 'empty means the whole item' }),
+      type,
+      h('button', { class: 'btn small', type: 'button', 'aria-label': `Remove column ${field.name}`, text: '✕', onclick: () => { draft.fields.splice(index, 1); renderFields(); } }),
+      field.type === 'attribute' && h('div', { class: 'extra' },
+        bind('attribute', { class: 'mono', placeholder: 'attribute name, for example data-id', 'aria-label': `Column ${index + 1}: attribute name` })));
+  }
+
+  function renderFields() {
+    fieldList.replaceChildren(
+      h('div', { class: 'field-row field-head', 'aria-hidden': 'true' },
+        ['Column name', 'Selector inside one item (CSS or XPath)', 'Read as', ''].map(text => h('span', { text }))),
+      ...draft.fields.map(fieldRow));
+    renderKeyOptions();
+  }
+
+  function renderPreview(rows, count) {
+    preview.replaceChildren(
+      h('p', {}, h('mark', { class: 'hl', text: `${count} ${count === 1 ? 'item' : 'items'}` }), ' found on the first page.',
+        !count && ' Check the item selector, or try Browser mode if the page is built with JavaScript.'),
+      count ? dataTable(draft.fields.map(f => f.name), rows.slice(0, 5), draft.fields) : '');
+  }
+
+  function choose(suggestion, button) {
+    draft.item_selector = suggestion.item_selector;
+    draft.fields = structuredClone(suggestion.fields);
+    controls.item_selector.value = draft.item_selector;
+    suggestions.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+    renderFields();
+    renderPreview(suggestion.rows, suggestion.count);
+  }
+
+  function showSuggestions(list) {
+    if (!list.length) {
+      suggestions.replaceChildren(h('p', { class: 'hint', text: 'No repeating list or table found here. Try Browser mode, or type the selectors yourself below.' }));
+      return;
+    }
+    const titles = { table: 'Table', list: 'Repeating list', ai: 'AI suggestion' };
+    const buttons = list.map(suggestion => {
+      const button = h('button', { class: 'suggestion', type: 'button', 'aria-pressed': 'false' },
+        h('strong', { text: `${titles[suggestion.kind]} with ${suggestion.count} items` }),
+        h('small', { text: suggestion.fields.map(f => f.name).join(', ') }),
+        h('small', { dir: 'auto', text: `First: ${Object.values(suggestion.rows[0] ?? {})[0] ?? '–'}` }));
+      button.addEventListener('click', () => choose(suggestion, button));
+      return button;
+    });
+    suggestions.replaceChildren(...buttons);
+    choose(list[0], buttons[0]);
+  }
+
+  const findButton = h('button', { class: 'btn primary', type: 'submit', text: 'Find data' });
+  const findData = () => {
+    if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return; }
+    busy(findButton, 'Looking…', async () => {
+      suggestions.replaceChildren();
+      preview.replaceChildren();
+      const result = await api('/detect', { method: 'POST', body: pageSettings() });
+      if (!draft.name) {
+        draft.name = new URL(draft.start_url).hostname.replace(/^www\./, '');
+        controls.name.value = draft.name;
+      }
+      showSuggestions(result.suggestions);
+    });
+  };
+
+  const modeChoice = (value, label) => {
+    const radio = h('input', { type: 'radio', name: 'mode', value });
+    radio.checked = draft.mode === value;
+    radio.addEventListener('change', () => { draft.mode = value; showBrowserOptions(); });
+    controls[`mode_${value}`] = radio;
+    return h('label', { class: 'check' }, radio, h('span', { text: label }));
+  };
+
+  const practice = (label, path, mode, loadMore = '') => h('button', {
+    class: 'btn small', type: 'button', text: label, onclick: () => {
+      Object.assign(draft, { start_url: location.origin + path, mode, load_more_selector: loadMore, next_selector: '', name: `Practice: ${label}` });
+      controls.start_url.value = draft.start_url;
+      controls.name.value = draft.name;
+      controls.load_more_selector.value = loadMore;
+      controls[`mode_${mode}`].checked = true;
+      showBrowserOptions();
+      findData();
+    },
+  });
+
+  // Step 1: the page
+  const pageStep = h('form', { class: 'step', novalidate: true, onsubmit: event => { event.preventDefault(); findData(); } },
+    h('div', { class: 'step-number', text: '1' }),
+    h('div', { class: 'step-body' },
+      h('h2', { text: 'The page' }),
+      h('div', { class: 'address' }, input('start_url', { type: 'url', class: 'mono', placeholder: 'https://example.com/products', 'aria-label': 'Page address' }), findButton),
+      h('div', { class: 'modes' }, modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript')),
+      h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
+        practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'), practice('Job table', '/demo/jobs', 'http')),
+      h('details', {}, h('summary', { text: 'Loading options' }),
+        h('div', { class: 'grid' },
+          labeled('Scroll to the bottom this many times', input('scroll_times', { type: 'number', min: 0, max: 50 }), 'Browser mode, for endless lists'),
+          h('div', { class: 'step-body' },
+            checkbox('obey_robots', 'Follow the site’s robots.txt rules'),
+            checkbox('use_proxy', meta.proxy_configured ? 'Send requests through the proxy' : 'Use a proxy (add PROXY_URL to .env first)', { disabled: !meta.proxy_configured })))),
+      suggestions));
+
+  // Step 2: the data
+  const wanted = h('input', { placeholder: 'For example: product name, price and link', 'aria-label': 'Describe the data you want' });
+  const aiButton = h('button', {
+    class: 'btn', type: 'button', text: 'Suggest with AI', onclick: () => busy(aiButton, 'Asking…', async () => {
+      const result = await api('/ai-suggest', { method: 'POST', body: { ...pageSettings(), wanted: wanted.value } });
+      showSuggestions(result.suggestions);
+    }),
+  });
+  // Catch the two usual gaps here, with advice, instead of a validation error.
+  function ready() {
+    if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return false; }
+    if (!draft.item_selector) { controls.item_selector.focus(); toast('Press “Find data” first, or type an item selector.', 'error'); return false; }
+    return true;
+  }
+  const testButton = h('button', {
+    class: 'btn', type: 'button', text: 'Test on first page', onclick: () => ready() && busy(testButton, 'Testing…', async () => {
+      const result = await api('/preview', { method: 'POST', body: draft });
+      renderPreview(result.rows, result.count);
+    }),
+  });
+  const dataStep = h('section', { class: 'step' },
+    h('div', { class: 'step-number', text: '2' }),
+    h('div', { class: 'step-body' },
+      h('h2', { text: 'What to collect' }),
+      meta.ai_enabled && h('div', { class: 'ask-ai' }, wanted, aiButton),
+      labeled('Item selector', input('item_selector', { class: 'mono', placeholder: 'article.product' }), 'Matches each repeated block, such as one product or one table row'),
+      fieldList,
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => { draft.fields.push({ name: `column_${draft.fields.length + 1}`, selector: '', type: 'text', attribute: '' }); renderFields(); } }),
+        testButton),
+      preview));
+
+  // Step 3: how to run
+  const loadMore = labeled('“Load more” button selector', input('load_more_selector', { class: 'mono', placeholder: 'button.load-more' }), 'Clicked until it disappears or the page limit is reached');
+  function showBrowserOptions() { loadMore.hidden = draft.mode !== 'browser'; }
+
+  const save = (button, andRun) => ready() && busy(button, 'Saving…', async () => {
+    const scraper = scraperId
+      ? await api(`/scrapers/${scraperId}`, { method: 'PUT', body: draft })
+      : await api('/scrapers', { method: 'POST', body: draft });
+    if (andRun) await startRun(scraper.id);
+    else { toast('Scraper saved'); location.hash = '#/scrapers'; }
+  });
+  const saveRunButton = h('button', { class: 'btn primary', type: 'button', text: 'Save and run', onclick: () => save(saveRunButton, true) });
+  const saveButton = h('button', { class: 'btn', type: 'button', text: 'Save', onclick: () => save(saveButton, false) });
+  const schedule = h('select', { value: String(draft.schedule_minutes), onchange: () => { draft.schedule_minutes = Number(schedule.value); } },
+    SCHEDULES.map(([value, text]) => h('option', { value, text })));
+
+  const runStep = h('section', { class: 'step' },
+    h('div', { class: 'step-number', text: '3' }),
+    h('div', { class: 'step-body' },
+      h('h2', { text: 'How to run it' }),
+      h('div', { class: 'grid' },
+        labeled('Name', input('name', { placeholder: 'My scraper', maxlength: 100 })),
+        labeled('Pages to visit, at most', input('max_pages', { type: 'number', min: 1, max: 500 })),
+        labeled('Rows to collect, at most', input('max_items', { type: 'number', min: 1 })),
+        labeled('Seconds between requests', input('delay', { type: 'number', min: 0, max: 60, step: 0.5 }), 'Slower is kinder to the site'),
+        labeled('Repeat', schedule, 'Runs only while ScrapeDesk is open'),
+        labeled('Compare runs by', keySelect, 'The column that identifies one item'),
+        labeled('“Next page” selector', input('next_selector', { class: 'mono', placeholder: 'leave empty to find it' })),
+        loadMore),
+      h('div', { class: 'actions' }, saveRunButton, saveButton)));
+
+  renderFields();
+  showBrowserOptions();
+  view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
+
+  if (!scraperId && quickStartUrl) {
+    draft.start_url = quickStartUrl;
+    controls.start_url.value = quickStartUrl;
+    quickStartUrl = '';
+    findData();
+  }
+}
+
+/* ---------------------------------------------------------------- one run */
+
+async function runPage(id, runId) {
+  let run = await api(`/runs/${runId}`);
+  if (id !== pageId) return;
+  const header = h('div', { class: 'step-body' });
+  const panel = h('div', { class: 'tab-panel', role: 'tabpanel' });
+  const state = { tab: 'data', search: '', offset: 0, request: 0 };
+  const PAGE_SIZE = 50;
+
+  function renderHeader() {
+    const seconds = run.started_at ? Math.max(0, Math.round((new Date(run.finished_at ?? Date.now()) - new Date(run.started_at)) / 1000)) : null;
+    const fact = (name, content) => h('div', {}, h('dt', { text: name }), h('dd', {}, content));
+    const again = h('button', { class: 'btn', type: 'button', text: 'Run again', onclick: () => busy(again, 'Starting…', () => startRun(run.scraper_id)) });
+    const stop = h('button', {
+      class: 'btn danger', type: 'button', text: 'Stop', onclick: () => busy(stop, 'Stopping…', async () => {
+        run = await api(`/runs/${runId}/stop`, { method: 'POST' });
+        renderHeader();
+      }),
+    });
+    header.replaceChildren(...[
+      h('div', { class: 'page-head' },
+        h('h1', { dir: 'auto', text: `${run.config.name}, run #${run.id}` }),
+        h('div', { class: 'actions' }, isActive(run.status) ? stop : again,
+          h('a', { class: 'btn', href: `#/edit/${run.scraper_id}`, text: 'Edit scraper' }),
+          run.items > 0 && [['xlsx', 'Download Excel'], ['csv', 'CSV'], ['json', 'JSON']].map(([format, text]) => h('a', {
+            class: format === 'xlsx' ? 'btn primary' : 'btn', href: `/api/runs/${runId}/export?format=${format}`,
+            download: '', text,
+          })))),
+      h('dl', { class: 'facts' },
+        fact('Status', badge(run.status)), fact('Rows', number(run.items)), fact('Pages', String(run.pages)),
+        fact('Started', when(run.started_at)), fact('Took', seconds === null ? '–' : `${seconds} s`),
+        fact('Page', h('a', { href: run.config.start_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open' }))),
+      isActive(run.status) && h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Scraping' }),
+      run.message && h('p', { class: `notice ${run.status === 'failed' ? 'bad' : ''}`, text: run.message }),
+    ].filter(Boolean));
+  }
+
+  const results = h('div', { class: 'tab-panel' });
+  const search = h('input', { type: 'search', placeholder: 'Search these rows', 'aria-label': 'Search these rows' });
+  let searchTimer;
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { state.search = search.value; state.offset = 0; renderData().catch(e => toast(e.message, 'error')); }, 250);
+  });
+
+  async function renderData() {
+    const request = ++state.request;
+    const query = new URLSearchParams({ q: state.search, offset: state.offset, limit: PAGE_SIZE });
+    const data = await api(`/runs/${runId}/items?${query}`);
+    if (request !== state.request || id !== pageId) return;  // a newer search won
+    if (!data.total) {
+      results.replaceChildren(h('div', { class: 'sheet empty-state', text: state.search ? 'No rows match your search.' : isActive(run.status) ? 'Waiting for the first rows…' : 'This run collected no rows.' }));
+      return;
+    }
+    const move = step => { state.offset += step; renderData().catch(e => toast(e.message, 'error')); };
+    results.replaceChildren(
+      dataTable(data.columns, data.rows, run.config.fields),
+      h('div', { class: 'toolbar' },
+        h('span', { class: 'hint', text: `Rows ${state.offset + 1} to ${state.offset + data.rows.length} of ${number(data.total)}` }),
+        data.total > PAGE_SIZE && h('div', { class: 'actions' },
+          h('button', { class: 'btn small', type: 'button', text: 'Previous', disabled: state.offset === 0, onclick: () => move(-PAGE_SIZE) }),
+          h('button', { class: 'btn small', type: 'button', text: 'Next', disabled: state.offset + PAGE_SIZE >= data.total, onclick: () => move(PAGE_SIZE) }))));
+  }
+
+  async function renderChanges() {
+    const data = await api(`/runs/${runId}/changes`);
+    if (state.tab !== 'changes') return;
+    if (!data.previous_run) {
+      panel.replaceChildren(h('div', { class: 'sheet empty-state', text: 'Nothing to compare yet. Changes appear once this scraper has finished successfully twice.' }));
+      return;
+    }
+    const columns = run.config.fields.map(f => f.name);
+    const section = (title, content) => h('section', {}, h('h2', { text: title }), content);
+    const none = h('p', { class: 'hint', text: 'None.' });
+    panel.replaceChildren(
+      h('p', {}, 'Compared with ', h('a', { href: `#/run/${data.previous_run}`, text: `run #${data.previous_run}` }), ` by the column “${data.key_field}”.`),
+      section(`Changed (${data.counts.changed})`, data.changed.length ? h('div', { class: 'table-wrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Item', 'Column', 'Before', 'Now'].map(t => h('th', { scope: 'col', text: t })))),
+        h('tbody', {}, data.changed.flatMap(entry => Object.entries(entry.changes).map(([name, value]) => h('tr', {},
+          h('td', { dir: 'auto' }, h('span', { class: 'clamp', text: entry.row[columns[0]] || entry.key })),
+          h('td', { text: name }),
+          h('td', { dir: 'auto' }, h('del', { text: value.old || '–' })),
+          h('td', { dir: 'auto' }, h('ins', { text: value.new || '–' }))))))))
+        : none.cloneNode(true)),
+      section(`New (${data.counts.added})`, data.added.length ? dataTable(columns, data.added, run.config.fields) : none.cloneNode(true)),
+      section(`Gone (${data.counts.removed})`, data.removed.length ? dataTable(columns, data.removed, run.config.fields) : none));
+  }
+
+  async function renderLog() {
+    const { log } = await api(`/runs/${runId}/log`);
+    if (state.tab !== 'log') return;
+    const box = h('pre', { class: 'log', tabindex: 0, text: log || 'The log is empty.' });
+    panel.replaceChildren(box);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function renderTab() {
+    if (state.tab === 'data') {
+      panel.replaceChildren(h('div', { class: 'toolbar' }, search), results);
+      await renderData();
+    } else if (state.tab === 'changes') await renderChanges();
+    else await renderLog();
+  }
+
+  const tabs = h('div', { class: 'tabs', role: 'tablist' },
+    [['data', 'Data'], ['changes', 'Changes'], ['log', 'Log']].map(([key, label]) => {
+      const button = h('button', { type: 'button', role: 'tab', 'aria-selected': String(key === state.tab), text: label });
+      button.addEventListener('click', () => {
+        state.tab = key;
+        tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b === button)));
+        renderTab().catch(e => toast(e.message, 'error'));
+      });
+      return button;
+    }));
+
+  async function poll() {
+    run = await api(`/runs/${runId}`);
+    if (id !== pageId) return;
+    renderHeader();
+    if (state.tab === 'data') await renderData();
+    else if (!isActive(run.status)) await renderTab();
+    if (isActive(run.status)) refreshLater(id, 1000, poll);
+  }
+
+  renderHeader();
+  view.replaceChildren(header, tabs, panel);
+  await renderTab();
+  if (isActive(run.status)) refreshLater(id, 700, poll);
+}
+
+/* ---------------------------------------------------------------- routing */
+
+const ROUTES = [
+  [/^#\/$/, 'overview', overviewPage],
+  [/^#\/scrapers$/, 'scrapers', scrapersPage],
+  [/^#\/new$/, 'new', builderPage],
+  [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
+  [/^#\/runs$/, 'runs', runsPage],
+  [/^#\/run\/(\d+)$/, 'runs', runPage],
+];
+
+function route() {
+  const id = ++pageId;
+  const hash = location.hash || '#/';
+  const [pattern, section, page] = ROUTES.find(([p]) => p.test(hash)) ?? ROUTES[0];
+  document.querySelectorAll('[data-nav]').forEach(link => {
+    if (link.dataset.nav === section) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+  const notice = document.getElementById('toast');
+  if (notice.classList.contains('error')) notice.className = '';  // it belonged to the last page
+  view.replaceChildren(h('p', { class: 'hint', text: 'Loading…' }));
+  page(id, pattern.exec(hash)?.[1]).catch(error => {
+    if (id === pageId) view.replaceChildren(h('h1', { text: 'Couldn’t open this page' }), h('p', { class: 'notice bad', text: error.message }));
+  });
+}
+
+window.addEventListener('hashchange', route);
+api('/meta').then(data => { meta = data; }).catch(() => {}).finally(route);

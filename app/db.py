@@ -1,0 +1,247 @@
+"""SQLite storage. Both the web server and the scraping workers use this module."""
+
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+from app import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS scrapers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    config      TEXT NOT NULL,              -- JSON, see models.ScraperConfig
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    next_run_at TEXT                        -- NULL when not scheduled
+);
+CREATE TABLE IF NOT EXISTS runs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    scraper_id  INTEGER NOT NULL REFERENCES scrapers(id) ON DELETE CASCADE,
+    config      TEXT NOT NULL,              -- copy of the settings used
+    source      TEXT NOT NULL,              -- manual or schedule
+    status      TEXT NOT NULL,              -- queued, running, completed, failed, blocked, stopped
+    created_at  TEXT NOT NULL,
+    started_at  TEXT,
+    finished_at TEXT,
+    pages       INTEGER NOT NULL DEFAULT 0,
+    items       INTEGER NOT NULL DEFAULT 0,
+    message     TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS items (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    data   TEXT NOT NULL,                   -- one row as JSON
+    hash   TEXT NOT NULL,
+    UNIQUE (run_id, hash)                   -- drops exact duplicates
+);
+CREATE INDEX IF NOT EXISTS runs_by_scraper ON runs (scraper_id, id);
+"""
+
+
+def now(offset_minutes: int = 0) -> str:
+    moment = datetime.now(timezone.utc) + timedelta(minutes=offset_minutes)
+    return moment.isoformat(timespec="seconds")
+
+
+@contextmanager
+def connect():
+    connection = sqlite3.connect(config.DB_PATH, timeout=30)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        with connection:  # commits on success, rolls back on error
+            yield connection
+    finally:
+        connection.close()
+
+
+def init() -> None:
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    with connect() as db:
+        db.execute("PRAGMA journal_mode = WAL")  # lets the dashboard read while a worker writes
+        db.executescript(SCHEMA)
+
+
+def _row(row) -> dict | None:
+    if row is None:
+        return None
+    result = dict(row)
+    if "config" in result:
+        result["config"] = json.loads(result["config"])
+    return result
+
+
+# ---------------------------------------------------------------- scrapers
+
+def create_scraper(settings: dict, next_run_at: str | None) -> int:
+    with connect() as db:
+        cursor = db.execute(
+            "INSERT INTO scrapers (config, created_at, updated_at, next_run_at) VALUES (?, ?, ?, ?)",
+            (json.dumps(settings, ensure_ascii=False), now(), now(), next_run_at),
+        )
+        return cursor.lastrowid
+
+
+def update_scraper(scraper_id: int, settings: dict, next_run_at: str | None) -> None:
+    with connect() as db:
+        db.execute(
+            "UPDATE scrapers SET config = ?, updated_at = ?, next_run_at = ? WHERE id = ?",
+            (json.dumps(settings, ensure_ascii=False), now(), next_run_at, scraper_id),
+        )
+
+
+def get_scraper(scraper_id: int) -> dict | None:
+    with connect() as db:
+        return _row(db.execute("SELECT * FROM scrapers WHERE id = ?", (scraper_id,)).fetchone())
+
+
+def list_scrapers() -> list[dict]:
+    with connect() as db:
+        scrapers = [_row(r) for r in db.execute("SELECT * FROM scrapers ORDER BY id DESC")]
+        for scraper in scrapers:
+            scraper["last_run"] = _row(db.execute(
+                "SELECT id, status, items, created_at, finished_at FROM runs "
+                "WHERE scraper_id = ? ORDER BY id DESC LIMIT 1", (scraper["id"],)).fetchone())
+    return scrapers
+
+
+def delete_scraper(scraper_id: int) -> None:
+    with connect() as db:
+        db.execute("DELETE FROM scrapers WHERE id = ?", (scraper_id,))
+
+
+def due_scrapers() -> list[dict]:
+    with connect() as db:
+        rows = db.execute("SELECT * FROM scrapers WHERE next_run_at IS NOT NULL AND next_run_at <= ?", (now(),))
+        return [_row(r) for r in rows]
+
+
+def set_next_run(scraper_id: int, next_run_at: str | None) -> None:
+    with connect() as db:
+        db.execute("UPDATE scrapers SET next_run_at = ? WHERE id = ?", (next_run_at, scraper_id))
+
+
+# ---------------------------------------------------------------- runs
+
+def create_run(scraper_id: int, settings: dict, source: str) -> int:
+    with connect() as db:
+        cursor = db.execute(
+            "INSERT INTO runs (scraper_id, config, source, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
+            (scraper_id, json.dumps(settings, ensure_ascii=False), source, now()),
+        )
+        return cursor.lastrowid
+
+
+def get_run(run_id: int) -> dict | None:
+    with connect() as db:
+        return _row(db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone())
+
+
+def list_runs(scraper_id: int | None = None, limit: int = 100) -> list[dict]:
+    query = "SELECT * FROM runs" + (" WHERE scraper_id = ?" if scraper_id else "") + " ORDER BY id DESC LIMIT ?"
+    values = (scraper_id, limit) if scraper_id else (limit,)
+    with connect() as db:
+        return [_row(r) for r in db.execute(query, values)]
+
+
+def active_run(scraper_id: int) -> dict | None:
+    with connect() as db:
+        return _row(db.execute(
+            "SELECT * FROM runs WHERE scraper_id = ? AND status IN ('queued', 'running') LIMIT 1",
+            (scraper_id,)).fetchone())
+
+
+def queued_run_ids(limit: int) -> list[int]:
+    with connect() as db:
+        rows = db.execute("SELECT id FROM runs WHERE status = 'queued' ORDER BY id LIMIT ?", (limit,))
+        return [r["id"] for r in rows]
+
+
+def mark_running(run_id: int) -> bool:
+    with connect() as db:
+        cursor = db.execute(
+            "UPDATE runs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'",
+            (now(), run_id))
+        return cursor.rowcount == 1
+
+
+def finish_run(run_id: int, status: str, message: str = "") -> None:
+    """Set the final status. A run that already finished is left alone."""
+    with connect() as db:
+        db.execute(
+            "UPDATE runs SET status = ?, message = ?, finished_at = ? "
+            "WHERE id = ? AND status IN ('queued', 'running')",
+            (status, message[:500], now(), run_id))
+
+
+def set_pages(run_id: int, pages: int) -> None:
+    with connect() as db:
+        db.execute("UPDATE runs SET pages = ? WHERE id = ?", (pages, run_id))
+
+
+def recover_interrupted() -> None:
+    """After a restart, no worker is alive, so unfinished runs have failed."""
+    with connect() as db:
+        db.execute(
+            "UPDATE runs SET status = 'failed', message = 'The app closed during this run.', finished_at = ? "
+            "WHERE status IN ('queued', 'running')", (now(),))
+
+
+# ---------------------------------------------------------------- items
+
+def add_item(run_id: int, row: dict) -> bool:
+    data = json.dumps(row, ensure_ascii=False)
+    digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+    with connect() as db:
+        added = db.execute(
+            "INSERT OR IGNORE INTO items (run_id, data, hash) VALUES (?, ?, ?)", (run_id, data, digest)
+        ).rowcount == 1
+        if added:
+            db.execute("UPDATE runs SET items = items + 1 WHERE id = ?", (run_id,))
+    return added
+
+
+def get_items(run_id: int, search: str = "", offset: int = 0, limit: int = 50) -> tuple[int, list[dict]]:
+    where, values = "run_id = ?", [run_id]
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where += " AND EXISTS (SELECT 1 FROM json_each(items.data) WHERE value LIKE ? ESCAPE '\\')"
+        values.append(f"%{escaped}%")
+    with connect() as db:
+        total = db.execute(f"SELECT COUNT(*) FROM items WHERE {where}", values).fetchone()[0]
+        rows = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY id LIMIT ? OFFSET ?",
+                          [*values, limit, offset])
+        return total, [json.loads(r["data"]) for r in rows]
+
+
+def all_items(run_id: int) -> list[dict]:
+    with connect() as db:
+        rows = db.execute("SELECT data FROM items WHERE run_id = ? ORDER BY id", (run_id,))
+        return [json.loads(r["data"]) for r in rows]
+
+
+def previous_completed_run(scraper_id: int, before_id: int) -> dict | None:
+    with connect() as db:
+        return _row(db.execute(
+            "SELECT * FROM runs WHERE scraper_id = ? AND id < ? AND status = 'completed' "
+            "ORDER BY id DESC LIMIT 1", (scraper_id, before_id)).fetchone())
+
+
+# ---------------------------------------------------------------- overview
+
+def stats() -> dict:
+    with connect() as db:
+        by_status = {r["status"]: r["n"] for r in
+                     db.execute("SELECT status, COUNT(*) AS n FROM runs GROUP BY status")}
+        judged = sum(by_status.get(s, 0) for s in ("completed", "failed", "blocked"))
+        return {
+            "scrapers": db.execute("SELECT COUNT(*) FROM scrapers").fetchone()[0],
+            "runs": sum(by_status.values()),
+            "items": db.execute("SELECT COUNT(*) FROM items").fetchone()[0],
+            "success_rate": round(100 * by_status.get("completed", 0) / judged) if judged else None,
+            "activity": [dict(r) for r in db.execute(
+                "SELECT finished_at, items, status FROM runs WHERE finished_at >= ?", (now(-15 * 24 * 60),))],
+        }

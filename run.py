@@ -1,0 +1,83 @@
+"""Start ScrapeDesk:  python run.py"""
+
+import os
+import socket
+import sys
+import threading
+import time
+import webbrowser
+
+if sys.version_info < (3, 11):
+    sys.exit("ScrapeDesk needs Python 3.11 or newer.")
+
+import httpx
+import uvicorn
+
+from app import config
+
+PORT_FILE = config.DATA_DIR / "port.txt"  # where the last start was listening
+
+
+def listening(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def is_scrapedesk(port: int) -> bool:
+    try:
+        reply = httpx.get(f"http://127.0.0.1:{port}/api/meta", timeout=5, trust_env=False)
+        return "proxy_configured" in reply.json()
+    except (httpx.HTTPError, ValueError, TypeError):
+        return False
+
+
+def running_port() -> int | None:
+    """The port of a ScrapeDesk that is already open, so two never share one database."""
+    try:
+        remembered = [int(PORT_FILE.read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        remembered = []
+    for port in [*remembered, config.PORT]:
+        if listening(port) and is_scrapedesk(port):
+            return port
+    return None
+
+
+def free_port() -> int:
+    for port in range(config.PORT, config.PORT + 20):
+        if not listening(port):
+            return port
+        print(f"Port {port} is used by another program.")
+    sys.exit("No free port found. Set PORT in the .env file.")
+
+
+def open_when_ready(port: int) -> None:
+    for _ in range(120):
+        if listening(port):
+            webbrowser.open(f"http://127.0.0.1:{port}")
+            return
+        time.sleep(0.5)
+
+
+def main() -> None:
+    show = os.getenv("OPEN_BROWSER", "1") == "1"
+    port = running_port()
+    if port:
+        print(f"ScrapeDesk is already running at http://127.0.0.1:{port}")
+        if show:
+            webbrowser.open(f"http://127.0.0.1:{port}")
+        return
+    port = free_port()
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    PORT_FILE.write_text(str(port), encoding="utf-8")
+    print(f"ScrapeDesk is running at http://127.0.0.1:{port}   (press Ctrl+C to stop)")
+    if show:
+        threading.Thread(target=open_when_ready, args=(port,), daemon=True).start()
+    uvicorn.run("app.main:app", host=config.HOST, port=port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

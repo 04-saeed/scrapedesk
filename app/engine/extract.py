@@ -1,0 +1,179 @@
+"""Turn a page of HTML into rows of data using the user's selectors.
+
+These are pure functions (no network, no database) so they are easy to test.
+Selectors are CSS by default. A selector starting with "/", "./" or "(" is XPath.
+"""
+
+from urllib.parse import urljoin, urlsplit
+
+from parsel import Selector
+
+SKIPPED_TAGS = {"script", "style", "noscript", "template"}
+BLOCK_TAGS = {
+    "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption",
+    "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav",
+    "ol", "p", "pre", "section", "table", "tbody", "td", "th", "thead", "tr", "ul",
+}
+NEXT_WORDS = {"next", "next page", "next »", "next ›", "next →", "›", "»", "→", ">", "التالي", "التالى"}
+
+
+def is_xpath(selector: str) -> bool:
+    return selector.startswith(("/", "./", "("))
+
+
+def check_selector(selector: str) -> None:
+    """Raise ValueError with a readable message if the selector cannot be parsed."""
+    if not selector:
+        return
+    probe = Selector(text="<html><body></body></html>")
+    try:
+        probe.xpath(selector) if is_xpath(selector) else probe.css(selector)
+    except Exception as error:
+        raise ValueError(f"'{selector}' is not a valid CSS or XPath selector") from error
+
+
+def select(node: Selector, selector: str, inside_item: bool = False):
+    """Run a selector on a node. An empty selector means the node itself."""
+    if not selector:
+        return [node]
+    if is_xpath(selector):
+        # Inside an item, "//x" would search the whole page, so keep it local.
+        if inside_item and selector.startswith("//"):
+            selector = "." + selector
+        return node.xpath(selector)
+    return node.css(selector)
+
+
+def visible_text(element) -> str:
+    """The text a reader would see, with block elements separated by spaces."""
+    parts: list[str] = []
+
+    def walk(current):
+        tag = current.tag
+        if not isinstance(tag, str) or tag in SKIPPED_TAGS:  # comments have no string tag
+            return
+        block = tag in BLOCK_TAGS
+        if block:
+            parts.append(" ")
+        if current.text:
+            parts.append(current.text)
+        for child in current:
+            walk(child)
+            if child.tail:
+                parts.append(child.tail)
+        if block:
+            parts.append(" ")
+
+    walk(element)
+    return " ".join("".join(parts).split())
+
+
+NOT_FOUND = ("Page not found (404). Check the address. A page you only see after signing in looks "
+             "like this too, because ScrapeDesk doesn't sign in.")
+
+
+def safe_url(base_url: str, value: str) -> str:
+    """Make a link absolute, keeping only http and https addresses."""
+    if not value:
+        return ""
+    absolute = urljoin(base_url, value.strip())
+    return absolute if urlsplit(absolute).scheme in ("http", "https") else ""
+
+
+def _first(element, tag: str, attribute: str):
+    if element.tag == tag and element.get(attribute):
+        return element
+    return next((child for child in element.iter(tag) if child.get(attribute)), None)
+
+
+def extract_value(item: Selector, rule, base_url: str) -> str:
+    matches = select(item, rule.selector, inside_item=True)
+    if not matches:
+        return ""
+    element = matches[0].root
+    if not hasattr(element, "tag"):  # the selector ended in ::text or ::attr(...)
+        value = " ".join(str(element).split())
+        return safe_url(base_url, value) if rule.type in ("link", "image") else value
+    if rule.type == "text":
+        return visible_text(element)
+    if rule.type == "link":
+        anchor = _first(element, "a", "href")
+        return safe_url(base_url, anchor.get("href")) if anchor is not None else ""
+    if rule.type == "image":
+        images = [element] if element.tag == "img" else element.iter("img")
+        for image in images:
+            # Lazy-loading sites keep the real address in data-src.
+            for attribute in ("data-src", "data-lazy-src", "src"):
+                value = image.get(attribute, "")
+                if value and not value.startswith("data:"):
+                    return safe_url(base_url, value)
+        return ""
+    return element.get(rule.attribute, "").strip()
+
+
+def base_of(page: Selector, url: str) -> str:
+    base = page.css("base::attr(href)").get()
+    return urljoin(url, base) if base else url
+
+
+def extract_rows(html: str, url: str, item_selector: str, rules) -> list[dict]:
+    page = Selector(text=html)
+    base_url = base_of(page, url)
+    rows = []
+    for item in select(page, item_selector):
+        row = {rule.name: extract_value(item, rule, base_url) for rule in rules}
+        if any(row.values()):
+            rows.append(row)
+    return rows
+
+
+def find_next_url(html: str, url: str, next_selector: str = "") -> str:
+    """Find the next page: the user's selector first, then common conventions."""
+    page = Selector(text=html)
+    base_url = base_of(page, url)
+    if next_selector:
+        for match in select(page, next_selector):
+            element = match.root
+            if not hasattr(element, "tag"):
+                return safe_url(base_url, str(element))
+            anchor = element if element.get("href") else _first(element, "a", "href")
+            if anchor is not None:
+                return safe_url(base_url, anchor.get("href"))
+        return ""
+
+    href = page.css('a[rel~="next"]::attr(href), link[rel~="next"]::attr(href)').get()
+    if not href:
+        for anchor in page.css("a[href]"):
+            label = visible_text(anchor.root) or anchor.attrib.get("aria-label", "")
+            parent = anchor.root.getparent()
+            classes = f"{anchor.attrib.get('class', '')} {parent.get('class', '') if parent is not None else ''}"
+            if label.strip().lower() in NEXT_WORDS or "next" in classes.lower().split():
+                href = anchor.attrib["href"]
+                break
+    if not href or href.startswith("#"):
+        return ""
+    return safe_url(base_url, href)
+
+
+# Text that only bot-check pages contain.
+CHALLENGE_MARKERS = (
+    "cf-challenge", "cf_chl_", "px-captcha", "captcha-delivery.com", "<title>just a moment", "verify you are human",
+)
+# CAPTCHA widgets also sit in ordinary contact forms.
+CAPTCHA_WIDGETS = ("g-recaptcha", "h-captcha")
+
+
+def looks_like_challenge(html: str) -> bool:
+    """True if the page seems to be a CAPTCHA or bot check.
+
+    Only meaningful when nothing could be extracted: many normal pages include a
+    CAPTCHA widget on a contact form.
+    """
+    lowered = html.lower()
+    if any(marker in lowered for marker in CHALLENGE_MARKERS):
+        return True
+    if any(widget in lowered for widget in CAPTCHA_WIDGETS):
+        # Treat it as a wall only if the page holds little besides the widget.
+        body = Selector(text=html).css("body")
+        return not body or len(visible_text(body[0].root)) < 400
+    return False

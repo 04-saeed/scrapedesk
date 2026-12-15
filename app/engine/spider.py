@@ -1,0 +1,238 @@
+"""The Scrapy spider. It loads pages (plain HTTP or a real browser) and yields rows."""
+
+from dataclasses import dataclass
+from urllib.parse import unquote, urlsplit
+
+import scrapy
+from scrapy.exceptions import CannotResolveHostError, DownloadTimeoutError, IgnoreRequest
+from scrapy.spidermiddlewares.httperror import HttpError
+from scrapy_playwright.page import PageMethod
+
+from app import config, db
+from app.engine import proxy
+from app.engine.extract import NOT_FOUND, extract_rows, find_next_url, is_xpath, looks_like_challenge
+
+# Runs inside the browser page: wait for content to settle, then scroll or click "load more".
+PAGE_SCRIPT = """
+async ({waitFor, scrolls, loadMore, clicks}) => {
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const find = selector => { try { return document.querySelector(selector); } catch (e) { return null; } };
+  const settle = async () => {
+    let last = 0, stable = 0;
+    for (let i = 0; i < 40 && stable < 5; i++) {
+      await sleep(250);
+      const count = document.getElementsByTagName('*').length;
+      stable = count === last ? stable + 1 : 0;
+      last = count;
+    }
+  };
+  if (waitFor) for (let i = 0; i < 50 && !find(waitFor); i++) await sleep(200);
+  await settle();
+  for (let i = 0; i < scrolls; i++) {
+    window.scrollTo(0, document.body.scrollHeight);
+    await settle();
+  }
+  for (let i = 0; loadMore && i < clicks; i++) {
+    const button = find(loadMore);
+    if (!button || button.disabled || button.offsetParent === null) break;
+    button.click();
+    await settle();
+  }
+}
+"""
+
+
+def browser_wait_target(selector: str) -> str:
+    """document.querySelector only understands plain CSS."""
+    return "" if not selector or is_xpath(selector) or "::" in selector else selector
+
+
+@dataclass
+class Outcome:
+    """What happened during a crawl."""
+
+    run_id: int = 0
+    pages: int = 0
+    rows: int = 0
+    blocked: bool = False
+    error: str = ""
+    page: dict | None = None  # filled in "fetch one page" mode
+
+    def verdict(self) -> tuple[str, str]:
+        if self.blocked:
+            return "blocked", (
+                "The site refused the request or showed a CAPTCHA. ScrapeDesk doesn't get around these. "
+                "Check whether the site offers an API or a data export."
+            )
+        if self.rows:
+            return "completed", f"Stopped early: {self.error}" if self.error else ""
+        if self.error:
+            return "failed", self.error
+        if self.pages:
+            return "failed", ("The page loaded but nothing matched your selectors. "
+                              "Use Test to check the item selector, or try Browser mode.")
+        return "failed", "No page was loaded. Open the log for details."
+
+
+class ListingSpider(scrapy.Spider):
+    name = "listing"
+    # Let these error pages reach parse() so we can report them clearly.
+    handle_httpstatus_list = [400, 401, 403, 404, 410, 429, 500, 502, 503]
+
+    def __init__(self, source, outcome: Outcome, fetch_only: bool = False, wait_for: str = "", **kwargs):
+        super().__init__(**kwargs)
+        self.source = source  # a ScraperConfig, or a PageSource in fetch mode
+        self.outcome = outcome
+        self.fetch_only = fetch_only
+        self.wait_for = wait_for or getattr(source, "item_selector", "")
+        self.visited: set[str] = set()
+
+    async def start(self):
+        yield self.build_request(self.source.start_url)
+
+    def build_request(self, url: str) -> scrapy.Request:
+        meta = {}
+        if self.source.mode == "browser":
+            load_more = getattr(self.source, "load_more_selector", "")
+            clicks = max(getattr(self.source, "max_pages", 1) - 1, 0)
+            meta["playwright"] = True
+            meta["playwright_page_goto_kwargs"] = {"wait_until": "domcontentloaded"}
+            meta["playwright_page_methods"] = [PageMethod("evaluate", PAGE_SCRIPT, {
+                "waitFor": browser_wait_target(self.wait_for),
+                "scrolls": self.source.scroll_times,
+                "loadMore": "" if self.fetch_only else load_more,
+                "clicks": clicks,
+            })]
+        return scrapy.Request(url, callback=self.parse, errback=self.on_error, meta=meta)
+
+    def parse(self, response):
+        self.visited.add(response.url)
+        if not hasattr(response, "text"):
+            self.outcome.error = "That address did not return a web page."
+            return
+        if self.fetch_only:
+            self.outcome.page = {"url": response.url, "status": response.status, "html": response.text}
+            return
+        if response.status >= 400:
+            self.report_status(response.status, response.text)
+            return
+
+        rows = extract_rows(response.text, response.url, self.source.item_selector, self.source.fields)
+        self.outcome.pages += 1
+        db.set_pages(self.outcome.run_id, self.outcome.pages)
+        if not rows:
+            if looks_like_challenge(response.text) and not self.outcome.rows:
+                self.outcome.blocked = True
+            return
+
+        for row in rows:
+            if self.outcome.rows >= self.source.max_items:
+                return
+            self.outcome.rows += 1
+            yield row
+
+        if self.source.mode == "browser" and self.source.load_more_selector:
+            return  # all the "pages" were loaded into this one by clicking
+        if self.outcome.pages < self.source.max_pages:
+            next_url = find_next_url(response.text, response.url, self.source.next_selector)
+            same_site = next_url and urlsplit(next_url).hostname == urlsplit(response.url).hostname
+            if same_site and next_url not in self.visited:
+                yield self.build_request(next_url)
+
+    def report_status(self, status: int, html: str) -> None:
+        if status == 407:
+            self.outcome.error = proxy.PROXY_REJECTED
+        elif status in (401, 403, 429) or (status == 503 and looks_like_challenge(html)):
+            self.outcome.blocked = True
+        elif status == 404:
+            self.outcome.error = NOT_FOUND
+        else:
+            self.outcome.error = f"The site returned error {status}."
+
+    def on_error(self, failure):
+        proxy_message = proxy.explain_failure(failure.value, bool(self.source.use_proxy and config.PROXY_URL))
+        if failure.check(HttpError):
+            response = failure.value.response
+            self.report_status(response.status, getattr(response, "text", ""))
+        elif failure.check(IgnoreRequest):
+            self.outcome.error = ("This site's robots.txt asks scrapers not to load this page. "
+                                  "Look for an official API or a download, or pick another page.")
+        elif proxy_message:
+            self.outcome.error = proxy_message
+        elif failure.check(CannotResolveHostError):
+            self.outcome.error = "Couldn't find that address. Check the spelling and your connection."
+        elif failure.check(DownloadTimeoutError) or "Timeout" in type(failure.value).__name__:
+            self.outcome.error = "The page took too long to respond."
+        elif "Executable doesn't exist" in str(failure.value):
+            self.outcome.error = "The browser isn't installed. Run: python -m playwright install chromium"
+        else:
+            self.outcome.error = f"Couldn't load the page: {str(failure.value).splitlines()[0][:200]}"
+        self.logger.warning("Request failed: %s", failure.value)
+
+
+class ProxyMiddleware:
+    """Sends plain HTTP requests (robots.txt included) through the configured proxy.
+
+    Browser requests get the proxy from the browser's launch options instead.
+    """
+
+    def process_request(self, request):
+        local = urlsplit(request.url).hostname in ("127.0.0.1", "localhost", "::1")
+        if not local and not request.meta.get("playwright"):
+            request.meta["proxy"] = config.PROXY_URL
+
+
+class StorePipeline:
+    """Saves each row as soon as it is scraped, so the dashboard shows live progress."""
+
+    def __init__(self, crawler):
+        self.crawler = crawler
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls(crawler)
+
+    def process_item(self, item):
+        db.add_item(self.crawler.spider.outcome.run_id, item)
+        return item
+
+
+def skip_heavy_files(request) -> bool:
+    """We only read text and addresses, so images, video and fonts are not downloaded."""
+    return request.resource_type in ("image", "media", "font")
+
+
+def crawl_settings(source, fetch_only: bool) -> dict:
+    delay = getattr(source, "delay", 0.5)
+    settings = {
+        "USER_AGENT": config.USER_AGENT,
+        "ROBOTSTXT_OBEY": source.obey_robots,
+        "DOWNLOAD_DELAY": delay,
+        "AUTOTHROTTLE_ENABLED": True,
+        "AUTOTHROTTLE_START_DELAY": max(delay, 0.25),
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 2,
+        "DOWNLOAD_TIMEOUT": 30,
+        "RETRY_TIMES": 2,
+        "TELNETCONSOLE_ENABLED": False,
+        "LOG_LEVEL": "INFO",
+        "ITEM_PIPELINES": {} if fetch_only else {"app.engine.spider.StorePipeline": 100},
+    }
+    use_proxy = bool(source.use_proxy and config.PROXY_URL)
+    if use_proxy:  # must run before Scrapy's own HttpProxyMiddleware (750)
+        settings["DOWNLOADER_MIDDLEWARES"] = {"app.engine.spider.ProxyMiddleware": 740}
+    if source.mode == "browser":
+        handler = "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler"
+        launch = {"headless": True}
+        if use_proxy:
+            parts = urlsplit(config.PROXY_URL)
+            port = f":{parts.port}" if parts.port else ""
+            launch["proxy"] = {"server": f"{parts.scheme}://{parts.hostname}{port}"}
+            if parts.username:
+                launch["proxy"].update(username=unquote(parts.username), password=unquote(parts.password or ""))
+        settings.update({
+            "DOWNLOAD_HANDLERS": {"http": handler, "https": handler},
+            "PLAYWRIGHT_LAUNCH_OPTIONS": launch,
+            "PLAYWRIGHT_DEFAULT_NAVIGATION_TIMEOUT": 30_000,
+            "PLAYWRIGHT_ABORT_REQUEST": skip_heavy_files,
+        })
+    return settings

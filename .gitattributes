@@ -1,0 +1,6 @@
+# Windows scripts keep Windows line endings, even in a ZIP download from GitHub.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts keep Unix line endings.
+*.sh text eol=lf
