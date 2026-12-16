@@ -1,13 +1,20 @@
 """Validated shapes of the data the API accepts."""
 
-import ipaddress
+import re
 from typing import Literal
-from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from app import netguard
 from app.engine.api_extract import check_json_path
 from app.engine.extract import check_selector
+
+# What a header name may look like (RFC 9110 "token"), and the headers ScrapeDesk or the network layer
+# must control: letting a typed-in value replace them could smuggle requests or change where they go.
+HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+FORBIDDEN_HEADERS = {"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer",
+                     "expect", "keep-alive", "proxy-authorization", "proxy-connection"}
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # tab is allowed in a header value
 
 
 class JsonFieldRule(BaseModel):
@@ -49,25 +56,6 @@ class FieldRule(BaseModel):
         return self
 
 
-def _points_at_a_private_network(hostname: str) -> bool:
-    """True for a literal address on a private/internal network (LAN ranges,
-    link-local - including the 169.254.169.254 cloud metadata address - and
-    other reserved ranges). Loopback (127.0.0.1, ::1) is allowed: that's the
-    app's own demo site and local tooling, not someone else's internal network.
-
-    This catches a pasted internal address directly; it does not resolve domain
-    names, so a public hostname that happens to resolve to a private address
-    (DNS rebinding) is not caught here - a known, documented limitation.
-    """
-    try:
-        ip = ipaddress.ip_address(hostname)
-    except ValueError:
-        return False
-    if ip.is_loopback:
-        return False
-    return ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
-
-
 class PageSource(BaseModel):
     """What is needed to load a page."""
 
@@ -87,23 +75,44 @@ class PageSource(BaseModel):
 
     @field_validator("start_url")
     @classmethod
-    def web_address(cls, value):
-        parts = urlsplit(value)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError("Enter a full address starting with http:// or https://")
-        if _points_at_a_private_network(parts.hostname):
-            raise ValueError("That address points at a private or internal network - "
-                             "ScrapeDesk only fetches public web addresses.")
+    def web_address(cls, value, info: ValidationInfo):
+        """The same rules the engine applies when it loads a page (app/netguard.py), so a bad
+        address is refused when it is typed, not when the run fails. Names are not looked up
+        here - the engine does that, and pins the connection, when it actually connects.
+
+        Settings that are already saved are read with context={"stored": True} and are not
+        checked here: they must always load, even if the rules got stricter since. The engine
+        applies the same rules at run time and explains a refusal."""
+        if info.context and info.context.get("stored"):
+            return value
+        try:
+            netguard.check_url(value)
+        except netguard.BlockedDestination as problem:
+            if problem.code == "scheme":
+                raise ValueError("Enter a full address starting with http:// or https://") from None
+            raise ValueError(problem.message) from None
         return value
 
     @field_validator("api_headers", "api_params")
     @classmethod
-    def small_and_short(cls, value):
+    def small_and_short(cls, value, info: ValidationInfo):
         if len(value) > 20:
             raise ValueError("At most 20 entries")
         for key, entry in value.items():
             if len(key) > 100 or len(entry) > 1000:
                 raise ValueError(f"'{key}': name or value is too long")
+        if info.context and info.context.get("stored"):
+            return value  # saved settings must always load; the rules below are for what is typed in now
+        for key, entry in value.items():
+            if not key.strip():
+                raise ValueError("Every entry needs a name")
+            if CONTROL_CHARACTERS.search(entry):
+                raise ValueError(f"'{key}': the value can't contain line breaks or control characters")
+            if info.field_name == "api_headers":
+                if not HEADER_NAME.fullmatch(key):
+                    raise ValueError(f"'{key}' isn't a valid header name. Use letters, digits and - only.")
+                if key.lower() in FORBIDDEN_HEADERS:
+                    raise ValueError(f"The '{key}' header can't be set here: ScrapeDesk manages it itself.")
         return value
 
 

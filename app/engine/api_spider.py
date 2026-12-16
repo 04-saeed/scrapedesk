@@ -9,7 +9,7 @@ import jmespath
 import scrapy
 from jmespath.exceptions import JMESPathError
 
-from app import db
+from app import db, netguard, redact
 from app.engine.api_extract import extract_rows, find_json_ld
 from app.engine.extract import looks_like_challenge
 from app.engine.spider import BaseSpider
@@ -38,8 +38,22 @@ class ApiSpider(BaseSpider):
             url = urlunsplit(parts._replace(query=urlencode(query)))
         yield self._request(url, page_number=1)
 
+    def headers_for(self, url: str) -> dict:
+        """The user's own headers (an API key, usually) go only to the site they were set up for.
+        A "next page" address that the API's reply points at another site gets none of them."""
+        try:
+            same = netguard.same_site(netguard.parse_url(self.source.start_url), netguard.parse_url(url))
+        except netguard.BlockedDestination:
+            same = False
+        return dict(self.source.api_headers) if same else {}
+
+    def recorded_url(self, url: str) -> str:
+        """The address saved with each row: the configured parameters (an API key, usually) are left out,
+        and so is anything else in it that looks like a key."""
+        return redact.redact(redact.strip_query_parameters(url, self.source.api_params))
+
     def _request(self, url: str, page_number: int) -> scrapy.Request:
-        return scrapy.Request(url, headers=dict(self.source.api_headers), callback=self.parse,
+        return scrapy.Request(url, headers=self.headers_for(url), callback=self.parse,
                               errback=self.on_error, meta={"page_number": page_number})
 
     def parse(self, response):
@@ -76,7 +90,7 @@ class ApiSpider(BaseSpider):
             if self.outcome.rows >= self.source.max_items:
                 return
             self.outcome.rows += 1
-            yield {**row, "source_url": response.url, "scraped_at": db.now()}
+            yield {**row, "source_url": self.recorded_url(response.url), "scraped_at": db.now()}
 
         page_number = response.meta["page_number"]
         at_a_limit = (self.source.api_pagination == "none" or self.outcome.pages >= self.source.max_pages

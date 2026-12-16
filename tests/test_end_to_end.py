@@ -241,6 +241,32 @@ def test_deleting_a_scraper_with_an_active_run_removes_its_log_file(server):
     assert not log_path.exists(), "the log file of a run stopped by deletion should not be left behind"
 
 
+def test_deleting_a_scraper_also_removes_the_logs_of_its_finished_runs(server):
+    scraper = create(server, "/demo/shop", max_pages=1)
+    runs = [server.run_to_end(scraper), server.run_to_end(scraper)]
+    logs = [server.database.parent / "logs" / f"run_{run['id']}.log" for run in runs]
+    assert all(path.exists() for path in logs)
+    assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    assert not any(path.exists() for path in logs), "finished runs must not leave their logs behind either"
+    assert [server.client.get(f"/api/runs/{run['id']}").status_code for run in runs] == [404, 404]
+
+
+def test_a_queued_run_of_a_deleted_scraper_never_starts(server):
+    busy = [create(server, "/demo/shop", delay=20) for _ in range(2)]  # both worker places are taken
+    for scraper in busy:
+        server.client.post(f"/api/scrapers/{scraper}/run")
+    waiting = create(server, "/demo/shop", delay=0.1, max_pages=1)
+    run_id = server.client.post(f"/api/scrapers/{waiting}/run").json()["run_id"]
+    time.sleep(1.5)  # several dispatcher ticks
+    assert server.client.get(f"/api/runs/{run_id}").json()["status"] == "queued"
+    assert server.client.delete(f"/api/scrapers/{waiting}").status_code == 204
+    for scraper in busy:  # free the places: the deleted scraper's run must not take one
+        assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    time.sleep(1.5)
+    assert server.client.get(f"/api/runs/{run_id}").status_code == 404
+    assert not (server.database.parent / "logs" / f"run_{run_id}.log").exists()
+
+
 def test_overlapping_schedule_does_not_drift_or_skip(server):
     scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
     with sqlite3.connect(server.database) as database:

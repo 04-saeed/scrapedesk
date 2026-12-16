@@ -38,6 +38,9 @@ const FORM_LABELS = {
   scroll_times: 'Scroll times', wanted: 'Description', fields: 'Column',
 };
 
+// What the server sends instead of a saved API key; the key itself never leaves the server.
+const SAVED_VALUE = '********';
+
 async function api(path, { method = 'GET', body } = {}) {
   const headers = { 'X-ScrapeDesk': '1' };
   if (body) headers['Content-Type'] = 'application/json';
@@ -409,6 +412,17 @@ function keyValueEditor(obj, { nameLabel, valueLabel, mask = false } = {}) {
     });
     nameInput.addEventListener('input', () => { entry.name = nameInput.value.trim(); sync(); });
     valueInput.addEventListener('input', () => { entry.value = valueInput.value; sync(); });
+    if (mask && entry.value === SAVED_VALUE) {
+      // The server keeps saved keys hidden and only sends this marker back. Clicking into the box clears it so
+      // typing replaces the key; leaving it empty keeps the saved key (the ✕ button removes it).
+      valueInput.title = 'A key is saved. It can’t be shown - type a new value to replace it.';
+      valueInput.addEventListener('focus', () => {
+        if (entry.value === SAVED_VALUE) { valueInput.value = ''; valueInput.placeholder = 'saved - type to replace'; }
+      });
+      valueInput.addEventListener('blur', () => {
+        if (valueInput.value === '') { valueInput.value = SAVED_VALUE; valueInput.placeholder = 'value'; entry.value = SAVED_VALUE; sync(); }
+      });
+    }
     return h('div', { class: 'field-row key-value-row' }, nameInput, valueInput,
       h('button', { class: 'btn small', type: 'button', 'aria-label': `Remove ${entry.name || 'entry'}`, text: '✕',
         onclick: () => { rows.splice(index, 1); sync(); render(); } }));
@@ -423,11 +437,20 @@ function keyValueEditor(obj, { nameLabel, valueLabel, mask = false } = {}) {
   return { node: container, render, add: () => { rows.push({ name: '', value: '' }); render(); } };
 }
 
+// Where saved API keys are protected, in words (the server reports os, file or none).
+function secretStoreNote(store) {
+  if (store === 'os') return 'Saved values are encrypted; the key is kept in your operating system’s credential store. Once saved they show as ******** and can’t be read back - type a new value to replace one.';
+  if (store === 'file') return 'Saved values are encrypted; this computer has no credential store, so the key is kept in the file data/.secret_key - keep the data folder private. Once saved they show as ******** and can’t be read back.';
+  return 'Saved values are encrypted before they are stored. Once saved they show as ******** and can’t be read back - type a new value to replace one.';
+}
+
 async function builderPage(id, scraperId) {
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
   const draft = backfillDraft(saved ? structuredClone(saved.config) : newDraft());
   const controls = {};  // inputs that other code needs to update
+  // Saved API keys are only markers on screen: tell the server which scraper they belong to.
+  const forThisScraper = path => (scraperId ? `${path}?scraper_id=${scraperId}` : path);
 
   const input = (key, attributes = {}) => {
     const node = h('input', { ...attributes, value: draft[key] });
@@ -529,7 +552,7 @@ async function builderPage(id, scraperId) {
     busy(findButton, 'Looking…', async () => {
       suggestions.replaceChildren();
       preview.replaceChildren();
-      const result = await api('/detect', { method: 'POST', body: pageSettings() });
+      const result = await api(forThisScraper('/detect'), { method: 'POST', body: pageSettings() });
       if (!draft.name) {
         draft.name = new URL(draft.start_url).hostname.replace(/^www\./, '');
         controls.name.value = draft.name;
@@ -597,7 +620,7 @@ async function builderPage(id, scraperId) {
   const wanted = h('input', { placeholder: 'For example: product name, price and link', 'aria-label': 'Describe the data you want' });
   const aiButton = h('button', {
     class: 'btn', type: 'button', text: 'Suggest with AI', onclick: () => busy(aiButton, 'Asking…', async () => {
-      const result = await api('/ai-suggest', { method: 'POST', body: { ...pageSettings(), wanted: wanted.value } });
+      const result = await api(forThisScraper('/ai-suggest'), { method: 'POST', body: { ...pageSettings(), wanted: wanted.value } });
       showSuggestions(result.suggestions);
     }),
   });
@@ -613,7 +636,7 @@ async function builderPage(id, scraperId) {
   }
   const testButton = h('button', {
     class: 'btn', type: 'button', text: 'Test on first page', onclick: () => ready() && busy(testButton, 'Testing…', async () => {
-      const result = await api('/preview', { method: 'POST', body: draft });
+      const result = await api(forThisScraper('/preview'), { method: 'POST', body: draft });
       renderPreview(result.rows, result.count, result.detail_preview_limit);
     }),
   });
@@ -693,6 +716,7 @@ async function builderPage(id, scraperId) {
       h('div', { class: 'step-body' },
         labeled('Where the JSON comes from', apiSourceSelect),
         h('div', {}, h('strong', { text: 'Request headers' }), h('small', { class: 'hint', text: ' e.g. Authorization: Bearer your-token' })),
+        h('small', { class: 'hint', text: secretStoreNote(meta.secret_store) }),
         apiHeadersEditor.node,
         h('button', { class: 'btn small', type: 'button', text: 'Add header', onclick: () => apiHeadersEditor.add() }),
         h('div', {}, h('strong', { text: 'Query parameters' }), h('small', { class: 'hint', text: ' e.g. an API key sent as ?api_key=...' })),

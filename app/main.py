@@ -9,21 +9,24 @@ import logging
 import re
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import __version__, compare, config, db, export
+from app import __version__, compare, config, db, export, redact, vault
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, smart
 from app.engine.detect import detect, find_load_more
 from app.engine.extract import extract_rows, extract_rows_with_links
-from app.jobs import Dispatcher, FetchError, fetch_page, hide_request_secrets
+from app.jobs import Dispatcher, FetchError, fetch_page
 from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
 
 log = logging.getLogger("scrapedesk")
@@ -59,6 +62,38 @@ async def protect(request: Request, call_next):
     if not request.url.path.startswith(("/api/", "/demo")):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    """FastAPI's own answer repeats the whole request in "input" - which here can hold an API key.
+    Only where the problem is, and what it is, are returned."""
+    problems = [{key: value for key, value in problem.items() if key in ("type", "loc", "msg")}
+                for problem in error.errors()]
+    return JSONResponse({"detail": redact.redact_data(problems)}, status_code=422)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_problem(request: Request, error: StarletteHTTPException):
+    error.detail = redact.redact_data(error.detail)  # whatever put the message together, keys never reach the screen
+    return await http_exception_handler(request, error)
+
+
+def protected(settings: ScraperConfig, scraper_id: int | None = None) -> tuple[dict, dict[str, bytes]]:
+    """The settings as they are saved - API keys replaced by the marker - and the encrypted keys."""
+    try:
+        return vault.protect(settings.model_dump(), scraper_id)
+    except vault.VaultError as problem:
+        raise HTTPException(422, str(problem)) from problem
+
+
+def with_saved_keys(source, scraper_id: int | None):
+    """`source` with the real values of any saved (hidden) API headers and parameters. Test, Auto-detect and
+    AI suggest take the settings as they are on screen, where a saved key is only the marker."""
+    try:
+        return vault.revealed_copy(source, scraper_id)
+    except vault.VaultError as problem:
+        raise HTTPException(422, str(problem)) from problem
 
 
 def require_scraper(scraper_id: int) -> dict:
@@ -132,7 +167,8 @@ def output_columns(cfg: dict) -> list[str]:
 
 @app.get("/api/meta")
 def meta():
-    return {"version": __version__, "ai_enabled": ai.available(), "proxy_configured": bool(config.PROXY_URL)}
+    return {"version": __version__, "ai_enabled": ai.available(), "proxy_configured": bool(config.PROXY_URL),
+            "secret_store": vault.store_name()}  # where saved API keys are protected: os, file or none
 
 
 @app.get("/api/stats")
@@ -149,7 +185,8 @@ def list_scrapers():
 
 @app.post("/api/scrapers", status_code=201)
 def create_scraper(settings: ScraperConfig):
-    scraper_id = db.create_scraper(settings.model_dump(), next_run_time(settings))
+    clean, keys = protected(settings)
+    scraper_id = db.create_scraper(clean, next_run_time(settings), keys)
     return db.get_scraper(scraper_id)
 
 
@@ -161,7 +198,8 @@ def get_scraper(scraper_id: int):
 @app.put("/api/scrapers/{scraper_id}")
 def update_scraper(scraper_id: int, settings: ScraperConfig):
     require_scraper(scraper_id)
-    db.update_scraper(scraper_id, settings.model_dump(), next_run_time(settings))
+    clean, keys = protected(settings, scraper_id)
+    db.update_scraper(scraper_id, clean, next_run_time(settings), keys)
     return db.get_scraper(scraper_id)
 
 
@@ -197,7 +235,8 @@ def parse_api_data(source, html: str):
 
 
 @app.post("/api/detect")
-def detect_fields(source: DetectRequest):
+def detect_fields(source: DetectRequest, scraper_id: int | None = None):
+    source = with_saved_keys(source, scraper_id)
     if source.mode == "api":
         page = load(source)
         data = parse_api_data(source, page["html"])
@@ -217,7 +256,8 @@ PREVIEW_DETAIL_LIMIT = 3  # how many detail pages "Test on first page" will actu
 
 
 @app.post("/api/preview")
-def preview(settings: ScraperConfig):
+def preview(settings: ScraperConfig, scraper_id: int | None = None):
+    settings = with_saved_keys(settings, scraper_id)
     if settings.mode == "api":
         page = load(settings)
         data = parse_api_data(settings, page["html"])
@@ -236,7 +276,7 @@ def preview(settings: ScraperConfig):
             try:
                 detail_page = load(PageSource(start_url=detail_url, mode=settings.mode,
                                                obey_robots=settings.obey_robots, use_proxy=settings.use_proxy), wait_for)
-            except HTTPException:
+            except (HTTPException, ValidationError):  # a link the page offers may not be loadable at all
                 continue  # keep the listing-only row rather than failing the whole preview
             detail_rows = extract_rows(detail_page["html"], detail_page["url"], "", settings.detail_fields)
             rows[index] = {**row, **(detail_rows[0] if detail_rows else {})}
@@ -245,9 +285,10 @@ def preview(settings: ScraperConfig):
 
 
 @app.post("/api/ai-suggest")
-def ai_suggest(source: AIRequest):
+def ai_suggest(source: AIRequest, scraper_id: int | None = None):
     if not ai.available():
         raise HTTPException(409, "AI is not set up. Add AI_BASE_URL and AI_MODEL to the .env file.")
+    source = with_saved_keys(source, scraper_id)
     page, decision = smart_fetch(source)
     if decision and decision.mode not in ("http", "browser"):
         raise HTTPException(409, decision.reason)
@@ -309,9 +350,7 @@ def run_log(run_id: int):
     run = require_run(run_id)
     path = config.LOG_DIR / f"run_{run_id}.log"
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
-    cfg = run["config"]
-    text = hide_request_secrets(text, SimpleNamespace(api_headers=cfg.get("api_headers", {}),
-                                                       api_params=cfg.get("api_params", {})))
+    text = redact.redact(text, extra=vault.values_for(run["scraper_id"]))  # again, though the worker hid them already
     return {"log": text[-20_000:]}
 
 

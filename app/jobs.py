@@ -8,9 +8,10 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 
-from app import config, db
+from app import config, db, processes, redact, vault
 from app.engine.extract import NOT_FOUND, looks_like_challenge
 
 log = logging.getLogger("scrapedesk")
@@ -29,40 +30,38 @@ def worker_environment() -> dict:
     return {**os.environ, "PYTHONUTF8": "1"}  # avoids encoding crashes on Windows
 
 
-def hide_request_secrets(text: str, source) -> str:
-    """config.hide_secrets(), plus this scraper's own API headers/params - an
-    Authorization token or API key must never land in a log or error message."""
-    text = config.hide_secrets(text)
-    values = {**getattr(source, "api_headers", {}), **getattr(source, "api_params", {})}
-    for value in values.values():
-        if len(value) >= 4:  # shorter strings would blank out ordinary words
-            text = text.replace(value, "[hidden]")
-    return text
-
-
 def fetch_page(source, wait_for: str = "") -> dict:
-    """Load one page in a worker process. Used by Test, Auto-detect and AI suggest."""
+    """Load one page in a worker process. Used by Test, Auto-detect and AI suggest.
+
+    `source` carries the real API headers and parameters (the caller resolved any saved ones). They
+    reach the worker on its standard input; the request file holds everything else."""
+    secret_values = [*source.api_headers.values(), *source.api_params.values()]
+    keys = json.dumps({"headers": source.api_headers, "params": source.api_params}).encode("utf-8")
     with tempfile.TemporaryDirectory() as folder:
         request_file, result_file = Path(folder, "request.json"), Path(folder, "result.json")
         request = {"source": source.model_dump(include={
-            "start_url", "mode", "obey_robots", "use_proxy", "scroll_times",
-            "api_source", "api_headers", "api_params"}), "wait_for": wait_for}
+            "start_url", "mode", "obey_robots", "use_proxy", "scroll_times", "api_source"}), "wait_for": wait_for}
         request_file.write_text(json.dumps(request), encoding="utf-8")
+        worker = processes.start(worker_command("fetch", str(request_file), str(result_file)), kind="fetch",
+                                 ident=uuid.uuid4().hex[:12], cwd=config.ROOT, environment=worker_environment(),
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
-            finished = subprocess.run(
-                worker_command("fetch", str(request_file), str(result_file)), cwd=config.ROOT,
-                env=worker_environment(), capture_output=True, timeout=FETCH_TIMEOUT, check=False)
-        except subprocess.TimeoutExpired as error:
-            raise FetchError("The page took too long to load.") from error
+            try:
+                _, stderr_bytes = worker.process.communicate(input=keys, timeout=FETCH_TIMEOUT)
+            except subprocess.TimeoutExpired as error:
+                worker.stop()  # the worker and the browser it started
+                raise FetchError("The page took too long to load.") from error
+        finally:
+            worker.clean_up()
         if not result_file.exists():
-            stderr = hide_request_secrets(finished.stderr.decode("utf-8", errors="replace"), source)
+            stderr = redact.redact(stderr_bytes.decode("utf-8", errors="replace"), extra=secret_values)
             (config.LOG_DIR / "last_test.log").write_text(stderr, encoding="utf-8")
             raise FetchError("The page loader stopped unexpectedly. See data/logs/last_test.log.")
         result = json.loads(result_file.read_text(encoding="utf-8"))
 
     page = result["page"]
     if page is None:
-        raise FetchError(result["error"] or "The page could not be loaded.")
+        raise FetchError(redact.redact(result["error"] or "The page could not be loaded.", extra=secret_values))
     status = page["status"]
     if status in (401, 403, 429) or (status == 503 and looks_like_challenge(page["html"])):
         raise FetchError("The site refused the request or showed a CAPTCHA. ScrapeDesk doesn't get around these.")
@@ -77,13 +76,14 @@ class Dispatcher:
     """A background thread that turns queued runs into worker processes."""
 
     def __init__(self):
-        self.processes: dict[int, subprocess.Popen] = {}
+        self.workers: dict[int, processes.Worker] = {}
         self.stopping: dict[int, float] = {}
         self.lock = threading.RLock()
         self.halt = threading.Event()
         self.thread: threading.Thread | None = None
 
     def start(self) -> None:
+        processes.reap_leftovers()  # workers (and browsers) an earlier session left running
         db.recover_interrupted()
         self.halt.clear()
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -94,9 +94,10 @@ class Dispatcher:
         if self.thread:
             self.thread.join(timeout=5)
         with self.lock:
-            for process in self.processes.values():
-                process.kill()
-            self.processes.clear()
+            for run_id, worker in list(self.workers.items()):
+                worker.stop(grace=2)
+                worker.clean_up()
+            self.workers.clear()
         db.recover_interrupted()
 
     def _loop(self) -> None:
@@ -121,11 +122,12 @@ class Dispatcher:
             return db.create_run(scraper["id"], scraper["config"], source)
 
     def stop(self, run_id: int) -> None:
+        """Mark the run stopped and ask its worker, and the browser it started, to exit."""
         with self.lock:
             db.finish_run(run_id, "stopped", "Stopped by you.")
-            process = self.processes.get(run_id)
-            if process:
-                process.terminate()
+            worker = self.workers.get(run_id)
+            if worker:
+                worker.ask_to_stop()
                 self.stopping[run_id] = time.monotonic()
 
     def stop_and_wait(self, run_id: int, timeout: float = 10) -> None:
@@ -136,25 +138,22 @@ class Dispatcher:
         """
         with self.lock:
             db.finish_run(run_id, "stopped", "Stopped by you.")
-            process = self.processes.pop(run_id, None)
+            worker = self.workers.pop(run_id, None)
             self.stopping.pop(run_id, None)
-            if not process:
+            if not worker:
                 return
-            process.terminate()
-            try:
-                process.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+            worker.stop(grace=min(timeout, processes.GRACE_SECONDS))
+            worker.clean_up()
 
     def _collect_finished(self) -> None:
-        for run_id, process in list(self.processes.items()):
-            if process.poll() is None:
+        for run_id, worker in list(self.workers.items()):
+            if worker.process.poll() is None:
                 if run_id in self.stopping and time.monotonic() - self.stopping[run_id] > 10:
-                    process.kill()
+                    worker.stop(grace=0)  # asked politely, nothing happened: force it
                 continue
-            del self.processes[run_id]
+            del self.workers[run_id]
             self.stopping.pop(run_id, None)
+            worker.clean_up()  # a browser can outlive a worker that crashed
             # Does nothing if the worker already recorded its own result.
             db.finish_run(run_id, "failed", "The scraper stopped unexpectedly. Open the log for details.")
 
@@ -166,13 +165,22 @@ class Dispatcher:
             db.set_next_run(scraper["id"], db.now(scraper["config"]["schedule_minutes"]))
 
     def _start_queued(self) -> None:
-        free = config.MAX_CONCURRENT_RUNS - len(self.processes)
+        free = config.MAX_CONCURRENT_RUNS - len(self.workers)
         if free <= 0:
             return
         for run_id in db.queued_run_ids(free):
             if not db.mark_running(run_id):
                 continue
+            run = db.get_run(run_id)
+            try:  # the saved keys of this scraper, decrypted just now, for this worker only
+                keys = vault.worker_payload(run["config"], run["scraper_id"])
+            except vault.VaultError as problem:
+                db.finish_run(run_id, "failed", str(problem))
+                continue
             with open(config.LOG_DIR / f"run_{run_id}.log", "wb") as log_file:
-                self.processes[run_id] = subprocess.Popen(
-                    worker_command("run", str(run_id)), cwd=config.ROOT, env=worker_environment(),
-                    stdout=log_file, stderr=subprocess.STDOUT)
+                worker = processes.start(
+                    worker_command("run", str(run_id)), kind="run", ident=run_id, cwd=config.ROOT,
+                    environment=worker_environment(), stdin=subprocess.PIPE, stdout=log_file,
+                    stderr=subprocess.STDOUT)
+            self.workers[run_id] = worker
+            processes.feed(worker, json.dumps(keys).encode("utf-8"))

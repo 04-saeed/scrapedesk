@@ -2,16 +2,17 @@
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 import scrapy
-from scrapy.exceptions import CannotResolveHostError, DownloadTimeoutError, IgnoreRequest
+from scrapy.exceptions import CannotResolveHostError, DownloadCancelledError, DownloadTimeoutError, IgnoreRequest
 from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
-from app import config, db
-from app.engine import proxy
+from app import config, db, netguard, processes
+from app.engine import guard, proxy
 from app.engine.extract import NOT_FOUND, extract_rows, extract_rows_with_links, find_next_url, is_xpath, looks_like_challenge
 
 # Shared by both page scripts below: wait for content to settle after it changes.
@@ -113,27 +114,54 @@ class BaseSpider(scrapy.Spider):
             self.outcome.blocked = True
         elif status == 404:
             self.outcome.error = NOT_FOUND
+        elif 300 <= status < 400:  # Scrapy only hands over a redirect it would not (or could not) follow
+            self.outcome.error = ("The site redirected somewhere ScrapeDesk won't go (not an http(s) address, "
+                                  f"or more than {config.MAX_REDIRECTS} redirects in a row), so the page wasn't loaded.")
         else:
             self.outcome.error = f"The site returned error {status}."
 
+    def blocked_reason(self, failure) -> str:
+        """Why the guard refused this request, if it did. A refused name only shows up as a
+        failed lookup, so the reason was written down when it was refused."""
+        request = getattr(failure, "request", None)
+        return netguard.explain_block(guard.url_host(request.url)) if request is not None else ""
+
     def on_error(self, failure):
         proxy_message = proxy.explain_failure(failure.value, bool(self.source.use_proxy and config.PROXY_URL))
+        description = str(failure.value)
         if failure.check(HttpError):
             response = failure.value.response
             self.report_status(response.status, getattr(response, "text", ""))
+        elif failure.check(guard.BlockedRequest):
+            self.outcome.error = failure.value.message
+        elif failure.check(DownloadCancelledError) or "DOWNLOAD_MAXSIZE" in description:
+            self.outcome.error = (f"The response is larger than the limit of {netguard.megabytes(config.MAX_RESPONSE_BYTES)} "
+                                  "(MAX_RESPONSE_MB in the .env file), so the download was stopped.")
         elif failure.check(IgnoreRequest):
-            self.outcome.error = ("This site's robots.txt asks scrapers not to load this page. "
-                                  "Look for an official API or a download, or pick another page.")
+            if "max redirections" in description:
+                self.outcome.error = (f"The site redirected more than {config.MAX_REDIRECTS} times in a row "
+                                      "(MAX_REDIRECTS in the .env file), so the page wasn't loaded.")
+            elif "robots.txt" in description:
+                self.outcome.error = ("This site's robots.txt asks scrapers not to load this page. "
+                                      "Look for an official API or a download, or pick another page.")
+            else:
+                self.outcome.error = f"The request was skipped: {description.splitlines()[0][:200]}"
         elif proxy_message:
             self.outcome.error = proxy_message
+        elif self.blocked_reason(failure):
+            self.outcome.error = self.blocked_reason(failure)
+        elif "net::ERR_" in description and guard.BUDGET.exceeded:  # the browser only says "failed"
+            self.outcome.error = guard.BUDGET.message()
+        elif "net::ERR_" in description and netguard.last_block():  # ...so ask what the browser guard refused
+            self.outcome.error = netguard.last_block()
         elif failure.check(CannotResolveHostError):
             self.outcome.error = "Couldn't find that address. Check the spelling and your connection."
         elif failure.check(DownloadTimeoutError) or "Timeout" in type(failure.value).__name__:
             self.outcome.error = "The page took too long to respond."
-        elif "Executable doesn't exist" in str(failure.value):
+        elif "Executable doesn't exist" in description:
             self.outcome.error = "The browser isn't installed. Run: python -m playwright install chromium"
         else:
-            self.outcome.error = f"Couldn't load the page: {str(failure.value).splitlines()[0][:200]}"
+            self.outcome.error = f"Couldn't load the page: {description.splitlines()[0][:200]}"
         self.logger.warning("Request failed: %s", failure.value)
 
 
@@ -303,11 +331,24 @@ class StorePipeline:
 
 
 def skip_heavy_files(request) -> bool:
-    """We only read text and addresses, so images, video and fonts are not downloaded."""
-    return request.resource_type in ("image", "media", "font")
+    """Which browser requests are not made at all. We only read text and addresses, so images,
+    video and fonts are not downloaded. Addresses the guard would refuse are dropped here first
+    (the browser guard proxy checks again and also covers what this cannot see, such as redirects)."""
+    if request.resource_type in ("image", "media", "font"):
+        return True
+    if request.url.split(":", 1)[0].lower() in ("data", "blob", "about"):  # never leave the page
+        return False
+    try:
+        netguard.check_url(request.url)
+    except netguard.BlockedDestination as problem:
+        netguard.note_block(problem.host or "browser", problem.message)
+        logging.getLogger(__name__).warning("Refused a browser request: %s", problem.message)
+        return True
+    return False
 
 
-def crawl_settings(source, fetch_only: bool) -> dict:
+def crawl_settings(source, fetch_only: bool, browser_guard=None) -> dict:
+    """Scrapy settings for one crawl. Browser mode must be given the running browser guard."""
     delay = getattr(source, "delay", 0.5)
     settings = {
         "USER_AGENT": config.USER_AGENT,
@@ -316,28 +357,33 @@ def crawl_settings(source, fetch_only: bool) -> dict:
         "AUTOTHROTTLE_ENABLED": True,
         "AUTOTHROTTLE_START_DELAY": max(delay, 0.25),
         "CONCURRENT_REQUESTS_PER_DOMAIN": 2,
-        "DOWNLOAD_TIMEOUT": 30,
         "RETRY_TIMES": 2,
         "TELNETCONSOLE_ENABLED": False,
         "LOG_LEVEL": "INFO",
         "ITEM_PIPELINES": {} if fetch_only else {"app.engine.spider.StorePipeline": 100},
     }
-    use_proxy = bool(source.use_proxy and config.PROXY_URL)
-    if use_proxy:  # must run before Scrapy's own HttpProxyMiddleware (750)
-        settings["DOWNLOADER_MIDDLEWARES"] = {"app.engine.spider.ProxyMiddleware": 740}
+    # The network guard: address checks, redirect limit, size limits, request timeout.
+    settings.update(guard.settings())
+    if source.use_proxy and config.PROXY_URL:  # must run before Scrapy's own HttpProxyMiddleware (750)
+        settings["DOWNLOADER_MIDDLEWARES"]["app.engine.spider.ProxyMiddleware"] = 740
     if source.mode == "browser":
+        if browser_guard is None:  # never run Chromium without its guard
+            raise RuntimeError("Browser mode must run behind the browser guard.")
         handler = "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler"
-        launch = {"headless": True}
-        if use_proxy:
-            parts = urlsplit(config.PROXY_URL)
-            port = f":{parts.port}" if parts.port else ""
-            launch["proxy"] = {"server": f"{parts.scheme}://{parts.hostname}{port}"}
-            if parts.username:
-                launch["proxy"].update(username=unquote(parts.username), password=unquote(parts.password or ""))
+        settings["DOWNLOAD_HANDLERS"].update({"http": handler, "https": handler})
         settings.update({
-            "DOWNLOAD_HANDLERS": {"http": handler, "https": handler},
-            "PLAYWRIGHT_LAUNCH_OPTIONS": launch,
-            "PLAYWRIGHT_DEFAULT_NAVIGATION_TIMEOUT": 30_000,
+            # Chromium's only way out is the guard proxy; it adds the proxy-service login itself,
+            # so the browser never sees that password.
+            "PLAYWRIGHT_LAUNCH_OPTIONS": {
+                "headless": True,
+                "proxy": browser_guard.browser_settings,
+                # no keys, passwords or proxy settings from this program's environment - but the worker's
+                # cleanup token, so a browser that outlives its worker can be found and stopped
+                "env": processes.browser_environment(),
+                # keeps WebRTC from sending UDP straight to the internet, around the proxy
+                "args": ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+            },
+            "PLAYWRIGHT_DEFAULT_NAVIGATION_TIMEOUT": config.REQUEST_TIMEOUT * 1000,
             "PLAYWRIGHT_ABORT_REQUEST": skip_heavy_files,
         })
     return settings

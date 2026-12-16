@@ -1,5 +1,17 @@
 .venv/
 data/
-.env
 __pycache__/
 .pytest_cache/
+
+# Secrets, databases and logs never go into Git, wherever they end up.
+.env
+.env.*
+!.env.example
+.secret_key
+*.pem
+*.key
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+*.log

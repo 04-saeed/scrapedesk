@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from app import config
 
+SECRET_MARKER = "********"  # what a saved API key looks like in settings; the value is in the secrets table
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scrapers (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,6 +39,17 @@ CREATE TABLE IF NOT EXISTS items (
     UNIQUE (run_id, hash)                   -- drops exact duplicates
 );
 CREATE INDEX IF NOT EXISTS runs_by_scraper ON runs (scraper_id, id);
+CREATE TABLE IF NOT EXISTS secrets (
+    scraper_id INTEGER NOT NULL REFERENCES scrapers(id) ON DELETE CASCADE,
+    slot       TEXT NOT NULL,               -- header:<name> or param:<name>
+    ciphertext BLOB NOT NULL,               -- encrypted value, see app/vault.py
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (scraper_id, slot)
+);
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -46,10 +59,14 @@ def now(offset_minutes: int = 0) -> str:
 
 
 @contextmanager
-def connect():
+def connect(secure: bool = False):
+    """A connection that commits on success. `secure` overwrites deleted data with zeros, for
+    changes that remove saved secrets."""
     connection = sqlite3.connect(config.DB_PATH, timeout=30)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    if secure:
+        connection.execute("PRAGMA secure_delete = ON")
     try:
         with connection:  # commits on success, rolls back on error
             yield connection
@@ -63,6 +80,9 @@ def init() -> None:
     with connect() as db:
         db.execute("PRAGMA journal_mode = WAL")  # lets the dashboard read while a worker writes
         db.executescript(SCHEMA)
+    from app import migrations  # after the tables exist; it needs this module and the secret store
+
+    migrations.run()
 
 
 def _row(row) -> dict | None:
@@ -76,21 +96,48 @@ def _row(row) -> dict | None:
 
 # ---------------------------------------------------------------- scrapers
 
-def create_scraper(settings: dict, next_run_at: str | None) -> int:
+class PlaintextSecret(ValueError):
+    """Settings with a readable API key were about to be saved. Keys go through app/vault.py first."""
+
+
+def refuse_plaintext_secrets(settings: dict) -> None:
+    """The one rule that keeps API keys out of the database's settings: header and parameter values
+    are either empty or the marker (the real value is encrypted in the secrets table)."""
+    for group in ("api_headers", "api_params"):
+        for name, value in (settings.get(group) or {}).items():
+            if value not in ("", SECRET_MARKER):
+                raise PlaintextSecret(f"'{name}' in {group} is not protected - save it through the secret store.")
+
+
+def _save_secrets(db, scraper_id: int, secrets: dict[str, bytes]) -> None:
+    db.execute("DELETE FROM secrets WHERE scraper_id = ?", (scraper_id,))
+    db.executemany("INSERT INTO secrets (scraper_id, slot, ciphertext, created_at) VALUES (?, ?, ?, ?)",
+                   [(scraper_id, slot, token, now()) for slot, token in secrets.items()])
+
+
+def create_scraper(settings: dict, next_run_at: str | None, secrets: dict[str, bytes] | None = None) -> int:
+    """Save a new scraper. `settings` must already be protected (see vault.protect)."""
+    refuse_plaintext_secrets(settings)
     with connect() as db:
         cursor = db.execute(
             "INSERT INTO scrapers (config, created_at, updated_at, next_run_at) VALUES (?, ?, ?, ?)",
             (json.dumps(settings, ensure_ascii=False), now(), now(), next_run_at),
         )
+        _save_secrets(db, cursor.lastrowid, secrets or {})
         return cursor.lastrowid
 
 
-def update_scraper(scraper_id: int, settings: dict, next_run_at: str | None) -> None:
-    with connect() as db:
+def update_scraper(scraper_id: int, settings: dict, next_run_at: str | None,
+                   secrets: dict[str, bytes] | None = None) -> None:
+    """Save changes. `secrets` is the complete set of encrypted values after the change (None = untouched)."""
+    refuse_plaintext_secrets(settings)
+    with connect(secure=secrets is not None) as db:
         db.execute(
             "UPDATE scrapers SET config = ?, updated_at = ?, next_run_at = ? WHERE id = ?",
             (json.dumps(settings, ensure_ascii=False), now(), next_run_at, scraper_id),
         )
+        if secrets is not None:
+            _save_secrets(db, scraper_id, secrets)
 
 
 def get_scraper(scraper_id: int) -> dict | None:
@@ -109,8 +156,36 @@ def list_scrapers() -> list[dict]:
 
 
 def delete_scraper(scraper_id: int) -> None:
-    with connect() as db:
+    with connect(secure=True) as db:  # its saved keys go too (ON DELETE CASCADE), overwritten
         db.execute("DELETE FROM scrapers WHERE id = ?", (scraper_id,))
+
+
+# ---------------------------------------------------------------- secrets and metadata
+
+def secret_rows(scraper_id: int) -> dict[str, bytes]:
+    with connect() as db:
+        return {r["slot"]: bytes(r["ciphertext"]) for r in
+                db.execute("SELECT slot, ciphertext FROM secrets WHERE scraper_id = ?", (scraper_id,))}
+
+
+def meta_get(key: str) -> str | None:
+    with connect() as db:
+        row = db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+
+def meta_set(key: str, value: str) -> None:
+    with connect() as db:
+        db.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                   (key, value))
+
+
+def reset_secrets(check_key: str, check_value: str) -> None:
+    """A new encryption key was made: whatever was saved with the old one can never be opened again."""
+    with connect(secure=True) as db:
+        db.execute("DELETE FROM secrets")
+        db.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                   (check_key, check_value))
 
 
 def due_scrapers() -> list[dict]:
@@ -127,6 +202,7 @@ def set_next_run(scraper_id: int, next_run_at: str | None) -> None:
 # ---------------------------------------------------------------- runs
 
 def create_run(scraper_id: int, settings: dict, source: str) -> int:
+    refuse_plaintext_secrets(settings)
     with connect() as db:
         cursor = db.execute(
             "INSERT INTO runs (scraper_id, config, source, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
@@ -169,12 +245,15 @@ def mark_running(run_id: int) -> bool:
 
 
 def finish_run(run_id: int, status: str, message: str = "") -> None:
-    """Set the final status. A run that already finished is left alone."""
+    """Set the final status. A run that already finished is left alone. The message is shown in the
+    dashboard, so anything in it that looks like a key or password is hidden first."""
+    from app import redact
+
     with connect() as db:
         db.execute(
             "UPDATE runs SET status = ?, message = ?, finished_at = ? "
             "WHERE id = ? AND status IN ('queued', 'running')",
-            (status, message[:500], now(), run_id))
+            (status, redact.redact(message)[:500], now(), run_id))
 
 
 def set_pages(run_id: int, pages: int) -> None:

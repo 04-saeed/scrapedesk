@@ -78,6 +78,16 @@ simplified copy of the page is sent to the service you choose.
    on that tier Google may use what you send to improve its products.
 2. In `.env`, set the three `AI_` lines shown there under "Option A".
 
+**Saved API keys.** In API mode you can add request headers and parameters such as an API key.
+Saved values are encrypted; the key that protects them lives in your operating system's
+credential store (on Windows, Credential Manager), or in `data/.secret_key` if the computer
+has none. After saving, a value shows as `********` and cannot be read back: leave it alone to
+keep it, or type a new one. `SECRET_STORE` in `.env` chooses where the key lives.
+
+**Limits.** `.env` also sets the biggest response, download and run size and the time a
+request may take (see the "Limits and safety" part of `.env.example`). The defaults are
+fine for most sites.
+
 ## Tests
 
 ```
@@ -89,6 +99,10 @@ python -m pytest
 
 - It does not solve or get around CAPTCHAs and bot checks. Such runs end as **Blocked**.
 - It does not log in to websites.
+- It does not load addresses on your own computer or a private network (such as
+  `http://localhost/...` or `http://192.168.0.1/...`), and it does not follow a redirect to
+  one. This keeps a website from using ScrapeDesk to reach things inside your network. The
+  practice pages above are the one exception.
 - Auto-detect is a good first guess, not a guarantee. Unusual layouts need manual selectors.
 - Schedules run only while the app is open.
 - It has no user accounts. Keep it on your own computer and do not expose it to the internet.

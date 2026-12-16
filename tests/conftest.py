@@ -25,6 +25,31 @@ from cryptography.x509.oid import NameOID
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+# ScrapeDesk refuses to load local or private addresses (app/netguard.py). A few tests need an exception,
+# and say so here instead of weakening the rule: port 1 is dialled on purpose to check the message for a
+# refused connection. Everything else on the local machine stays blocked - the guard tests rely on that.
+TEST_ALLOW_LOCAL = "127.0.0.1:1"
+os.environ["SCRAPEDESK_TEST_ALLOW_LOCAL"] = TEST_ALLOW_LOCAL
+# Saved API keys are encrypted with a key kept in the operating system's credential store. Tests must never
+# touch the real one (on Windows that is the person's Credential Manager), so they always use a key file inside
+# their own temporary data folder. The credential-store code path is tested with a fake store in test_vault.py.
+os.environ["SECRET_STORE"] = "file"
+
+
+@pytest.fixture(autouse=True)
+def keep_out_of_the_real_data_folder(tmp_path_factory, monkeypatch):
+    """Code that runs inside the test process (not in an app a test started) gets a throw-away data folder.
+
+    Without this, a test that loads a page or starts a worker from here would write into the real data/ folder:
+    the person's database, their run logs and the records of running workers."""
+    from app import config
+
+    folder = tmp_path_factory.mktemp("in-process-data")  # not inside a test's own tmp_path: tests list that folder
+    (folder / "logs").mkdir()
+    monkeypatch.setattr(config, "DATA_DIR", folder)
+    monkeypatch.setattr(config, "DB_PATH", folder / "scrapedesk.db")
+    monkeypatch.setattr(config, "LOG_DIR", folder / "logs")
+
 
 def free_port() -> int:
     with socket.socket() as sock:
