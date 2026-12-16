@@ -307,7 +307,18 @@ const newDraft = () => ({
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
+  api_source: 'response', api_headers: {}, api_params: {}, api_item_path: '',
+  api_fields: [{ name: 'title', path: '' }], api_pagination: 'none', api_page_param: 'page',
+  api_page_size: 20, api_cursor_path: '',
 });
+
+// Backfill keys a scraper saved before a feature existed won't have. Pydantic
+// defaults handle the server side; the builder's own fields need the same.
+function backfillDraft(draft) {
+  const defaults = newDraft();
+  for (const key of Object.keys(defaults)) if (draft[key] === undefined) draft[key] = defaults[key];
+  return draft;
+}
 
 const FIELD_TYPES = [['text', 'Text'], ['link', 'Link address'], ['image', 'Image address'],
   ['email', 'Email address'], ['phone', 'Phone number'], ['attribute', 'HTML attribute']];
@@ -352,14 +363,70 @@ function fieldEditor(list, { labelPrefix, onChange = () => {} } = {}) {
   };
 }
 
+// A list of {name, path} columns read from JSON with a JMESPath expression -
+// the JSON equivalent of fieldEditor above, without a CSS-only "read as" type.
+function jsonFieldEditor(list, { labelPrefix } = {}) {
+  const container = h('div');
+  function row(field, index) {
+    const bind = (key, attributes) => {
+      const node = h('input', { ...attributes, value: field[key] });
+      node.addEventListener('input', () => { field[key] = node.value.trim(); });
+      return node;
+    };
+    return h('div', { class: 'field-row json-field-row' },
+      bind('name', { 'aria-label': `${labelPrefix} ${index + 1}: name` }),
+      bind('path', { class: 'mono', 'aria-label': `${labelPrefix} ${index + 1}: JSON path`,
+        placeholder: 'e.g. address.city, tags[0] - empty means the whole item' }),
+      h('button', { class: 'btn small', type: 'button', 'aria-label': `Remove ${field.name || 'column'}`, text: '✕',
+        onclick: () => { list.splice(index, 1); render(); } }));
+  }
+  function render() {
+    container.replaceChildren(
+      list.length ? h('div', { class: 'field-row json-field-row field-head', 'aria-hidden': 'true' },
+        ['Column name', 'JSON path', ''].map(text => h('span', { text }))) : '',
+      ...list.map(row));
+  }
+  render();
+  return { node: container, render, add: () => { list.push({ name: `value_${list.length + 1}`, path: '' }); render(); } };
+}
+
+// A list of name/value pairs - request headers, or query parameters.
+// A list of name/value pairs - request headers, or query parameters. Edited as
+// a stable internal list (not object keys) so renaming a row never depends on
+// a blur/change event: every keystroke syncs straight into `obj`.
+function keyValueEditor(obj, { nameLabel, valueLabel, mask = false } = {}) {
+  const container = h('div');
+  const rows = Object.entries(obj).map(([name, value]) => ({ name, value }));
+
+  function sync() {
+    for (const key of Object.keys(obj)) delete obj[key];
+    for (const row of rows) if (row.name) obj[row.name] = row.value;
+  }
+  function row(entry, index) {
+    const nameInput = h('input', { value: entry.name, 'aria-label': `${nameLabel} ${index + 1} name`, placeholder: 'name' });
+    const valueInput = h('input', {
+      value: entry.value, type: mask ? 'password' : 'text', 'aria-label': `${nameLabel} ${index + 1} value`, placeholder: 'value',
+    });
+    nameInput.addEventListener('input', () => { entry.name = nameInput.value.trim(); sync(); });
+    valueInput.addEventListener('input', () => { entry.value = valueInput.value; sync(); });
+    return h('div', { class: 'field-row key-value-row' }, nameInput, valueInput,
+      h('button', { class: 'btn small', type: 'button', 'aria-label': `Remove ${entry.name || 'entry'}`, text: '✕',
+        onclick: () => { rows.splice(index, 1); sync(); render(); } }));
+  }
+  function render() {
+    container.replaceChildren(
+      rows.length ? h('div', { class: 'field-row key-value-row field-head', 'aria-hidden': 'true' },
+        [nameLabel, valueLabel, ''].map(text => h('span', { text }))) : '',
+      ...rows.map(row));
+  }
+  render();
+  return { node: container, render, add: () => { rows.push({ name: '', value: '' }); render(); } };
+}
+
 async function builderPage(id, scraperId) {
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
-  const draft = saved ? structuredClone(saved.config) : newDraft();
-  // Scrapers saved before deep scraping existed won't have these keys yet.
-  draft.detail_link_selector ??= '';
-  draft.detail_fields ??= [];
-  draft.detail_depth ??= 0;
+  const draft = backfillDraft(saved ? structuredClone(saved.config) : newDraft());
   const controls = {};  // inputs that other code needs to update
 
   const input = (key, attributes = {}) => {
@@ -381,6 +448,7 @@ async function builderPage(id, scraperId) {
   const pageSettings = () => ({
     start_url: draft.start_url, mode: draft.mode, obey_robots: draft.obey_robots,
     use_proxy: draft.use_proxy, scroll_times: draft.scroll_times,
+    api_source: draft.api_source, api_headers: draft.api_headers, api_params: draft.api_params,
   });
 
   const suggestions = h('div', { class: 'suggestions', 'aria-live': 'polite' });
@@ -399,21 +467,30 @@ async function builderPage(id, scraperId) {
   const detailFieldsEditor = fieldEditor(draft.detail_fields, { labelPrefix: 'Detail column' });
 
   function renderPreview(rows, count, detailLimit = 0) {
-    const columns = detailLimit ? [...draft.fields, ...draft.detail_fields] : draft.fields;
+    const columns = draft.mode === 'api' ? draft.api_fields
+      : detailLimit ? [...draft.fields, ...draft.detail_fields] : draft.fields;
     preview.replaceChildren(
       h('p', {}, h('mark', { class: 'hl', text: `${count} ${count === 1 ? 'item' : 'items'}` }), ' found on the first page.',
-        !count && ' Check the item selector, or try Browser mode if the page is built with JavaScript.'),
+        !count && draft.mode === 'api' && ' Check the item path, or the address itself.',
+        !count && draft.mode !== 'api' && ' Check the item selector, or try Browser mode if the page is built with JavaScript.'),
       detailLimit > 0 && count > 0 ? h('p', { class: 'hint', text:
         `Detail-page columns are filled in for the first ${Math.min(detailLimit, count)} row(s) only, to keep the test quick.` }) : '',
       count ? dataTable(columns.map(f => f.name), rows.slice(0, 5), columns) : '');
   }
 
   function choose(suggestion, button) {
-    draft.item_selector = suggestion.item_selector;
-    draft.fields.splice(0, draft.fields.length, ...structuredClone(suggestion.fields));
-    controls.item_selector.value = draft.item_selector;
+    if (suggestion.kind === 'json') {
+      draft.api_item_path = suggestion.item_path;
+      draft.api_fields.splice(0, draft.api_fields.length, ...structuredClone(suggestion.fields));
+      apiItemPathInput.value = draft.api_item_path;
+      apiFieldsEditor.render();
+    } else {
+      draft.item_selector = suggestion.item_selector;
+      draft.fields.splice(0, draft.fields.length, ...structuredClone(suggestion.fields));
+      controls.item_selector.value = draft.item_selector;
+      fieldsEditor.render();
+    }
     suggestions.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
-    fieldsEditor.render();
     renderPreview(suggestion.rows, suggestion.count);
   }
 
@@ -427,11 +504,13 @@ async function builderPage(id, scraperId) {
   function showSuggestions(list, engine) {
     if (!list.length) {
       // An engine note (Smart Mode) already explains why nothing was found; don't repeat it.
-      suggestions.replaceChildren(engine ? '' : h('p', { class: 'hint', text:
-        'No repeating list or table found here. Try Browser mode, or type the selectors yourself below.' }));
+      const hint = draft.mode === 'api'
+        ? 'No list of items found in that JSON. Check the item path, or type the fields yourself below.'
+        : 'No repeating list or table found here. Try Browser mode, or type the selectors yourself below.';
+      suggestions.replaceChildren(engine ? '' : h('p', { class: 'hint', text: hint }));
       return;
     }
-    const titles = { table: 'Table', list: 'Repeating list', ai: 'AI suggestion' };
+    const titles = { table: 'Table', list: 'Repeating list', ai: 'AI suggestion', json: 'JSON list' };
     const buttons = list.map(suggestion => {
       const button = h('button', { class: 'suggestion', type: 'button', 'aria-pressed': 'false' },
         h('strong', { text: `${titles[suggestion.kind]} with ${suggestion.count} items` }),
@@ -459,7 +538,7 @@ async function builderPage(id, scraperId) {
       if (result.engine && (result.engine.mode === 'http' || result.engine.mode === 'browser')) {
         draft.mode = result.engine.mode;
         controls[`mode_${result.engine.mode}`].checked = true;
-        showBrowserOptions();
+        showModeOptions();
       }
       if (result.load_more_selector && !draft.load_more_selector) {
         draft.load_more_selector = result.load_more_selector;
@@ -477,7 +556,7 @@ async function builderPage(id, scraperId) {
   const modeChoice = (value, label) => {
     const radio = h('input', { type: 'radio', name: 'mode', value });
     radio.checked = draft.mode === value;
-    radio.addEventListener('change', () => { draft.mode = value; showBrowserOptions(); });
+    radio.addEventListener('change', () => { draft.mode = value; showModeOptions(); });
     controls[`mode_${value}`] = radio;
     return h('label', { class: 'check' }, radio, h('span', { text: label }));
   };
@@ -489,7 +568,7 @@ async function builderPage(id, scraperId) {
       controls.name.value = draft.name;
       controls.load_more_selector.value = loadMore;
       controls[`mode_${mode}`].checked = true;
-      showBrowserOptions();
+      showModeOptions();
       findData();
     },
   });
@@ -501,7 +580,8 @@ async function builderPage(id, scraperId) {
       h('h2', { text: 'The page' }),
       h('div', { class: 'address' }, input('start_url', { type: 'url', class: 'mono', placeholder: 'https://example.com/products', 'aria-label': 'Page address' }), findButton),
       h('div', { class: 'modes' }, modeChoice('auto', 'Smart: looks at the page and picks Fast or Browser (recommended)'),
-        modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript')),
+        modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript'),
+        modeChoice('api', 'JSON/API: for a REST API or a plain JSON address')),
       h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
         practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'), practice('Job table', '/demo/jobs', 'http')),
       h('details', {}, h('summary', { text: 'Loading options' }),
@@ -524,6 +604,10 @@ async function builderPage(id, scraperId) {
   // Catch the two usual gaps here, with advice, instead of a validation error.
   function ready() {
     if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return false; }
+    if (draft.mode === 'api') {
+      if (!draft.api_fields.length) { toast('Add at least one API field first.', 'error'); return false; }
+      return true;
+    }
     if (!draft.item_selector) { controls.item_selector.focus(); toast('Press “Find data” first, or type an item selector.', 'error'); return false; }
     return true;
   }
@@ -561,22 +645,79 @@ async function builderPage(id, scraperId) {
       h('span', { text: 'Also open each item’s own page, to collect fields that aren’t on the listing (phone, email, address, …)' })),
     detailBody);
 
+  const htmlFieldsSection = h('div', { class: 'step-body' },
+    labeled('Item selector', input('item_selector', { class: 'mono', placeholder: 'article.product' }), 'Matches each repeated block, such as one product or one table row'),
+    fieldsEditor.node,
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => fieldsEditor.add() })),
+    detailSection);
+
+  // API/JSON mode: read fields from a REST response (or a page's JSON-LD) with
+  // a JMESPath expression per column instead of a CSS selector.
+  const apiItemPathInput = h('input', {
+    class: 'mono', value: draft.api_item_path,
+    placeholder: 'e.g. results, data.items - empty means the response is already the list',
+  });
+  apiItemPathInput.addEventListener('input', () => { draft.api_item_path = apiItemPathInput.value.trim(); });
+  const apiFieldsEditor = jsonFieldEditor(draft.api_fields, { labelPrefix: 'API column' });
+  const apiHeadersEditor = keyValueEditor(draft.api_headers, { nameLabel: 'Header', valueLabel: 'Value', mask: true });
+  const apiParamsEditor = keyValueEditor(draft.api_params, { nameLabel: 'Parameter', valueLabel: 'Value', mask: true });
+  const apiSourceSelect = h('select', { value: draft.api_source, onchange: () => { draft.api_source = apiSourceSelect.value; } },
+    [['response', 'The response body is the JSON'], ['json_ld', 'Read JSON-LD from an HTML page instead']]
+      .map(([value, text]) => h('option', { value, text })));
+
+  const apiPagePair = labeled('Page/cursor parameter name', input('api_page_param', { class: 'mono' }),
+    'The query parameter ScrapeDesk sets on each request');
+  const apiPageSizePair = labeled('Items per page', input('api_page_size', { type: 'number', min: 1, max: 1000 }),
+    'Used to calculate the offset');
+  const apiCursorPair = labeled('JSON path to the next cursor', input('api_cursor_path', { class: 'mono', placeholder: 'e.g. next_cursor, meta.next' }),
+    'Read from each response - a full URL or a token both work');
+  function showApiPaginationOptions() {
+    apiPagePair.hidden = draft.api_pagination === 'none';
+    apiPageSizePair.hidden = draft.api_pagination !== 'offset_param';
+    apiCursorPair.hidden = draft.api_pagination !== 'cursor_path';
+  }
+  const apiPaginationSelect = h('select', {
+    value: draft.api_pagination, onchange: () => { draft.api_pagination = apiPaginationSelect.value; showApiPaginationOptions(); },
+  }, [['none', 'No pagination - one request only'], ['page_param', 'Increase a page number each request'],
+      ['offset_param', 'Increase an offset each request'], ['cursor_path', 'Follow a cursor from the response']]
+    .map(([value, text]) => h('option', { value, text })));
+  showApiPaginationOptions();
+
+  const apiFieldsSection = h('div', { class: 'step-body' },
+    labeled('Item path (JMESPath)', apiItemPathInput, 'Where the list of items is in the JSON'),
+    apiFieldsEditor.node,
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn small', type: 'button', text: 'Add API field', onclick: () => apiFieldsEditor.add() })),
+    h('details', {}, h('summary', { text: 'Headers, parameters and pagination' }),
+      h('div', { class: 'step-body' },
+        labeled('Where the JSON comes from', apiSourceSelect),
+        h('div', {}, h('strong', { text: 'Request headers' }), h('small', { class: 'hint', text: ' e.g. Authorization: Bearer your-token' })),
+        apiHeadersEditor.node,
+        h('button', { class: 'btn small', type: 'button', text: 'Add header', onclick: () => apiHeadersEditor.add() }),
+        h('div', {}, h('strong', { text: 'Query parameters' }), h('small', { class: 'hint', text: ' e.g. an API key sent as ?api_key=...' })),
+        apiParamsEditor.node,
+        h('button', { class: 'btn small', type: 'button', text: 'Add parameter', onclick: () => apiParamsEditor.add() }),
+        labeled('Pagination', apiPaginationSelect),
+        h('div', { class: 'api-grid' }, apiPagePair, apiPageSizePair, apiCursorPair))));
+
   const dataStep = h('section', { class: 'step' },
     h('div', { class: 'step-number', text: '2' }),
     h('div', { class: 'step-body' },
       h('h2', { text: 'What to collect' }),
-      meta.ai_enabled && h('div', { class: 'ask-ai' }, wanted, aiButton),
-      labeled('Item selector', input('item_selector', { class: 'mono', placeholder: 'article.product' }), 'Matches each repeated block, such as one product or one table row'),
-      fieldsEditor.node,
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => fieldsEditor.add() }),
-        testButton),
-      preview,
-      detailSection));
+      meta.ai_enabled && draft.mode !== 'api' && h('div', { class: 'ask-ai' }, wanted, aiButton),
+      htmlFieldsSection,
+      apiFieldsSection,
+      testButton,
+      preview));
 
   // Step 3: how to run
   const loadMore = labeled('“Load more” button selector', input('load_more_selector', { class: 'mono', placeholder: 'button.load-more' }), 'Clicked until it disappears or the page limit is reached');
-  function showBrowserOptions() { loadMore.hidden = draft.mode !== 'browser'; }
+  function showModeOptions() {
+    loadMore.hidden = draft.mode !== 'browser';
+    htmlFieldsSection.hidden = draft.mode === 'api';
+    apiFieldsSection.hidden = draft.mode !== 'api';
+  }
 
   const save = (button, andRun) => ready() && busy(button, 'Saving…', async () => {
     // Smart Mode resolves to a concrete engine when "Find data" runs; if it never
@@ -608,7 +749,7 @@ async function builderPage(id, scraperId) {
         loadMore),
       h('div', { class: 'actions' }, saveRunButton, saveButton)));
 
-  showBrowserOptions();
+  showModeOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
 
   if (!scraperId && quickStartUrl) {
@@ -691,7 +832,8 @@ async function runPage(id, runId) {
       panel.replaceChildren(h('div', { class: 'sheet empty-state', text: 'Nothing to compare yet. Changes appear once this scraper has finished successfully twice.' }));
       return;
     }
-    const columns = run.config.fields.map(f => f.name);
+    const ownFields = run.config.fields.length ? run.config.fields : (run.config.api_fields ?? []);
+    const columns = ownFields.map(f => f.name);
     const section = (title, content) => h('section', {}, h('h2', { text: title }), content);
     const none = h('p', { class: 'hint', text: 'None.' });
     panel.replaceChildren(
@@ -704,8 +846,8 @@ async function runPage(id, runId) {
           h('td', { dir: 'auto' }, h('del', { text: value.old || '–' })),
           h('td', { dir: 'auto' }, h('ins', { text: value.new || '–' }))))))))
         : none.cloneNode(true)),
-      section(`New (${data.counts.added})`, data.added.length ? dataTable(columns, data.added, run.config.fields) : none.cloneNode(true)),
-      section(`Gone (${data.counts.removed})`, data.removed.length ? dataTable(columns, data.removed, run.config.fields) : none));
+      section(`New (${data.counts.added})`, data.added.length ? dataTable(columns, data.added, ownFields) : none.cloneNode(true)),
+      section(`Gone (${data.counts.removed})`, data.removed.length ? dataTable(columns, data.removed, ownFields) : none));
   }
 
   async function renderLog() {

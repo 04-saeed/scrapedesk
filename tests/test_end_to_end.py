@@ -89,6 +89,71 @@ def test_deep_scraping_follows_detail_pages_and_merges_fields(server):
     assert preview["rows"][0]["phone"] == "+962 7 9012 3456"  # merged live, within the preview's detail-page limit
 
 
+API_FIELDS = [{"name": "name", "path": "name"}, {"name": "city", "path": "city"}, {"name": "phone", "path": "phone"}]
+
+
+def create_api(server, path, **extra):
+    settings = {"name": path, "start_url": server.url + path, "mode": "api", "api_item_path": "results",
+                "api_fields": API_FIELDS, "delay": 0.1, **extra}
+    response = server.client.post("/api/scrapers", json=settings)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def test_api_mode_requires_authentication_and_paginates_with_a_page_param(server):
+    unauthorized = server.run_to_end(create_api(server, "/demo/api/businesses"))
+    assert unauthorized["status"] == "blocked", unauthorized  # a 401 is treated the same as any other access refusal
+
+    scraper = create_api(server, "/demo/api/businesses", api_headers={"X-Demo-Key": "demo-secret-key"},
+                         api_pagination="page_param", api_page_param="page_number", max_pages=3)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 8), run
+    items = server.client.get(f"/api/runs/{run['id']}/items", params={"limit": 20}).json()
+    assert items["columns"] == ["name", "city", "phone", "source_url", "scraped_at"]
+    cedar = next(r for r in items["rows"] if r["name"] == "Cedar Labs Consulting")
+    assert cedar["phone"] == "+962 7 9012 3456"
+
+
+def test_api_mode_paginates_with_a_cursor(server):
+    scraper = create_api(server, "/demo/api/businesses-cursor", api_params={"api_key": "demo-secret-key"},
+                         api_pagination="cursor_path", api_page_param="cursor", api_cursor_path="next_cursor",
+                         max_pages=5)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 8), run
+
+
+def test_api_mode_extracts_json_ld_from_an_html_page(server):
+    scraper = create_api(server, "/demo/directory/1", api_source="json_ld", api_item_path="",
+                         api_fields=[{"name": "name", "path": "name"}, {"name": "phone", "path": "telephone"}])
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 1), run
+    items = server.client.get(f"/api/runs/{run['id']}/items").json()
+    assert items["rows"][0]["name"] == "Cedar Labs Consulting"
+    assert items["rows"][0]["phone"] == "+962 7 9012 3456"
+
+
+def test_api_mode_detect_and_preview(server):
+    detected = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/api/businesses", "mode": "api",
+        "api_headers": {"X-Demo-Key": "demo-secret-key"}}).json()
+    assert detected["suggestions"][0]["item_path"] == "results"
+    names = {f["name"] for f in detected["suggestions"][0]["fields"]}
+    assert "name" in names and "phone" in names
+
+    preview = server.client.post("/api/preview", json={
+        "start_url": server.url + "/demo/api/businesses", "mode": "api", "api_item_path": "results",
+        "api_fields": API_FIELDS, "api_headers": {"X-Demo-Key": "demo-secret-key"}}).json()
+    assert preview["count"] == 3  # one page only, like any other preview
+    assert preview["rows"][0]["name"] == "Cedar Labs Consulting"
+
+
+def test_api_mode_secrets_are_hidden_from_the_log(server):
+    scraper = create_api(server, "/demo/api/businesses", api_headers={"X-Demo-Key": "demo-secret-key"})
+    run = server.run_to_end(scraper)
+    log = server.client.get(f"/api/runs/{run['id']}/log").json()["log"]
+    assert "demo-secret-key" not in log
+
+
 def test_browser_mode_clicks_load_more(server):
     scraper = create(server, "/demo/shop-js", mode="browser", load_more_selector="#more")
     run = server.run_to_end(scraper)

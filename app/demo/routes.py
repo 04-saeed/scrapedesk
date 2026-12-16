@@ -5,7 +5,7 @@ import os
 from html import escape
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 
 router = APIRouter(include_in_schema=False)
@@ -253,7 +253,41 @@ def business_detail(identifier: int):
             f'<dt>Email</dt><dd><a href="mailto:{escape(match["email"])}">{escape(match["email"])}</a></dd>'
             f'<dt>Address</dt><dd>{escape(match["address"])}</dd>'
             f'<dt>Website</dt><dd><a href="{escape(match["website"])}">{escape(match["website"])}</a></dd></dl>')
+    json_ld = json.dumps({
+        "@context": "https://schema.org", "@type": "LocalBusiness", "name": match["name"],
+        "telephone": match["phone"], "email": match["email"], "address": match["address"],
+    })
+    body += f'<script type="application/ld+json">{json_ld}</script>'
     return page(escape(match["name"]), body)
+
+
+# ---- A small JSON API, for testing REST/JSON extraction. The listing demo data
+# above, served as JSON instead of HTML, with query-param pagination and a
+# required API key - so "authorized API authentication" has something real to
+# configure against. The key is only for this practice endpoint; it is not a secret.
+API_KEY = "demo-secret-key"
+
+
+def _check_api_key(request) -> bool:
+    return request.headers.get("x-demo-key") == API_KEY or request.query_params.get("api_key") == API_KEY
+
+
+@router.get("/demo/api/businesses")
+def businesses_api(request: Request, page_number: int = 1, page_size: int = 3):
+    if not _check_api_key(request):
+        return JSONResponse({"error": "Unauthorized. Send X-Demo-Key or ?api_key="}, status_code=401)
+    start = (page_number - 1) * page_size
+    results = BUSINESSES[start:start + page_size]
+    return JSONResponse({"page": page_number, "page_size": page_size, "total": len(BUSINESSES), "results": results})
+
+
+@router.get("/demo/api/businesses-cursor")
+def businesses_api_cursor(request: Request, cursor: int = 0, page_size: int = 3):
+    if not _check_api_key(request):
+        return JSONResponse({"error": "Unauthorized. Send X-Demo-Key or ?api_key="}, status_code=401)
+    results = BUSINESSES[cursor:cursor + page_size]
+    next_cursor = cursor + page_size if cursor + page_size < len(BUSINESSES) else None
+    return JSONResponse({"results": results, "next_cursor": next_cursor})
 
 
 @router.get("/demo/private")

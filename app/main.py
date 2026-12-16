@@ -4,10 +4,12 @@ Routes are plain "def" functions on purpose: FastAPI runs them in a thread pool,
 so a slow page test never freezes the rest of the dashboard.
 """
 
+import json
 import logging
 import re
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 
 import httpx
@@ -18,10 +20,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, compare, config, db, export
 from app.demo.routes import router as demo_router
-from app.engine import ai, smart
+from app.engine import ai, api_extract, smart
 from app.engine.detect import detect, find_load_more
 from app.engine.extract import extract_rows, extract_rows_with_links
-from app.jobs import Dispatcher, FetchError, fetch_page
+from app.jobs import Dispatcher, FetchError, fetch_page, hide_request_secrets
 from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
 
 log = logging.getLogger("scrapedesk")
@@ -118,9 +120,11 @@ def next_run_time(settings: ScraperConfig) -> str | None:
 
 
 def output_columns(cfg: dict) -> list[str]:
-    """The columns a run actually produced: the user's listing fields, any
-    detail-page fields, then the two fields ScrapeDesk stamps on every row."""
-    return ([f["name"] for f in cfg["fields"]] + [f["name"] for f in cfg.get("detail_fields", [])]
+    """The columns a run actually produced: the user's listing fields (or, in API
+    mode, the JSON fields), any detail-page fields, then the two fields
+    ScrapeDesk stamps on every row."""
+    own_fields = cfg["fields"] if cfg.get("mode") != "api" else cfg.get("api_fields", [])
+    return ([f["name"] for f in own_fields] + [f["name"] for f in cfg.get("detail_fields", [])]
             + ["source_url", "scraped_at"])
 
 
@@ -181,8 +185,24 @@ def run_scraper(scraper_id: int):
 
 # ---------------------------------------------------------------- building a scraper
 
+def parse_api_data(source, html: str):
+    """The JSON to read fields from: the response body, or a page's JSON-LD block."""
+    if source.api_source == "json_ld":
+        return api_extract.find_json_ld(html)
+    try:
+        return json.loads(html)
+    except ValueError as error:
+        raise HTTPException(422, "The response wasn't valid JSON. Check the address, the API path, or try "
+                                 "Fast/Browser mode instead.") from error
+
+
 @app.post("/api/detect")
 def detect_fields(source: DetectRequest):
+    if source.mode == "api":
+        page = load(source)
+        data = parse_api_data(source, page["html"])
+        return {"suggestions": api_extract.detect_json(data), "load_more_selector": ""}
+
     page, decision = smart_fetch(source)
     has_page = not decision or decision.mode in ("http", "browser")
     suggestions = detect(page["html"], page["url"]) if has_page else []
@@ -198,6 +218,12 @@ PREVIEW_DETAIL_LIMIT = 3  # how many detail pages "Test on first page" will actu
 
 @app.post("/api/preview")
 def preview(settings: ScraperConfig):
+    if settings.mode == "api":
+        page = load(settings)
+        data = parse_api_data(settings, page["html"])
+        rows = api_extract.extract_rows(data, settings.api_item_path, settings.api_fields)
+        return {"count": len(rows), "rows": rows[:10], "detail_preview_limit": 0}
+
     page = load(settings, settings.item_selector)
     link_selector = settings.detail_link_selector if settings.detail_depth else ""
     pairs = extract_rows_with_links(page["html"], page["url"], settings.item_selector, settings.fields, link_selector)
@@ -271,7 +297,7 @@ def run_changes(run_id: int):
     previous = db.previous_completed_run(run["scraper_id"], run_id)
     if run["status"] != "completed" or not previous:
         return {"previous_run": None}
-    key = run["config"]["key_field"] or compare.default_key(run["config"]["fields"])
+    key = run["config"]["key_field"] or compare.default_key(run["config"]["fields"] or run["config"].get("api_fields", []))
     result = compare.compare(db.all_items(previous["id"]), db.all_items(run_id), key)
     return {"previous_run": previous["id"], "key_field": key,
             "counts": {name: len(rows) for name, rows in result.items()},
@@ -280,10 +306,13 @@ def run_changes(run_id: int):
 
 @app.get("/api/runs/{run_id}/log")
 def run_log(run_id: int):
-    require_run(run_id)
+    run = require_run(run_id)
     path = config.LOG_DIR / f"run_{run_id}.log"
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
-    return {"log": config.hide_secrets(text)[-20_000:]}
+    cfg = run["config"]
+    text = hide_request_secrets(text, SimpleNamespace(api_headers=cfg.get("api_headers", {}),
+                                                       api_params=cfg.get("api_params", {})))
+    return {"log": text[-20_000:]}
 
 
 @app.get("/api/runs/{run_id}/export")

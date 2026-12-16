@@ -143,6 +143,8 @@ td img { display: block; max-width: 72px; max-height: 44px; border-radius: 4px; 
 .field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 160px 38px; gap: 8px; margin-bottom: 8px; align-items: start; }
 .field-head { font-size: .85rem; font-weight: 600; color: var(--ink-soft); margin-bottom: 4px; }
 .field-row .extra { grid-column: 2 / 4; }
+.json-field-row, .key-value-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 38px; }
+.api-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; align-items: start; }
 
 /* ---------- run page ---------- */
 .facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }

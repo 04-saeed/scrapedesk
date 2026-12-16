@@ -15,6 +15,7 @@ from scrapy.crawler import CrawlerProcess
 
 from app import config, db
 from app.engine import proxy
+from app.engine.api_spider import ApiSpider
 from app.engine.spider import ListingSpider, Outcome, crawl_settings
 from app.models import PageSource, ScraperConfig
 
@@ -25,7 +26,10 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
         if outcome.error:
             return
     process = CrawlerProcess(crawl_settings(source, fetch_only))
-    process.crawl(ListingSpider, source=source, outcome=outcome, fetch_only=fetch_only, wait_for=wait_for)
+    if source.mode == "api":
+        process.crawl(ApiSpider, source=source, outcome=outcome, fetch_only=fetch_only)
+    else:
+        process.crawl(ListingSpider, source=source, outcome=outcome, fetch_only=fetch_only, wait_for=wait_for)
     process.start()  # blocks until the crawl ends
 
 

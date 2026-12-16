@@ -92,18 +92,57 @@ class Outcome:
         return "failed", "No page was loaded. Open the log for details."
 
 
-class ListingSpider(scrapy.Spider):
-    name = "listing"
+class BaseSpider(scrapy.Spider):
+    """Shared by ListingSpider (HTML) and ApiSpider (JSON): status/error handling
+    that doesn't depend on what the response actually contains."""
+
     # Let these error pages reach parse() so we can report them clearly.
     handle_httpstatus_list = [400, 401, 403, 404, 410, 429, 500, 502, 503]
 
-    def __init__(self, source, outcome: Outcome, fetch_only: bool = False, wait_for: str = "", **kwargs):
+    def __init__(self, source, outcome: Outcome, fetch_only: bool = False, **kwargs):
         super().__init__(**kwargs)
         self.source = source  # a ScraperConfig, or a PageSource in fetch mode
         self.outcome = outcome
         self.fetch_only = fetch_only
-        self.wait_for = wait_for or getattr(source, "item_selector", "")
         self.visited: set[str] = set()
+
+    def report_status(self, status: int, html: str) -> None:
+        if status == 407:
+            self.outcome.error = proxy.PROXY_REJECTED
+        elif status in (401, 403, 429) or (status == 503 and looks_like_challenge(html)):
+            self.outcome.blocked = True
+        elif status == 404:
+            self.outcome.error = NOT_FOUND
+        else:
+            self.outcome.error = f"The site returned error {status}."
+
+    def on_error(self, failure):
+        proxy_message = proxy.explain_failure(failure.value, bool(self.source.use_proxy and config.PROXY_URL))
+        if failure.check(HttpError):
+            response = failure.value.response
+            self.report_status(response.status, getattr(response, "text", ""))
+        elif failure.check(IgnoreRequest):
+            self.outcome.error = ("This site's robots.txt asks scrapers not to load this page. "
+                                  "Look for an official API or a download, or pick another page.")
+        elif proxy_message:
+            self.outcome.error = proxy_message
+        elif failure.check(CannotResolveHostError):
+            self.outcome.error = "Couldn't find that address. Check the spelling and your connection."
+        elif failure.check(DownloadTimeoutError) or "Timeout" in type(failure.value).__name__:
+            self.outcome.error = "The page took too long to respond."
+        elif "Executable doesn't exist" in str(failure.value):
+            self.outcome.error = "The browser isn't installed. Run: python -m playwright install chromium"
+        else:
+            self.outcome.error = f"Couldn't load the page: {str(failure.value).splitlines()[0][:200]}"
+        self.logger.warning("Request failed: %s", failure.value)
+
+
+class ListingSpider(BaseSpider):
+    name = "listing"
+
+    def __init__(self, source, outcome: Outcome, fetch_only: bool = False, wait_for: str = "", **kwargs):
+        super().__init__(source, outcome, fetch_only, **kwargs)
+        self.wait_for = wait_for or getattr(source, "item_selector", "")
         self.last_page_signature: str | None = None
 
     async def start(self):
@@ -235,37 +274,6 @@ class ListingSpider(scrapy.Spider):
         finished = self.emit_row(listing_row, listing_url)
         if finished:
             yield finished
-
-    def report_status(self, status: int, html: str) -> None:
-        if status == 407:
-            self.outcome.error = proxy.PROXY_REJECTED
-        elif status in (401, 403, 429) or (status == 503 and looks_like_challenge(html)):
-            self.outcome.blocked = True
-        elif status == 404:
-            self.outcome.error = NOT_FOUND
-        else:
-            self.outcome.error = f"The site returned error {status}."
-
-    def on_error(self, failure):
-        proxy_message = proxy.explain_failure(failure.value, bool(self.source.use_proxy and config.PROXY_URL))
-        if failure.check(HttpError):
-            response = failure.value.response
-            self.report_status(response.status, getattr(response, "text", ""))
-        elif failure.check(IgnoreRequest):
-            self.outcome.error = ("This site's robots.txt asks scrapers not to load this page. "
-                                  "Look for an official API or a download, or pick another page.")
-        elif proxy_message:
-            self.outcome.error = proxy_message
-        elif failure.check(CannotResolveHostError):
-            self.outcome.error = "Couldn't find that address. Check the spelling and your connection."
-        elif failure.check(DownloadTimeoutError) or "Timeout" in type(failure.value).__name__:
-            self.outcome.error = "The page took too long to respond."
-        elif "Executable doesn't exist" in str(failure.value):
-            self.outcome.error = "The browser isn't installed. Run: python -m playwright install chromium"
-        else:
-            self.outcome.error = f"Couldn't load the page: {str(failure.value).splitlines()[0][:200]}"
-        self.logger.warning("Request failed: %s", failure.value)
-
 
 class ProxyMiddleware:
     """Sends plain HTTP requests (robots.txt included) through the configured proxy.

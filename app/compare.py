@@ -21,8 +21,9 @@ def _keyed(rows: list[dict], key_field: str) -> dict:
 
 
 def default_key(field_rules: list[dict]) -> str:
-    """Prefer a link (usually unique per item), otherwise the first field."""
-    link = next((f["name"] for f in field_rules if f["type"] == "link"), None)
+    """Prefer a link (usually unique per item), otherwise the first field.
+    field_rules may be HTML field rules (with a "type") or JSON ones (without)."""
+    link = next((f["name"] for f in field_rules if f.get("type") == "link"), None)
     return link or field_rules[0]["name"]
 
 

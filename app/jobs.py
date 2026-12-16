@@ -29,12 +29,24 @@ def worker_environment() -> dict:
     return {**os.environ, "PYTHONUTF8": "1"}  # avoids encoding crashes on Windows
 
 
+def hide_request_secrets(text: str, source) -> str:
+    """config.hide_secrets(), plus this scraper's own API headers/params - an
+    Authorization token or API key must never land in a log or error message."""
+    text = config.hide_secrets(text)
+    values = {**getattr(source, "api_headers", {}), **getattr(source, "api_params", {})}
+    for value in values.values():
+        if len(value) >= 4:  # shorter strings would blank out ordinary words
+            text = text.replace(value, "[hidden]")
+    return text
+
+
 def fetch_page(source, wait_for: str = "") -> dict:
     """Load one page in a worker process. Used by Test, Auto-detect and AI suggest."""
     with tempfile.TemporaryDirectory() as folder:
         request_file, result_file = Path(folder, "request.json"), Path(folder, "result.json")
         request = {"source": source.model_dump(include={
-            "start_url", "mode", "obey_robots", "use_proxy", "scroll_times"}), "wait_for": wait_for}
+            "start_url", "mode", "obey_robots", "use_proxy", "scroll_times",
+            "api_source", "api_headers", "api_params"}), "wait_for": wait_for}
         request_file.write_text(json.dumps(request), encoding="utf-8")
         try:
             finished = subprocess.run(
@@ -43,8 +55,8 @@ def fetch_page(source, wait_for: str = "") -> dict:
         except subprocess.TimeoutExpired as error:
             raise FetchError("The page took too long to load.") from error
         if not result_file.exists():
-            stderr = finished.stderr.decode("utf-8", errors="replace")
-            (config.LOG_DIR / "last_test.log").write_text(config.hide_secrets(stderr), encoding="utf-8")
+            stderr = hide_request_secrets(finished.stderr.decode("utf-8", errors="replace"), source)
+            (config.LOG_DIR / "last_test.log").write_text(stderr, encoding="utf-8")
             raise FetchError("The page loader stopped unexpectedly. See data/logs/last_test.log.")
         result = json.loads(result_file.read_text(encoding="utf-8"))
 
