@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from app import netguard
+from app.engine import apirequest
 from app.engine.api_extract import check_json_path
 from app.engine.extract import check_selector
 
@@ -69,9 +70,22 @@ class PageSource(BaseModel):
     use_proxy: bool = False
     scroll_times: int = Field(default=0, ge=0, le=50)
     # API mode: a REST/JSON source needs these to even make the request.
-    api_source: Literal["response", "json_ld"] = "response"
+    # response = the body of the reply; json_ld = the JSON-LD block of a page; embedded = JSON inside a <script> tag
+    api_source: Literal["response", "json_ld", "embedded"] = "response"
+    api_embedded_selector: str = Field(default="", max_length=300)  # which <script> holds the JSON (embedded only)
     api_headers: dict[str, str] = Field(default_factory=dict)
     api_params: dict[str, str] = Field(default_factory=dict)
+    # How the request is sent. A body needs POST, and POST needs the person's confirmation (apirequest.py).
+    api_method: Literal["GET", "POST"] = "GET"
+    api_post_authorized: bool = False
+    api_body_type: Literal["none", "json", "form", "graphql"] = "none"
+    api_body: str = Field(default="", max_length=apirequest.MAX_BODY_CHARS)  # JSON text, form text or the GraphQL query
+    api_variables: str = Field(default="", max_length=apirequest.MAX_VARIABLES_CHARS)  # GraphQL variables (a JSON object)
+    api_operation: str = Field(default="", max_length=100)  # GraphQL: which query to run when there are several
+    # Which authentication helper filled in the headers or parameters (the secret itself lives in api_headers /
+    # api_params, encrypted). Only used to show the form the way it was filled in.
+    api_auth_type: Literal["none", "bearer", "api_key_header", "api_key_query", "basic", "custom"] = "none"
+    api_auth_name: str = Field(default="", max_length=100)  # the header or parameter an API key goes in
 
     @field_validator("start_url")
     @classmethod
@@ -91,6 +105,13 @@ class PageSource(BaseModel):
             if problem.code == "scheme":
                 raise ValueError("Enter a full address starting with http:// or https://") from None
             raise ValueError(problem.message) from None
+        return value
+
+    @field_validator("api_embedded_selector")
+    @classmethod
+    def valid_script_selector(cls, value, info: ValidationInfo):
+        if not (info.context and info.context.get("stored")):
+            check_selector(value)
         return value
 
     @field_validator("api_headers", "api_params")
@@ -114,6 +135,28 @@ class PageSource(BaseModel):
                 if key.lower() in FORBIDDEN_HEADERS:
                     raise ValueError(f"The '{key}' header can't be set here: ScrapeDesk manages it itself.")
         return value
+
+    @model_validator(mode="after")
+    def request_rules(self, info: ValidationInfo):
+        """API requests: the method, body and authentication have to fit together (what was typed now - saved
+        settings always load and are checked again when they run)."""
+        if self.mode != "api" or (info.context and info.context.get("stored")):
+            return self
+        try:
+            apirequest.check_request(self.api_method, self.api_body_type, self.api_body, self.api_variables,
+                                     self.api_operation, self.api_post_authorized)
+        except apirequest.RequestProblem as problem:
+            raise ValueError(str(problem)) from None
+        wanted = {"bearer": ("api_headers", "Authorization", "Enter the bearer token."),
+                  "basic": ("api_headers", "Authorization", "Enter the user name and password."),
+                  "api_key_header": ("api_headers", self.api_auth_name, "Enter the name of the header and the key."),
+                  "api_key_query": ("api_params", self.api_auth_name, "Enter the name of the parameter and the key.")}
+        if self.api_auth_type in wanted:
+            group, name, message = wanted[self.api_auth_type]
+            entries = {key.lower() for key in getattr(self, group)}
+            if not name or name.lower() not in entries:
+                raise ValueError(message)
+        return self
 
 
 class ScraperConfig(PageSource):
@@ -142,10 +185,15 @@ class ScraperConfig(PageSource):
     # API/JSON mode - required instead of item_selector/fields when mode == "api".
     api_item_path: str = Field(default="", max_length=300)
     api_fields: list[JsonFieldRule] = Field(default_factory=list, max_length=40)
-    api_pagination: Literal["none", "page_param", "offset_param", "cursor_path"] = "none"
+    api_pagination: Literal["none", "page_param", "offset_param", "cursor_path", "link_header"] = "none"
     api_page_param: str = Field(default="page", max_length=60)
+    # Where the page number, offset or cursor goes: in the address (default) or in the request body
+    api_page_in: Literal["query", "body"] = "query"
     api_page_size: int = Field(default=20, ge=1, le=1000)
     api_cursor_path: str = Field(default="", max_length=300)
+    # Optional: a JSON path that says whether there is a next page (has_more, pageInfo.hasNextPage). Paging stops
+    # as soon as it is false, instead of asking for one more page that comes back empty.
+    api_continue_path: str = Field(default="", max_length=300)
 
     @field_validator("item_selector", "next_selector", "detail_link_selector")
     @classmethod
@@ -153,7 +201,7 @@ class ScraperConfig(PageSource):
         check_selector(value)
         return value
 
-    @field_validator("api_item_path", "api_cursor_path")
+    @field_validator("api_item_path", "api_cursor_path", "api_continue_path")
     @classmethod
     def valid_path(cls, value):
         check_json_path(value)
@@ -171,6 +219,10 @@ class ScraperConfig(PageSource):
                 raise ValueError("Add at least one field to read from the JSON")
             if self.api_pagination == "cursor_path" and not self.api_cursor_path:
                 raise ValueError("Cursor-based pagination needs a JSON path to the next cursor")
+            if self.api_page_in == "body" and (self.api_method != "POST" or self.api_body_type == "none"):
+                raise ValueError("To send the page number in the body, choose POST and give the request a body")
+            if self.api_page_in == "body" and self.api_pagination in ("none", "link_header"):
+                raise ValueError("Only page-number, offset and cursor pagination can put their value in the body")
             if self.detail_depth:
                 raise ValueError("Deep scraping (detail pages) isn't available in API mode yet")
         else:

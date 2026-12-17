@@ -12,10 +12,19 @@ import uuid
 from pathlib import Path
 
 from app import config, db, processes, redact, vault
+from app.engine import apirequest
 from app.engine.extract import NOT_FOUND, looks_like_challenge
 
 log = logging.getLogger("scrapedesk")
 FETCH_TIMEOUT = 90
+RATE_LIMITED = ("The server answered HTTP 429 (too many requests). Wait a while and try again, or ask the site for "
+                "an official API or data export.")
+
+
+# What a one-page test sends to its worker (the API headers and parameters go separately, on standard input).
+FETCH_FIELDS = {"start_url", "mode", "obey_robots", "use_proxy", "scroll_times", "api_source", "api_embedded_selector",
+                "api_method", "api_post_authorized", "api_body_type", "api_body", "api_variables", "api_operation",
+                "api_auth_type", "api_auth_name"}
 
 
 class FetchError(Exception):
@@ -35,12 +44,12 @@ def fetch_page(source, wait_for: str = "") -> dict:
 
     `source` carries the real API headers and parameters (the caller resolved any saved ones). They
     reach the worker on its standard input; the request file holds everything else."""
-    secret_values = [*source.api_headers.values(), *source.api_params.values()]
+    secret_values = [part for value in (*source.api_headers.values(), *source.api_params.values())
+                     for part in redact.secret_parts(value)]
     keys = json.dumps({"headers": source.api_headers, "params": source.api_params}).encode("utf-8")
     with tempfile.TemporaryDirectory() as folder:
         request_file, result_file = Path(folder, "request.json"), Path(folder, "result.json")
-        request = {"source": source.model_dump(include={
-            "start_url", "mode", "obey_robots", "use_proxy", "scroll_times", "api_source"}), "wait_for": wait_for}
+        request = {"source": source.model_dump(include=FETCH_FIELDS), "wait_for": wait_for}
         request_file.write_text(json.dumps(request), encoding="utf-8")
         worker = processes.start(worker_command("fetch", str(request_file), str(result_file)), kind="fetch",
                                  ident=uuid.uuid4().hex[:12], cwd=config.ROOT, environment=worker_environment(),
@@ -63,7 +72,13 @@ def fetch_page(source, wait_for: str = "") -> dict:
     if page is None:
         raise FetchError(redact.redact(result["error"] or "The page could not be loaded.", extra=secret_values))
     status = page["status"]
-    if status in (401, 403, 429) or (status == 503 and looks_like_challenge(page["html"])):
+    if status == 429 or (status == 503 and result.get("rate_limited")):
+        raise FetchError(redact.redact(result.get("rate_limited") or RATE_LIMITED, extra=secret_values))
+    if source.mode == "api" and status in (401, 403):
+        challenge = (page.get("headers") or {}).get("www-authenticate", "")
+        raise FetchError(redact.redact(apirequest.credentials_message(status, source.api_auth_type, challenge),
+                                       extra=secret_values))
+    if status in (401, 403) or (status == 503 and looks_like_challenge(page["html"])):
         raise FetchError("The site refused the request or showed a CAPTCHA. ScrapeDesk doesn't get around these.")
     if status == 404:
         raise FetchError(NOT_FOUND)

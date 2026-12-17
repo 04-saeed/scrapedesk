@@ -13,7 +13,7 @@ from pathlib import Path
 
 from scrapy.crawler import CrawlerProcess
 
-from app import config, db, redact, vault
+from app import config, db, redact, tls, vault
 from app.engine import browserguard, guard, proxy
 from app.engine.api_spider import ApiSpider
 from app.engine.spider import ListingSpider, Outcome, crawl_settings
@@ -26,6 +26,7 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
         outcome.error = proxy.check_login(source.start_url)
         if outcome.error:
             return
+    tls.apply_to_environment()  # which certificate authorities Fast mode trusts (before any connection)
     budget = guard.new_budget()
     browser_guard = None
     if source.mode == "browser":
@@ -70,7 +71,7 @@ def with_keys(source, keys: dict | None):
         source = source.model_copy(update={"api_headers": dict(keys.get("headers") or {}),
                                            "api_params": dict(keys.get("params") or {})})
     values = [*source.api_headers.values(), *source.api_params.values()]
-    redact.register(*values)
+    redact.register(*(part for value in values for part in redact.secret_parts(value)))
     return None if vault.MARKER in values else source
 
 
@@ -99,7 +100,8 @@ def fetch(request_file: str, result_file: str) -> None:
         outcome.error = MISSING_KEYS
     else:
         crawl(source, outcome, fetch_only=True, wait_for=request.get("wait_for", ""))
-    result = {"page": outcome.page, "error": redact.redact(outcome.error or "") or None, "blocked": outcome.blocked}
+    result = {"page": outcome.page, "error": redact.redact(outcome.error or "") or None, "blocked": outcome.blocked,
+              "rate_limited": redact.redact(outcome.rate_limited)}
     Path(result_file).write_text(json.dumps(result), encoding="utf-8")
 
 

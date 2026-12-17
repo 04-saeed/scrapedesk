@@ -13,7 +13,7 @@ if sys.version_info < (3, 11):
 import httpx
 import uvicorn
 
-from app import config, db, migrations, netguard
+from app import config, db, migrations, netguard, tls
 
 PORT_FILE = config.DATA_DIR / "port.txt"  # where the last start was listening
 
@@ -80,6 +80,8 @@ def main() -> None:
     os.environ[netguard.APP_PORT_ENV] = str(port)  # the built-in practice site lives here; workers inherit this
     for problem in config.CONFIG_WARNINGS:
         print(f"Setting ignored: {problem}")
+    for problem in tls.problems():  # on the error stream, like the test warning below
+        print(f"Setting ignored: {problem}", file=sys.stderr)
     if os.getenv(netguard.TEST_ENV):  # a warning, so on the error stream: the normal output keeps its shape
         print(f"WARNING: {netguard.TEST_ENV} is set, so ScrapeDesk will also load {os.getenv(netguard.TEST_ENV)} on "
               "this computer. That setting is for the automated tests only - remove it for normal use.", file=sys.stderr)

@@ -1,12 +1,15 @@
 """Demo pages. Edit products.json (change a price) and run a scraper again to see "Changes"."""
 
+import base64
 import json
 import os
+import threading
 from html import escape
 from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from graphql import build_schema, graphql_sync
 
 router = APIRouter(include_in_schema=False)
 PER_PAGE = 6
@@ -303,3 +306,156 @@ def blocked():
 @router.get("/robots.txt")
 def robots():
     return PlainTextResponse("User-agent: *\nDisallow: /demo/private\n")
+
+
+# ---- More practice endpoints for the API milestone. Everything here only READS the demo data above; the keys
+# and tokens are for this practice site only and are not secrets.
+BEARER_TOKEN = "demo-bearer-token"
+BASIC_USER, BASIC_PASSWORD = "demo", "demo-password"
+
+
+def _bearer_ok(request: Request) -> bool:
+    return request.headers.get("authorization") == f"Bearer {BEARER_TOKEN}"
+
+
+def _basic_ok(request: Request) -> bool:
+    expected = base64.b64encode(f"{BASIC_USER}:{BASIC_PASSWORD}".encode()).decode()
+    return request.headers.get("authorization") == f"Basic {expected}"
+
+
+@router.post("/demo/api/search")
+async def search_api(request: Request):
+    """A search the way many APIs take it: a JSON body with the query and the page number, and a bearer token."""
+    if not _bearer_ok(request):
+        return JSONResponse({"error": "Unauthorized. Send Authorization: Bearer <token>."}, status_code=401,
+                            headers={"WWW-Authenticate": 'Bearer realm="demo"'})
+    try:
+        body = json.loads((await request.body()) or b"{}")
+    except ValueError:
+        return JSONResponse({"error": "The body must be JSON."}, status_code=400)
+    query = str(body.get("query", "")).lower()
+    page_number, page_size = int(body.get("page", 1)), int(body.get("page_size", 3))
+    matches = [item for item in BUSINESSES if not query or query in " ".join(
+        str(value) for value in (item["name"], item["category"], item["city"])).lower()]
+    start = (page_number - 1) * page_size
+    return JSONResponse({"query": query, "page": page_number, "total": len(matches),
+                         "has_more": start + page_size < len(matches),
+                         "hits": [{"id": item["id"], "name": item["name"], "category": item["category"],
+                                   "city": item["city"]} for item in matches[start:start + page_size]]})
+
+
+@router.get("/demo/api/basic")
+def basic_api(request: Request):
+    if not _basic_ok(request):
+        return JSONResponse({"error": "Unauthorized."}, status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="demo"'})
+    return JSONResponse({"results": BUSINESSES[:4]})
+
+
+@router.get("/demo/api/echo")
+def echo_api(request: Request):
+    """Answers with the login it was given, the way some debugging endpoints do - to check that a person's own
+    login is never shown back to them on screen."""
+    return JSONResponse({"you_sent": {"authorization": request.headers.get("authorization", ""),
+                                      "x-demo-key": request.headers.get("x-demo-key", "")},
+                         "items": [{"id": 1, "note": f"hello {request.headers.get('authorization', '')}"},
+                                   {"id": 2, "note": "second"}]})
+
+
+@router.get("/demo/api/linked")
+def linked_api(request: Request, page_number: int = 1, page_size: int = 3):
+    """Pagination through the Link header (RFC 8288), the way GitHub's API does it."""
+    start = (page_number - 1) * page_size
+    results = BUSINESSES[start:start + page_size]
+    headers = {}
+    if start + page_size < len(BUSINESSES):
+        headers["Link"] = f'<{request.url.include_query_params(page_number=page_number + 1)}>; rel="next"'
+    return JSONResponse({"results": results}, headers=headers)
+
+
+@router.get("/demo/api/nested")
+def nested_api():
+    """Awkward JSON on purpose: names with dashes, objects inside objects, lists inside lists."""
+    companies = [{"id": item["id"], "business-name": item["name"], "contact": {"phone": item["phone"],
+                  "email": item["email"]}, "location": {"city": item["city"], "address": item["address"]},
+                  "tags": [item["category"], item["city"]]} for item in BUSINESSES]
+    return JSONResponse({"data": {"company-list": companies}, "meta": {"total": len(companies), "source": "demo"}})
+
+
+@router.get("/demo/embedded")
+def embedded_page():
+    """A page that hands its data to the page's script, the way many web shops and directories do."""
+    data = {"props": {"pageProps": {"businesses": [{"id": item["id"], "name": item["name"], "city": item["city"]}
+                                                   for item in BUSINESSES[:5]]}}}
+    state = {"theme": "light", "cart": [1, 2, 3]}
+    return page("Embedded data",
+                f'<p>The list is in the page\'s data, not in its HTML.</p>'
+                f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>'
+                f'<script>window.__STATE__ = {json.dumps(state)};</script>')
+
+
+# "Too many requests": the first call for a given `who` is refused with a Retry-After, the next one is answered.
+_HITS: dict[str, int] = {}
+_HITS_LOCK = threading.Lock()
+
+
+@router.get("/demo/api/limited")
+def limited_api(who: str = "anyone", wait: int = 1, times: int = 1):
+    with _HITS_LOCK:
+        _HITS[who] = _HITS.get(who, 0) + 1
+        count = _HITS[who]
+    if count <= times:
+        return JSONResponse({"error": "Too many requests"}, status_code=429, headers={"Retry-After": str(wait)})
+    return JSONResponse({"results": BUSINESSES[:2], "calls": count})
+
+
+@router.get("/demo/api/limited-hits")
+def limited_hits(who: str = "anyone"):
+    with _HITS_LOCK:
+        return {"calls": _HITS.get(who, 0)}
+
+
+GRAPHQL_SCHEMA = build_schema("""
+type Business { id: Int!  name: String!  category: String!  city: String!  phone: String!  email: String! }
+type PageInfo { hasNextPage: Boolean!  endCursor: String }
+type BusinessEdge { cursor: String!  node: Business! }
+type BusinessConnection { totalCount: Int!  edges: [BusinessEdge!]!  pageInfo: PageInfo! }
+type Query { businesses(first: Int = 3, after: String, city: String): BusinessConnection! }
+type Mutation { clearBusinesses: Boolean }
+""")
+_MUTATIONS = {"count": 0}
+
+
+class _GraphQLRoot:
+    def businesses(self, info, first=3, after=None, city=None):
+        items = [item for item in BUSINESSES if not city or item["city"].lower() == city.lower()]
+        start = int(base64.b64decode(after).decode().removeprefix("cursor:")) + 1 if after else 0
+        chosen = items[start:start + first]
+        edges = [{"cursor": base64.b64encode(f"cursor:{start + index}".encode()).decode(), "node": item}
+                 for index, item in enumerate(chosen)]
+        return {"totalCount": len(items), "edges": edges,
+                "pageInfo": {"hasNextPage": start + first < len(items),
+                             "endCursor": edges[-1]["cursor"] if edges else None}}
+
+    def clearBusinesses(self, info):  # noqa: N802 - GraphQL names are camelCase
+        _MUTATIONS["count"] += 1  # a practice site never changes anything: it only counts that it was asked to
+        return False
+
+
+@router.post("/demo/graphql")
+async def graphql_endpoint(request: Request):
+    if request.headers.get("x-demo-key") != API_KEY:
+        return JSONResponse({"errors": [{"message": "Unauthorized. Send X-Demo-Key."}]}, status_code=401)
+    try:
+        body = json.loads((await request.body()) or b"{}")
+        result = graphql_sync(GRAPHQL_SCHEMA, body["query"], root_value=_GraphQLRoot(),
+                              variable_values=body.get("variables") or None, operation_name=body.get("operationName"))
+    except (ValueError, KeyError, TypeError):
+        return JSONResponse({"errors": [{"message": "Send a JSON body with a query."}]}, status_code=400)
+    return JSONResponse(result.formatted)
+
+
+@router.get("/demo/graphql/mutations")
+def graphql_mutations():
+    """How many times anything asked this practice endpoint to change data (it never does)."""
+    return {"count": _MUTATIONS["count"]}

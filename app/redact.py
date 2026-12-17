@@ -19,6 +19,8 @@ Anything that writes a diagnostic report must go through `redact` / `redact_data
 
 from __future__ import annotations
 
+import base64
+import binascii
 import io
 import re
 import sys
@@ -40,6 +42,28 @@ def _spellings(value: str) -> set[str]:
 
     forms = {value, quote(value, safe=""), quote_plus(value), unquote(value), json.dumps(value)[1:-1]}
     return {form for form in forms if len(form) >= MIN_SECRET_LENGTH}
+
+
+_SCHEME = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9_-]{1,20})[ \t]+(?P<token>\S.*)$", re.DOTALL)
+
+
+def secret_parts(value: str) -> list[str]:
+    """A saved header or parameter value, and the parts of it that are secret on their own: of `Bearer abc`
+    the token `abc`, and of `Basic dXNlcjpwYXNz` the encoded text, `user:pass` and `pass`. An error message
+    from a server often repeats just the token, so the parts are hidden too."""
+    parts = [value]
+    match = _SCHEME.match(value.strip())
+    if match:
+        token = match.group("token").strip()
+        parts.append(token)
+        if match.group("scheme").lower() == "basic":
+            try:
+                decoded = base64.b64decode(token + "=" * (-len(token) % 4)).decode("utf-8")
+            except (binascii.Error, ValueError):
+                decoded = ""
+            if ":" in decoded:
+                parts += [decoded, decoded.partition(":")[2]]
+    return [part for part in dict.fromkeys(parts) if part]
 
 
 def register(*values: str) -> None:
@@ -101,17 +125,41 @@ _PATTERNS: list[tuple[re.Pattern, str]] = [
 ]
 
 
-def redact(text: str, extra: Iterable[str] = ()) -> str:
-    """`text` with secrets hidden. `extra` are values to hide in addition to the ones already known."""
-    if not text:
-        return text
+def _known_secrets(extra: Iterable[str]) -> list[str]:
+    """Every exact secret value ScrapeDesk knows, longest first so that a part of a secret is not left behind."""
     with _lock:
         known = set(_registered)
     known |= _configured_secrets()
     for value in extra:
         if value and len(value) >= MIN_SECRET_LENGTH:
             known |= _spellings(value)
-    for value in sorted(known, key=len, reverse=True):  # longest first, so a part of a secret is not left behind
+    return sorted(known, key=len, reverse=True)
+
+
+def hide_known(data: Any, extra: Iterable[str] = ()) -> Any:
+    """A copy of structured data (dicts, lists, text) with only the exact secrets ScrapeDesk knows hidden - layer 1
+    above, with no guessing from names or patterns. This is for sample rows of data the person asked to see: a
+    column called `token` in a list of coins stays readable, while a login that the website echoes back does not."""
+    known = _known_secrets(list(extra))
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [walk(item) for item in value]
+        if isinstance(value, str):
+            for secret in known:
+                value = value.replace(secret, HIDDEN)
+        return value
+
+    return walk(data)
+
+
+def redact(text: str, extra: Iterable[str] = ()) -> str:
+    """`text` with secrets hidden. `extra` are values to hide in addition to the ones already known."""
+    if not text:
+        return text
+    for value in _known_secrets(extra):
         text = text.replace(value, HIDDEN)
     for pattern, replacement in _PATTERNS:
         text = pattern.sub(replacement, text)

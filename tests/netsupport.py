@@ -2,6 +2,7 @@
 
 import json
 import os
+import ssl
 import subprocess
 import sys
 import threading
@@ -15,11 +16,15 @@ class Site:
     """A small web server on a free loopback port that remembers every request it receives.
 
     `routes` maps a path prefix to a function(handler). The longest matching prefix wins.
+    With `certificate` (a PEM file with a key and a certificate chain, see tests/certs.py) it speaks HTTPS,
+    and `host` is the name used in its address (a name the test's fake DNS maps to 127.0.0.1).
     """
 
-    def __init__(self, routes: dict):
+    def __init__(self, routes: dict, certificate=None, host: str = "127.0.0.1"):
         self.routes = routes
         self.requests: list[dict] = []
+        self.certificate = certificate
+        self.host = host
         site = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -27,7 +32,16 @@ class Site:
                 pass
 
             def do_GET(self):
-                site.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                self.serve("GET")
+
+            def do_POST(self):
+                self.serve("POST")
+
+            def serve(self, method):
+                length = int(self.headers.get("Content-Length") or 0)
+                self.body = self.rfile.read(length) if length else b""  # routes can read what a POST sent
+                site.requests.append({"path": self.path, "method": method, "body": self.body,
+                                      "headers": {k.lower(): v for k, v in self.headers.items()}})
                 path = self.path.split("?")[0]
                 matches = [prefix for prefix in site.routes if path.startswith(prefix)]
                 if not matches:
@@ -35,16 +49,20 @@ class Site:
                 site.routes[max(matches, key=len)](self)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        if certificate is not None:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certificate)
+            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}"
+        return f"{'https' if self.certificate is not None else 'http'}://{self.host}:{self.port}"
 
     @property
     def allow(self) -> str:
-        return f"127.0.0.1:{self.port}"
+        return f"{self.host}:{self.port}"
 
     def paths(self) -> list[str]:
         return [request["path"] for request in self.requests]

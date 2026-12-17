@@ -11,7 +11,7 @@ from scrapy.exceptions import CannotResolveHostError, DownloadCancelledError, Do
 from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
-from app import config, db, netguard, processes
+from app import config, db, netguard, processes, tls
 from app.engine import guard, proxy
 from app.engine.extract import NOT_FOUND, extract_rows, extract_rows_with_links, find_next_url, is_xpath, looks_like_challenge
 
@@ -61,6 +61,10 @@ async ({waitFor}) => {
 """
 
 
+# Every browser page is watched for responses bigger than MAX_RESPONSE_MB (HTTPS included): app/engine/browsercap.py
+WATCH_PAGE = "app.engine.browsercap.attach"
+
+
 def browser_wait_target(selector: str) -> str:
     """document.querySelector only understands plain CSS."""
     return "" if not selector or is_xpath(selector) or "::" in selector else selector
@@ -76,10 +80,12 @@ class Outcome:
     blocked: bool = False
     error: str = ""
     page: dict | None = None  # filled in "fetch one page" mode
+    rate_limited: str = ""  # set when a site kept asking ScrapeDesk to slow down (see app/engine/ratelimit.py)
+    blocked_message: str = ""  # a more specific reason for "blocked" (an API that refused the login)
 
     def verdict(self) -> tuple[str, str]:
         if self.blocked:
-            return "blocked", (
+            return "blocked", self.blocked_message or (
                 "The site refused the request or showed a CAPTCHA. ScrapeDesk doesn't get around these. "
                 "Check whether the site offers an API or a data export."
             )
@@ -110,7 +116,12 @@ class BaseSpider(scrapy.Spider):
     def report_status(self, status: int, html: str) -> None:
         if status == 407:
             self.outcome.error = proxy.PROXY_REJECTED
-        elif status in (401, 403, 429) or (status == 503 and looks_like_challenge(html)):
+        elif status == 429 or (status == 503 and self.outcome.rate_limited):
+            # a site asking for fewer requests is not a block: whatever was collected so far is kept
+            self.outcome.error = self.outcome.rate_limited or (
+                "The server answered HTTP 429 (too many requests). Lower the number of pages, raise the delay "
+                "between requests, or try again later.")
+        elif status in (401, 403) or (status == 503 and looks_like_challenge(html)):
             self.outcome.blocked = True
         elif status == 404:
             self.outcome.error = NOT_FOUND
@@ -148,8 +159,12 @@ class BaseSpider(scrapy.Spider):
                 self.outcome.error = f"The request was skipped: {description.splitlines()[0][:200]}"
         elif proxy_message:
             self.outcome.error = proxy_message
+        elif tls.explain_failure(description):  # the website's HTTPS certificate was not accepted
+            self.outcome.error = tls.explain_failure(description)
         elif self.blocked_reason(failure):
             self.outcome.error = self.blocked_reason(failure)
+        elif guard.BUDGET.oversize and ("closed" in description.lower() or "net::ERR_" in description):
+            self.outcome.error = guard.BUDGET.oversize  # the browser was stopped because one response was too big
         elif "net::ERR_" in description and guard.BUDGET.exceeded:  # the browser only says "failed"
             self.outcome.error = guard.BUDGET.message()
         elif "net::ERR_" in description and netguard.last_block():  # ...so ask what the browser guard refused
@@ -182,6 +197,7 @@ class ListingSpider(BaseSpider):
             load_more = getattr(self.source, "load_more_selector", "")
             clicks = max(getattr(self.source, "max_pages", 1) - 1, 0)
             meta["playwright"] = True
+            meta["playwright_page_init_callback"] = WATCH_PAGE
             meta["playwright_page_goto_kwargs"] = {"wait_until": "domcontentloaded"}
             meta["playwright_page_methods"] = [PageMethod("evaluate", PAGE_SCRIPT, {
                 "waitFor": browser_wait_target(self.wait_for),
@@ -197,6 +213,7 @@ class ListingSpider(BaseSpider):
             detail_fields = getattr(self.source, "detail_fields", [])
             wait_for = detail_fields[0].selector if detail_fields else ""
             meta["playwright"] = True
+            meta["playwright_page_init_callback"] = WATCH_PAGE
             meta["playwright_page_goto_kwargs"] = {"wait_until": "domcontentloaded"}
             meta["playwright_page_methods"] = [PageMethod("evaluate", DETAIL_PAGE_SCRIPT, {
                 "waitFor": browser_wait_target(wait_for),

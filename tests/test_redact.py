@@ -107,6 +107,24 @@ def test_the_proxy_password_and_ai_key_from_the_settings_are_hidden(monkeypatch)
     assert config.hide_secrets(log) == "proxy [hidden] auth [hidden] key [hidden] ok"
 
 
+# ---------------------------------------------------------------- sample rows
+
+def test_sample_rows_hide_only_the_exact_secrets_that_are_known():
+    rows = [{"token": "BTC", "note": "hello Bearer abcdefgh12345678", "n": 3, "tags": ["a", "x-secret-9999"]},
+            {"password": "plain words", "url": "https://example.test/?api_key=not-known-to-us"}]
+    shown = redact.hide_known(rows, ["Bearer abcdefgh12345678", "abcdefgh12345678", "x-secret-9999"])
+    assert shown[0] == {"token": "BTC", "note": "hello [hidden]", "n": 3, "tags": ["a", "[hidden]"]}
+    # no guessing from the names or the look of a value: a column called password is the person's own data
+    assert shown[1] == rows[1]
+    assert rows[0]["note"].endswith("12345678")  # the original is not changed
+
+
+def test_sample_rows_hide_every_spelling_of_a_known_secret_and_the_registered_ones():
+    redact.register("sample-secret value/1")
+    shown = redact.hide_known({"a": "x sample-secret%20value%2F1 y", "b": "sample-secret value/1"})
+    assert shown == {"a": "x [hidden] y", "b": "[hidden]"}
+
+
 # ---------------------------------------------------------------- structured data
 
 def test_structured_data_is_cleaned_by_name_and_by_content():

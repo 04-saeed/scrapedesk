@@ -64,17 +64,24 @@ FAKE_AI_ANSWER = {"item_selector": "article.product-card",
 
 
 def certificate(folder: Path) -> Path:
-    """A throwaway certificate, so the fake website can speak HTTPS."""
+    """A throwaway certificate, so the fake website can speak HTTPS. ScrapeDesk checks HTTPS certificates, so
+    it names its website (a certificate without a name is refused) and the app under test is told to trust it
+    through CA_BUNDLE, the way a person adds a company certificate - see the `server` fixture."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "shop.example.test")])
     now = datetime.now(UTC)
     signed = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
               .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=1))
-              .not_valid_after(now + timedelta(days=1)).sign(key, hashes.SHA256()))
+              .not_valid_after(now + timedelta(days=1))
+              .add_extension(x509.SubjectAlternativeName([x509.DNSName("shop.example.test")]), critical=False)
+              .sign(key, hashes.SHA256()))
     path = folder / "test.pem"
     path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
                                        serialization.NoEncryption())
                      + signed.public_bytes(serialization.Encoding.PEM))
+    public = folder / "test-public.pem"  # the certificate alone, without the private key: this is what CA_BUNDLE holds
+    public.write_bytes(signed.public_bytes(serialization.Encoding.PEM))
+    FakeServices.trusted_certificate = str(public)
     return path
 
 
@@ -99,6 +106,7 @@ class FakeServices(BaseHTTPRequestHandler):
 
     proxied: list[str] = []
     secure_port = 0
+    trusted_certificate = ""  # the secure site's certificate (without its key), set when the fake site starts
 
     def log_message(self, *args):
         pass
@@ -193,6 +201,7 @@ def server(tmp_path_factory, fake_services):
                    "DEMO_PRODUCTS": str(products), "HOST": "127.0.0.1",
                    "PROXY_URL": f"http://{PROXY_USER}:{PROXY_PASSWORD}@127.0.0.1:{fake_services}",
                    "AI_BASE_URL": f"http://127.0.0.1:{fake_services}/v1", "AI_MODEL": "test-model",
+                   "CA_BUNDLE": FakeServices.trusted_certificate,  # the fake HTTPS site's own certificate
                    "ALLOWED_HOSTS": "127.0.0.1,localhost"}
     process = subprocess.Popen([sys.executable, "run.py"], cwd=ROOT, env=environment)
     instance = Server(f"http://127.0.0.1:{port}", products, folder / "data" / "scrapedesk.db")

@@ -36,7 +36,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from app import config, db
+from app import config, db, redact
 
 log = logging.getLogger("scrapedesk")
 
@@ -281,7 +281,8 @@ def worker_payload(settings: dict, scraper_id: int | None) -> dict:
 
 def secret_values(revealed: dict[str, dict[str, str]]) -> list[str]:
     """Every header and parameter value in `reveal()`'s result, for hiding them in text."""
-    return [value for group in revealed.values() for value in group.values() if value]
+    return [part for group in revealed.values() for value in group.values() if value
+            for part in redact.secret_parts(value)]
 
 
 def values_for(scraper_id: int | None) -> list[str]:
@@ -289,7 +290,7 @@ def values_for(scraper_id: int | None) -> list[str]:
     found = []
     for token in (db.secret_rows(scraper_id).values() if scraper_id else []):
         try:
-            found.append(decrypt(token))
+            found.extend(redact.secret_parts(decrypt(token)))
         except VaultError:
             continue
     return found

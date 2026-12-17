@@ -49,12 +49,41 @@ button.
 **Selectors.** If auto-detect misses something, right-click it in Chrome, choose *Inspect*,
 and write a CSS selector for it (for example `h2.title`). XPath works too.
 
+## JSON and API sources
+
+Choose **JSON / API** instead of Fast or Browser when the data comes from an API, or is hidden in
+a page as JSON. Press **Send request**: ScrapeDesk shows the status, the time and the size of the
+answer, and the answer as a tree. Click **Use as list of items** on the list that holds the rows,
+then **Add as column** on the values you want.
+
+- **Method.** GET asks for data. POST sends a search or a query in a body (JSON, form fields or a
+  read-only GraphQL query). A POST is only sent after you tick the box that says it only asks for
+  data. GraphQL text that contains a mutation or subscription is refused.
+- **Login.** Pick bearer token, API key (in a header or in the address) or user name and password.
+  The value is stored encrypted like any other key and never shown again. It is only sent to the
+  site you typed, never to another site after a redirect.
+- **Where the JSON is.** The answer itself, the JSON-LD of a web page, or the JSON hidden in a
+  script (`__NEXT_DATA__`, `window.X = {...}`). ScrapeDesk reads the text of such a script; it
+  never runs it.
+- **More pages.** A page number, an offset, a cursor or the `Link` header, put in the address or in
+  the body, with an optional "there is a next page" path so no empty last request is made.
+- **Too many requests.** On HTTP 429 (or 503 with Retry-After) ScrapeDesk waits as long as the
+  site asks, up to `RATE_LIMIT_MAX_WAIT_SECONDS`, slows down, and stops after
+  `RATE_LIMIT_RETRIES` tries with a plain message.
+
 ## Practice pages (work offline)
 
 The app includes a small website at <http://127.0.0.1:8000/demo>: a shop with several pages,
 a JavaScript shop, a job table, a page that `robots.txt` disallows and a page that refuses
 scrapers. To demonstrate **Changes**, run the shop, edit a price in
 `app/demo/products.json`, and run it again.
+
+It also has practice APIs under `/demo/api/...` and `/demo/graphql`, for trying JSON / API mode
+without a real service. Their logins are public on purpose and only work here: API key
+`demo-secret-key` (header `X-Demo-Key`, or `?api_key=`), bearer token `demo-bearer-token`
+(`/demo/api/search`, a POST search) and user `demo` with password `demo-password`
+(`/demo/api/basic`). `/demo/api/nested` has awkward names, `/demo/embedded` hides its data in a
+script and `/demo/api/limited` answers "too many requests" on purpose.
 
 ## Optional extras
 
@@ -98,7 +127,13 @@ python -m pytest
 ## What it does not do
 
 - It does not solve or get around CAPTCHAs and bot checks. Such runs end as **Blocked**.
-- It does not log in to websites.
+- It does not log in to websites with a user name and password in a browser (sessions come in a
+  later version). API keys, bearer tokens and Basic logins for APIs are supported.
+- It does not send POST requests that could change data: a POST needs your confirmation, and
+  GraphQL mutations are refused.
+- It never accepts a broken HTTPS certificate. There is no setting for it. A site with a bad
+  certificate stops with an explanation; on a company or university network see `CA_BUNDLE`
+  in `.env.example`.
 - It does not load addresses on your own computer or a private network (such as
   `http://localhost/...` or `http://192.168.0.1/...`), and it does not follow a redirect to
   one. This keeps a website from using ScrapeDesk to reach things inside your network. The

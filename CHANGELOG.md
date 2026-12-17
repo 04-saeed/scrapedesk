@@ -5,6 +5,41 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### API and JSON, milestone 2E
+
+Added
+
+- **Requests with a body.** JSON / API mode can send a POST with a JSON body, form fields or a GraphQL query. A POST is only sent after the person ticks a box that says the request only asks for data (a search or a query); this is checked when saving, when testing and again when a run starts. GraphQL text is parsed, and anything that contains a mutation or a subscription is refused. A request with a body is never sent on to another website after a redirect.
+- **Logins for APIs.** A login helper writes the header or parameter for a bearer token, an API key (in a header or in the address), a user name and password (Basic) or a custom header. Values are stored encrypted like any other key. A login is only sent to the site the person typed, never to another site after a redirect. A rejected login stops the run as "blocked" with a message that names the kind of login to check.
+- **JSON from more places.** The answer itself, a web page's JSON-LD, or the JSON inside a script of a page (`__NEXT_DATA__`, `window.X = {...}`). ScrapeDesk lists the scripts that hold data and reads their text; it never runs a script.
+- **A clickable JSON tree** (works with the keyboard). Press "Use as list of items" on the list that holds the rows and "Add as column" on a value; names with dashes or spaces get the right quotes automatically.
+- **What the server answered**, on screen: status, time, size, content type and the headers that explain limits and paging (`Retry-After`, `Link`, `X-RateLimit-*`, `WWW-Authenticate`).
+- **More ways to ask for the next page:** page number, offset, cursor or the `Link` header, with the page value in the address or in the request body, and an optional "there is a next page" path so no empty extra request is made.
+- **"Too many requests".** On HTTP 429 (or 503 with Retry-After) ScrapeDesk waits as long as the site asks (at most `RATE_LIMIT_MAX_WAIT_SECONDS`, default 120), doubles its delay, drops to one request at a time, and stops after `RATE_LIMIT_RETRIES` tries (default 3) with a plain message. A site that asks for longer ends the run at once. A rate-limited request is no longer retried by the general retry rule.
+- **Sample rows hide your own login.** If a server echoes the login back in its answer, the rows shown on screen (Auto-detect and Test) and the tree hide it. A column that is merely called `token` stays readable.
+- Practice APIs on the built-in website (`/demo/api/search`, `/demo/graphql`, `/demo/api/basic`, `/demo/api/linked`, `/demo/api/nested`, `/demo/embedded`, `/demo/api/limited`, `/demo/api/echo`), used by the tests and by anyone trying the screen.
+- New dependency: `graphql-core==3.3.2`.
+- `CHECKLIST.md` (every requirement of the plan with a status), `scripts/checklist.py` (keeps it up to date) and `PC_TEST_GUIDE.md` (the checks only the PC can do).
+- 227 new automated tests since 2A (650 in total, 642 of them run together with no failure; see `PROGRESS.md`).
+
+Changed
+
+- Error messages for the API screen say what to check: the kind of login, the box to tick, the time to wait.
+- `README.md` describes JSON / API mode, the practice APIs and the new limits; `.env.example` lists `RATE_LIMIT_MAX_WAIT_SECONDS` and `RATE_LIMIT_RETRIES`.
+
+### Security, certificates and size limits (finishes the security items of 2A)
+
+Added
+
+- **Fast mode checks HTTPS certificates**, always (`app/tls.py`). There is no setting that turns the check off or accepts a broken certificate. Trust comes from the public authorities in the `certifi` package, plus, only if the owner sets them, `CA_BUNDLE` (a file with extra authorities) or `TRUST_SYSTEM_CERTIFICATES=1` (what the operating system trusts). An expired, wrong-name, self-signed or untrusted certificate is refused with a plain explanation.
+- **Browser mode counts every response**, HTTPS included, through Chromium's DevTools interface (`app/engine/browsercap.py`), and closes the page when one passes `MAX_RESPONSE_MB`. Before, the limit only applied to plain HTTP and to the whole run.
+- Proxy settings of the environment and of Windows are ignored; only `PROXY_URL` is used.
+- New dependency: `certifi==2026.10.18`. 45 new tests (`test_tls`, `test_browser_cap`).
+
+Changed (visible to the user)
+
+- A website with a broken certificate no longer loads in Fast mode (it never did in Browser mode). On a network that inspects HTTPS (many companies and universities) add the inspection certificate with `CA_BUNDLE`; see `.env.example`.
+
 ### Security, milestone 2A (committed)
 
 Added
@@ -36,10 +71,6 @@ Fixed and verified again
 - The two fixes of 460c916 (orphaned log file when a running scraper is deleted; schedule drift when runs overlap) were checked against the new code and have extra tests: the logs of finished runs are removed with their scraper, a queued run of a deleted scraper never starts, and a scheduled run uses its saved key.
 - Tests no longer write into the real `data/` folder or the real credential store.
 
-Not changed on purpose
-
-- Fast mode still does not check HTTPS certificates (a Scrapy default); Browser mode does. This needs the user's decision (see `PROGRESS.md`).
-
 ### Added, committed (earlier)
 
 - **Advanced pagination** (bcad085, milestone 2D): numbered-page links are followed when a page has no "Next" link; a repeated-page guard stops loops; "Load more" buttons are found automatically, and Auto-detect recommends how many times to scroll on infinite-scroll pages. New demo page `/demo/shop-scroll`.
@@ -52,11 +83,10 @@ Not changed on purpose
 - Deleting a scraper while it was running left its log file behind (460c916, milestone 2A).
 - A scheduled run that overlapped the previous one pushed the next run time forward and could skip a run (460c916, milestone 2A).
 
-### In progress (milestone 2E, saved as a work-in-progress commit 0768db6 after a PC shutdown on 2026-12-16)
+### Started earlier, finished in milestone 2E (saved as a work-in-progress commit 0768db6 after a PC shutdown on 2026-12-16)
 
 - JSON / API extraction: GET requests, request headers and query parameters, nested JSON read with JMESPath paths, JSON-LD in HTML pages, page / offset / cursor pagination, auto-detect and preview, a "JSON/API" choice in the wizard.
 - New files: `app/engine/api_extract.py`, `app/engine/api_spider.py`, `tests/test_api_extract.py`. New demo API endpoints `/demo/api/businesses` and `/demo/api/businesses-cursor`.
-- Not done yet: POST requests and request bodies, GraphQL, JSON tree viewer, response status and time, rate-limit waiting, key and token helpers.
 
 ### Documentation
 

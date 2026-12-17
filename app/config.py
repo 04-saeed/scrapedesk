@@ -52,6 +52,11 @@ MAX_RUN_MB = _limit("MAX_RUN_MB", 1024, 10, 102400)
 REQUEST_TIMEOUT = int(_limit("REQUEST_TIMEOUT", 30, 5, 300))
 MAX_REDIRECTS = int(_limit("MAX_REDIRECTS", 5, 0, 20))
 
+# When a site says "too many requests" (HTTP 429, or 503 with Retry-After): how many times a request is tried again
+# after waiting, and the longest wait ScrapeDesk accepts (a site that asks for more stops the run).
+RATE_LIMIT_RETRIES = int(_limit("RATE_LIMIT_RETRIES", 3, 0, 10))
+RATE_LIMIT_MAX_WAIT_SECONDS = int(_limit("RATE_LIMIT_MAX_WAIT_SECONDS", 120, 1, 3600))
+
 MAX_RESPONSE_BYTES = int(MAX_RESPONSE_MB * 1024 * 1024)
 MAX_DOWNLOAD_BYTES = int(MAX_DOWNLOAD_MB * 1024 * 1024)
 MAX_RUN_BYTES = int(MAX_RUN_MB * 1024 * 1024)
@@ -64,6 +69,13 @@ SECRET_STORE = os.getenv("SECRET_STORE", "auto").strip().lower() or "auto"
 if SECRET_STORE not in ("auto", "os", "file"):
     CONFIG_WARNINGS.append(f"SECRET_STORE={SECRET_STORE!r} is not auto, os or file; using auto instead.")
     SECRET_STORE = "auto"
+
+# HTTPS certificates are always checked (app/tls.py). These two ADD trust that the owner chose; neither
+# turns the check off. CA_BUNDLE: a PEM file of extra certificate authorities (for example the one a
+# university or company network uses to inspect HTTPS). TRUST_SYSTEM_CERTIFICATES: also trust what the
+# operating system trusts.
+CA_BUNDLE = os.getenv("CA_BUNDLE", "").strip().strip('"')
+TRUST_SYSTEM_CERTIFICATES = os.getenv("TRUST_SYSTEM_CERTIFICATES", "").strip().lower() in ("1", "true", "yes", "on")
 
 # Optional: a proxy such as DataImpulse, written as http://user:password@host:port
 PROXY_URL = os.getenv("PROXY_URL", "").strip()

@@ -20,6 +20,7 @@ import socket
 import threading
 from urllib.parse import urlsplit
 
+from scrapy.downloadermiddlewares.httpproxy import HttpProxyMiddleware
 from scrapy.exceptions import IgnoreRequest
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.interfaces import IHostnameResolver, IHostResolution
@@ -123,6 +124,7 @@ class RunBudget:
         self.used = 0
         self.exceeded = False
         self.on_exceeded = None  # called once, with the message, when the limit is passed
+        self.oversize = ""  # why the browser was stopped when ONE response was bigger than MAX_RESPONSE_MB
         self._lock = threading.Lock()
 
     def add(self, size: int) -> bool:
@@ -137,6 +139,13 @@ class RunBudget:
             if self.on_exceeded:
                 self.on_exceeded(self.message())
         return not self.exceeded
+
+    def note_oversize(self, message: str) -> None:
+        """Browser mode: one response passed MAX_RESPONSE_MB. Only the page it belongs to is stopped; the
+        run goes on. The spider reads this when that page fails (see app/engine/browsercap.py)."""
+        if not self.oversize:
+            self.oversize = message
+            log.warning("%s", message)
 
     def message(self) -> str:
         return (f"The run downloaded more than its limit of {netguard.megabytes(self.limit)} "
@@ -200,6 +209,9 @@ class NetGuardMiddleware:
             return
         if netguard.same_site(origin, target):
             return
+        if request.method not in ("GET", "HEAD"):  # a 307/308 keeps the method and the body
+            raise BlockedRequest("The website redirected a POST request to a different website. ScrapeDesk does not "
+                                 "send your request, or the data in it, to another site.", target.host)
         secret_names = {name.lower() for name in getattr(source, "api_headers", {})}
         secret_names.update(netguard.DEFAULT_SENSITIVE_HEADERS)
         for name in list(request.headers.keys()):
@@ -217,6 +229,21 @@ class NetGuardMiddleware:
         return response
 
 
+class ConfiguredProxyMiddleware(HttpProxyMiddleware):
+    """Scrapy's proxy middleware, minus the proxies it finds by itself.
+
+    Scrapy normally sends every request through whatever proxy the environment names (HTTP_PROXY,
+    HTTPS_PROXY, ALL_PROXY) or, on Windows, the one set in Internet Options. A proxy nobody chose for
+    ScrapeDesk is a proxy the guard cannot vouch for, and it is usually a private address, so the
+    request would be refused with a confusing message. Only a request that carries its own proxy
+    (see ProxyMiddleware in spider.py, which reads PROXY_URL) uses one.
+    """
+
+    def __init__(self, auth_encoding: str | None = "latin-1"):
+        super().__init__(auth_encoding)
+        self.proxies = {}
+
+
 def settings() -> dict:
     """The Scrapy settings that switch the guard on. Merged into the crawl settings."""
     return {
@@ -226,9 +253,19 @@ def settings() -> dict:
         "DOWNLOAD_MAXSIZE": config.MAX_RESPONSE_BYTES,  # Scrapy stops a response as soon as it grows past this
         "DOWNLOAD_WARNSIZE": config.MAX_RESPONSE_BYTES // 2,
         "REDIRECT_MAX_TIMES": config.MAX_REDIRECTS,
+        # HTTPS certificates are always checked, for every mode, with no way to turn it off (see app/tls.py).
+        # Scrapy's own default is "don't check", so this has to be said out loud.
+        "DOWNLOAD_VERIFY_CERTIFICATES": True,
         # Only http(s) is ever fetched: no file://, ftp://, s3:// or data: addresses.
         "DOWNLOAD_HANDLERS": {"file": None, "ftp": None, "s3": None, "data": None},
-        "DOWNLOADER_MIDDLEWARES": {"app.engine.guard.NetGuardMiddleware": 50},
+        "DOWNLOADER_MIDDLEWARES": {
+            "app.engine.guard.NetGuardMiddleware": 50,
+            "scrapy.downloadermiddlewares.httpproxy.HttpProxyMiddleware": None,
+            "app.engine.guard.ConfiguredProxyMiddleware": 750,
+            "app.engine.ratelimit.RateLimitMiddleware": 560,  # above Scrapy's retry middleware (550): a 429 is handled here
+        },
+        # 429 is left out: waiting and trying again is app/engine/ratelimit.py's job (it obeys Retry-After)
+        "RETRY_HTTP_CODES": [500, 502, 503, 504, 522, 524, 408],
     }
 
 

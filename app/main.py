@@ -224,14 +224,23 @@ def run_scraper(scraper_id: int):
 # ---------------------------------------------------------------- building a scraper
 
 def parse_api_data(source, html: str):
-    """The JSON to read fields from: the response body, or a page's JSON-LD block."""
-    if source.api_source == "json_ld":
-        return api_extract.find_json_ld(html)
+    """The JSON to read fields from: the response body, a page's JSON-LD block, or the JSON inside a page's script."""
     try:
-        return json.loads(html)
-    except ValueError as error:
-        raise HTTPException(422, "The response wasn't valid JSON. Check the address, the API path, or try "
-                                 "Fast/Browser mode instead.") from error
+        return api_extract.load_data(html, source.api_source, source.api_embedded_selector)
+    except api_extract.NoJson as problem:
+        raise HTTPException(422, str(problem)) from problem
+
+
+def api_response(page: dict) -> dict:
+    """What the person is shown about the API's answer next to its data: status, time, size and the few
+    headers that explain limits, paging and logins."""
+    return {"url": page["url"], "status": page["status"], "elapsed_ms": page.get("elapsed_ms"),
+            "size": page.get("size", len(page["html"])), "content_type": page.get("content_type", ""),
+            "headers": page.get("headers", {})}
+
+
+def api_secrets(source) -> list[str]:
+    return vault.secret_values({"api_headers": source.api_headers, "api_params": source.api_params})
 
 
 @app.post("/api/detect")
@@ -240,7 +249,14 @@ def detect_fields(source: DetectRequest, scraper_id: int | None = None):
     if source.mode == "api":
         page = load(source)
         data = parse_api_data(source, page["html"])
-        return {"suggestions": api_extract.detect_json(data), "load_more_selector": ""}
+        secrets = api_secrets(source)
+        answer = {"suggestions": redact.hide_known(api_extract.detect_json(data), secrets), "load_more_selector": "",
+                  "response": api_response(page),
+                  "tree": redact.redact_data(api_extract.json_tree(data), secrets)}
+        if source.api_source == "embedded":  # which scripts hold data, so the person can pick one
+            answer["embedded_blocks"] = [{key: value for key, value in block.items() if key != "data"}
+                                         for block in api_extract.embedded_blocks(page["html"])]
+        return answer
 
     page, decision = smart_fetch(source)
     has_page = not decision or decision.mode in ("http", "browser")
@@ -261,8 +277,9 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
     if settings.mode == "api":
         page = load(settings)
         data = parse_api_data(settings, page["html"])
-        rows = api_extract.extract_rows(data, settings.api_item_path, settings.api_fields)
-        return {"count": len(rows), "rows": rows[:10], "detail_preview_limit": 0}
+        rows = redact.hide_known(api_extract.extract_rows(data, settings.api_item_path, settings.api_fields),
+                                 api_secrets(settings))  # a login the server echoes back is not shown to anyone
+        return {"count": len(rows), "rows": rows[:10], "detail_preview_limit": 0, "response": api_response(page)}
 
     page = load(settings, settings.item_selector)
     link_selector = settings.detail_link_selector if settings.detail_depth else ""
