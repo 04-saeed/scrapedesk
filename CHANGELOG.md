@@ -5,6 +5,12 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Smart Mode
+
+- Open the JSON tree for detected API responses and embedded records.
+- Flag download directories, simple homepages, navigation and publisher API metadata.
+- Stop on challenge pages before probing another engine.
+
 ### Multi-level details
 
 - Follow up to three detail levels, cap detail requests and preserve earlier values.

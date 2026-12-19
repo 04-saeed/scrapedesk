@@ -549,10 +549,11 @@ async function builderPage(id, scraperId) {
   }
 
   const engineNote = h('p', { class: 'hint', hidden: true });
-  const ENGINE_LABELS = { http: 'Fast', browser: 'Browser', api: 'JSON/API extraction', file: 'File import' };
+  const ENGINE_LABELS = { http: 'Fast', browser: 'Browser', api: 'JSON/API extraction' };
   function showEngineNote(engine) {
     engineNote.hidden = !engine;
-    if (engine) engineNote.textContent = `Smart Mode picked ${ENGINE_LABELS[engine.mode] ?? engine.mode}: ${engine.reason}`;
+    if (engine) engineNote.textContent = engine.mode === 'file' ? engine.reason
+      : `Smart Mode picked ${ENGINE_LABELS[engine.mode] ?? engine.mode}. ${engine.reason}`;
   }
 
   function showSuggestions(list, engine) {
@@ -590,7 +591,15 @@ async function builderPage(id, scraperId) {
         controls.name.value = draft.name;
       }
       // Smart Mode resolved to a concrete engine - show the radio that is actually in effect.
-      if (result.engine && (result.engine.mode === 'http' || result.engine.mode === 'browser')) {
+      if (result.engine?.mode === 'api') {
+        draft.api_source = apiSourceSelect.value = result.api_source;
+        draft.api_embedded_selector = embeddedInput.value = result.api_embedded_selector;
+        draft.detail_depth = 0;
+        detailEnabled.checked = false;
+        showDetailOptions();
+        showApiRequestOptions();
+      }
+      if (result.engine && ['http', 'browser', 'api'].includes(result.engine.mode)) {
         draft.mode = result.engine.mode;
         controls[`mode_${result.engine.mode}`].checked = true;
         showModeOptions();
@@ -817,7 +826,7 @@ async function builderPage(id, scraperId) {
     h('div', { class: 'step-body' },
       h('h2', { text: 'The page' }),
       h('div', { class: 'address' }, input('start_url', { type: 'url', class: 'mono', placeholder: 'https://example.com/products', 'aria-label': 'Page address' }), findButton),
-      h('div', { class: 'modes' }, modeChoice('auto', 'Smart: looks at the page and picks Fast or Browser (recommended)'),
+      h('div', { class: 'modes' }, modeChoice('auto', 'Smart: picks Fast, Browser or JSON/API (recommended)'),
         modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript'),
         modeChoice('api', 'JSON/API: for a REST API or a plain JSON address')),
       apiRequestPanel,

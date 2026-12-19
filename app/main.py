@@ -135,10 +135,16 @@ def smart_fetch(source) -> tuple[dict, smart.SmartDecision | None]:
         return load(source), None
     page = load(source.model_copy(update={"mode": "http"}))
     decision = smart.decide(page["status"], page.get("content_type", ""), page["url"], page["html"])
+    if decision.classification == "blocked":
+        raise HTTPException(422, decision.reason)
     if decision.mode == "browser":
         page = load(source.model_copy(update={"mode": "browser"}))
+        if looks_like_challenge(page["html"]):
+            raise HTTPException(422, "Browser verification required. Use a permitted API or dataset.")
         try:
             scrolled = load(source.model_copy(update={"mode": "browser", "scroll_times": SCROLL_PROBE_TIMES}))
+            if looks_like_challenge(scrolled["html"]):
+                return page, decision
             if _best_count(scrolled["html"], scrolled["url"]) > _best_count(page["html"], page["url"]):
                 page = scrolled
                 decision = smart.SmartDecision(
@@ -247,26 +253,37 @@ def api_secrets(source) -> list[str]:
     return vault.secret_values({"api_headers": source.api_headers, "api_params": source.api_params})
 
 
+def json_answer(source, page):
+    data = parse_api_data(source, page["html"])
+    secrets = api_secrets(source)
+    answer = {"suggestions": redact.hide_known(api_extract.detect_json(data), secrets), "load_more_selector": "",
+              "response": api_response(page),
+              "tree": redact.redact_data(api_extract.json_tree(data), secrets)}
+    if source.api_source == "embedded":
+        answer["embedded_blocks"] = [{key: value for key, value in block.items() if key != "data"}
+                                     for block in api_extract.embedded_blocks(page["html"])]
+    return answer
+
+
 @app.post("/api/detect")
 def detect_fields(source: DetectRequest, scraper_id: int | None = None):
     source = with_saved_keys(source, scraper_id)
     if source.mode == "api":
-        page = load(source)
-        data = parse_api_data(source, page["html"])
-        secrets = api_secrets(source)
-        answer = {"suggestions": redact.hide_known(api_extract.detect_json(data), secrets), "load_more_selector": "",
-                  "response": api_response(page),
-                  "tree": redact.redact_data(api_extract.json_tree(data), secrets)}
-        if source.api_source == "embedded":  # which scripts hold data, so the person can pick one
-            answer["embedded_blocks"] = [{key: value for key, value in block.items() if key != "data"}
-                                         for block in api_extract.embedded_blocks(page["html"])]
-        return answer
+        return json_answer(source, load(source))
 
     page, decision = smart_fetch(source)
-    has_page = not decision or decision.mode in ("http", "browser")
+    has_page = not decision or decision.classification in ("table", "list", "js_rendered")
     suggestions = detect(page["html"], page["url"]) if has_page else []
     response = {"suggestions": suggestions, "load_more_selector": find_load_more(page["html"]) if has_page else ""}
     if decision:
+        if decision.mode == "api":
+            if source.api_method != "GET" or source.api_headers or source.api_params:
+                raise HTTPException(422, "Structured data found. Choose JSON/API manually to review the saved request.")
+            selected = source.model_copy(update={"api_source": decision.api_source,
+                                                 "api_embedded_selector": decision.script})
+            response = json_answer(selected, page)
+            response["api_source"] = decision.api_source
+            response["api_embedded_selector"] = decision.script
         response["engine"] = {"mode": decision.mode, "reason": decision.reason,
                               "classification": decision.classification, "scroll_times": decision.scroll_times}
     return response

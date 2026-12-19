@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 2C | Smart structured sources after 9816fa2
+
+app/engine/smart.py, app/main.py and app/static/app.js reuse a GET probe
+for JSON, JSON-LD or embedded records and activate the JSON tree. Added
+navigation, directory and API metadata guidance. README and
+tests/test_smart_sources.py updated. Local tests initially misclassified
+homepage links and JS shells. After JS fix 19/20 passed including Chromium
+and demo preview. Corrected body > a heuristic, 9 focused checks passed
+including the remaining failure. No schema/dependency changes or live sites.
+2F selection remains on hold. Next 2D JS-only Next controls.
+
 ## Phase 2B | Multi-level detail extraction after 973f8ab
 
 Added one to three hops, exact HTTPS permissions, detail limits, pending

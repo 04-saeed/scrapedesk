@@ -49,6 +49,19 @@ button.
 **Selectors.** If auto-detect misses something, right-click it in Chrome, choose *Inspect*,
 and write a CSS selector for it (for example `h2.title`). XPath works too.
 
+## Smart Mode
+
+Choose **Smart** and press **Find data**. A directly returned JSON list
+opens the JSON tree using the first response. When HTML has no usable
+listing, Smart Mode also checks for repeated records in JSON-LD and
+embedded data before trying a browser. It can flag navigation pages,
+download directories and publisher links to API documentation. Check
+the suggested columns against the preview. Choose JSON/API manually
+for configured credentials or POST requests.
+
+File detection currently provides guidance only. The local importer
+is pending recovery.
+
 ## JSON and API sources
 
 Choose **JSON / API** instead of Fast or Browser when the data comes from an API, or is hidden in
