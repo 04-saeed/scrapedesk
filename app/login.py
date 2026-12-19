@@ -26,7 +26,7 @@ class LoginWindow:
             if login.profile_id:
                 profiles.read(login.profile_id, login.address)
             try:
-                vault.seal_profile("")  # prepare the key before starting the worker
+                vault.seal_private("")  # prepare the key before starting the worker
                 self.ticket = uuid.uuid4().hex
                 self.login = login
                 self.worker = processes.start([sys.executable, "-m", "app.login"], kind="login",

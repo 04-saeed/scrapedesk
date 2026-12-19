@@ -1,5 +1,18 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 4D and 3B | Run recovery after 671ffa9
+
+Updated db, jobs, engine spiders and worker, vault, profiles, login, main,
+static app and sessions, README and tests/test_recovery.py. Added atomic
+encrypted HTTP/API page checkpoints, pause, explicit resume, interruption
+handling, cancellation, manual verification with one retry and session renewal.
+Existing meta table only. No migration. 52 targeted passes, then 18 including
+POST and GraphQL, then 6 recovery passes including Chromium controls and
+real worker 6 to 18 rows. Synthetic verification only. No live account tests.
+Browser, detail and no-store runs replay with exact row deduplication.
+Next run full regression, review scheduling and change comparison. Continue
+holding 2F pending recovery. Remaining Phases 2–7 are open.
+
 ## Phase 3A | Cookie sessions after 17bb9aa
 
 Added app/login.py, profiles.py, static/sessions.js and tests/test_profiles.py.

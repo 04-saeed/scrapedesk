@@ -95,6 +95,8 @@ async function busy(button, label, action) {
 const STATUS = {
   queued: ['⋯', 'Waiting'], running: ['▸', 'Running'], completed: ['✓', 'Done'],
   failed: ['✕', 'Failed'], blocked: ['!', 'Blocked'], stopped: ['■', 'Stopped'],
+  paused: ['Ⅱ', 'Paused'], interrupted: ['!', 'Interrupted'], partial: ['◐', 'Partially completed'],
+  waiting_auth: ['Ⅱ', 'Sign-in required'], waiting_verification: ['Ⅱ', 'Manual verification required'],
 };
 const badge = status => h('span', { class: `badge ${status}` },
   h('i', { 'aria-hidden': 'true', text: STATUS[status]?.[0] ?? '?' }), STATUS[status]?.[1] ?? status);
@@ -1090,6 +1092,12 @@ async function builderPage(id, scraperId, duplicate = false) {
 
 async function runPage(id, runId) {
   let run = await api(`/runs/${runId}`);
+  const chooseSession = run.status === 'waiting_verification' && !run.config.profile_id;
+  const sessions = chooseSession ? await api('/profiles') : [];
+  const profile = h('select', { 'aria-label': 'Verified browser session' },
+    h('option', { value: '', text: 'Choose verified session' }),
+    sessions.filter(p => p.status === 'active' && p.origin === new URL(run.config.start_url).origin)
+      .map(p => h('option', { value: p.id, text: p.name })));
   if (id !== pageId) return;
   const header = h('div', { class: 'step-body' });
   const panel = h('div', { class: 'tab-panel', role: 'tabpanel' });
@@ -1099,7 +1107,16 @@ async function runPage(id, runId) {
   function renderHeader() {
     const seconds = run.started_at ? Math.max(0, Math.round((new Date(run.finished_at ?? Date.now()) - new Date(run.started_at)) / 1000)) : null;
     const fact = (name, content) => h('div', {}, h('dt', { text: name }), h('dd', {}, content));
-    const again = h('button', { class: 'btn', type: 'button', text: 'Run again', onclick: () => busy(again, 'Starting…', () => startRun(run.scraper_id)) });
+    const again = h('button', { class: 'btn', type: 'button', text: run.status === 'failed' ? 'Retry' : 'Run again', onclick: () => busy(again, 'Starting…', () => startRun(run.scraper_id)) });
+    const waiting = run.status.startsWith('waiting_');
+    const resumable = waiting || ['paused', 'interrupted'].includes(run.status);
+    const pause = h('button', { class: 'btn', type: 'button', text: resumable ? 'Resume' : 'Pause',
+      onclick: () => busy(pause, resumable ? 'Resuming…' : 'Pausing…', async () => {
+        if (resumable && !confirm('Resume this run? The site must permit continued access. Browser and detail runs restart from the first page and skip duplicate records. Searches may repeat.')) return;
+        const selection = chooseSession && profile.value ? '&profile_id=' + encodeURIComponent(profile.value) : '';
+        run = await api(`/runs/${runId}/${resumable ? 'resume?confirmed=true' + selection : 'pause'}`, { method: 'POST' });
+        route();
+      }) });
     const stop = h('button', {
       class: 'btn danger', type: 'button', text: 'Stop', onclick: () => busy(stop, 'Stopping…', async () => {
         run = await api(`/runs/${runId}/stop`, { method: 'POST' });
@@ -1109,7 +1126,8 @@ async function runPage(id, runId) {
     header.replaceChildren(...[
       h('div', { class: 'page-head' },
         h('h1', { dir: 'auto', text: `${run.config.name}, run #${run.id}` }),
-        h('div', { class: 'actions' }, isActive(run.status) ? stop : again,
+        h('div', { class: 'actions' }, waiting && h('a', { class: 'btn', href: '#/sessions', text: 'Browser sessions' }),
+          chooseSession && waiting && profile, isActive(run.status) || resumable ? [pause, stop] : again,
           h('a', { class: 'btn', href: `#/edit/${run.scraper_id}`, text: 'Edit scraper' }),
           run.items > 0 && [['xlsx', 'Download Excel'], ['csv', 'CSV'], ['json', 'JSON']].map(([format, text]) => h('a', {
             class: format === 'xlsx' ? 'btn primary' : 'btn', href: `/api/runs/${runId}/export?format=${format}`,
@@ -1209,6 +1227,9 @@ async function runPage(id, runId) {
   async function poll() {
     run = await api(`/runs/${runId}`);
     if (id !== pageId) return;
+    if (run.status === 'waiting_verification' && !run.config.profile_id && !chooseSession) {
+      return runPage(id, runId);
+    }
     renderHeader();
     if (state.tab === 'data') await renderData();
     else if (!isActive(run.status)) await renderTab();

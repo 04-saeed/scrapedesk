@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Job recovery
+- Pause, resume or stop runs from the dashboard. Recover sequential HTTP
+  and API pages with encrypted checkpoints. Require manual confirmation
+  for verification, workflows and POST replays.
+
 ### Browser sessions
 
 - Open a guarded sign-in window and save encrypted first-party cookies for one HTTPS origin.

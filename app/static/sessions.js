@@ -1,6 +1,6 @@
 'use strict';
 
-const sessionLabels = { active: 'Saved', expired: 'Sign in again', denied: 'Permission denied', locked: 'Key unavailable' };
+const sessionLabels = { active: 'Saved', verification: 'Verify manually', expired: 'Sign in again', denied: 'Permission denied', locked: 'Key unavailable' };
 let currentLogin = null;
 
 async function sessionsPage(id) {

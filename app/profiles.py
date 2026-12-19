@@ -61,7 +61,7 @@ def seal(login, cookies):
         raise ProfileError("No usable first-party cookie session found, or too many cookies.")
     record = {"id": login.profile_id or uuid.uuid4().hex, "name": login.name.strip(), "origin": site,
               "updated": db.now(), "status": "active", "cookies": kept}
-    return vault.seal_profile(json.dumps(record))
+    return vault.seal_private(json.dumps(record))
 
 
 def unpack(token):
@@ -151,7 +151,7 @@ def for_run(identity, url):
 def mark(token, status):
     record = unpack(token)
     record["status"] = status
-    replace(record["id"], token, vault.seal_profile(json.dumps(record)))
+    replace(record["id"], token, vault.seal_private(json.dumps(record)))
 
 
 def scrub(data, values):

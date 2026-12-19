@@ -157,6 +157,10 @@ def list_scrapers() -> list[dict]:
 
 def delete_scraper(scraper_id: int) -> None:
     with connect(secure=True) as db:  # its saved keys go too (ON DELETE CASCADE), overwritten
+        db.execute("DELETE FROM meta WHERE key IN (SELECT 'verified:' || id FROM runs WHERE scraper_id = ?)",
+                   (scraper_id,))
+        db.execute("DELETE FROM meta WHERE key IN (SELECT 'checkpoint:' || id FROM runs WHERE scraper_id = ?)",
+                   (scraper_id,))
         db.execute("DELETE FROM scrapers WHERE id = ?", (scraper_id,))
 
 
@@ -226,7 +230,8 @@ def list_runs(scraper_id: int | None = None, limit: int = 100) -> list[dict]:
 def active_run(scraper_id: int) -> dict | None:
     with connect() as db:
         return _row(db.execute(
-            "SELECT * FROM runs WHERE scraper_id = ? AND status IN ('queued', 'running') LIMIT 1",
+            "SELECT * FROM runs WHERE scraper_id = ? AND status IN "
+            "('queued', 'running', 'paused', 'interrupted', 'waiting_auth', 'waiting_verification') LIMIT 1",
             (scraper_id,)).fetchone())
 
 
@@ -244,16 +249,47 @@ def mark_running(run_id: int) -> bool:
         return cursor.rowcount == 1
 
 
+RESUMABLE = ("paused", "interrupted", "waiting_auth", "waiting_verification")
+
+
+def pause_run(run_id: int, status="paused", message="Paused by you.") -> bool:
+    from app import redact
+    if status not in RESUMABLE:
+        raise ValueError("Invalid pause state")
+    with connect() as db:
+        return db.execute("UPDATE runs SET status=?, message=? WHERE id=? AND status IN ('queued','running')",
+                          (status, redact.redact(message)[:500], run_id)).rowcount == 1
+
+
+def resume_run(run_id: int, profile_id=None) -> bool:
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        verifying = db.execute("SELECT 1 FROM runs WHERE id=? AND status='waiting_verification'", (run_id,)).fetchone()
+        changed = db.execute(
+            "UPDATE runs SET status='queued', message='', finished_at=NULL, "
+            "config=CASE WHEN ? IS NULL THEN config ELSE json_set(config,'$.profile_id',?) END WHERE id=? "
+            "AND status IN ('paused','interrupted','waiting_auth','waiting_verification') "
+            "AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.scraper_id=runs.scraper_id "
+            "AND r.id<>runs.id AND r.status IN ('running','queued'))", (profile_id, profile_id, run_id)).rowcount == 1
+        if changed and verifying:
+            db.execute("INSERT INTO meta(key,value) VALUES (?, '1')", (f"verified:{run_id}",))
+        return changed
+
+
 def finish_run(run_id: int, status: str, message: str = "") -> None:
     """Set the final status. A run that already finished is left alone. The message is shown in the
     dashboard, so anything in it that looks like a key or password is hidden first."""
     from app import redact
 
     with connect() as db:
-        db.execute(
+        allowed = ("queued", "running", *RESUMABLE) if status == "stopped" else ("queued", "running")
+        changed = db.execute(
             "UPDATE runs SET status = ?, message = ?, finished_at = ? "
-            "WHERE id = ? AND status IN ('queued', 'running')",
-            (status, redact.redact(message)[:500], now(), run_id))
+            f"WHERE id = ? AND status IN ({','.join('?' for _ in allowed)})",
+            (status, redact.redact(message)[:500], now(), run_id, *allowed)).rowcount
+        if changed:
+            db.execute("DELETE FROM meta WHERE key = ?", (f"verified:{run_id}",))
+            db.execute("DELETE FROM meta WHERE key = ?", (f"checkpoint:{run_id}",))
 
 
 def set_pages(run_id: int, pages: int) -> None:
@@ -262,11 +298,11 @@ def set_pages(run_id: int, pages: int) -> None:
 
 
 def recover_interrupted() -> None:
-    """After a restart, no worker is alive, so unfinished runs have failed."""
+    """Resume only on explicit request, particularly for searches or POST requests."""
     with connect() as db:
         db.execute(
-            "UPDATE runs SET status = 'failed', message = 'The app closed during this run.', finished_at = ? "
-            "WHERE status IN ('queued', 'running')", (now(),))
+            "UPDATE runs SET status = 'interrupted', message = 'The app closed. Check the source before resuming.' "
+            "WHERE status IN ('queued', 'running')")
 
 
 # ---------------------------------------------------------------- items
@@ -277,10 +313,30 @@ def recover_interrupted() -> None:
 STAMPED_FIELDS = {"source_url", "scraped_at"}
 
 
-def add_item(run_id: int, row: dict) -> bool:
+def _item_values(row: dict):
     data = json.dumps(row, ensure_ascii=False)
     dedup_key = {k: v for k, v in row.items() if k not in STAMPED_FIELDS}
     digest = hashlib.sha256(json.dumps(dedup_key, sort_keys=True).encode()).hexdigest()
+    return data, digest
+
+
+def save_page(run_id: int, rows: list, pages: int, token: str) -> bool:
+    """Commit this page and the encrypted continuation together, or neither."""
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM runs WHERE id=? AND status='running'", (run_id,)).fetchone():
+            return False
+        count = db.executemany(
+            "INSERT INTO items (run_id, data, hash) VALUES (?, ?, ?) ON CONFLICT(run_id, hash) DO NOTHING",
+            ((run_id, *_item_values(row)) for row in rows)).rowcount
+        db.execute("UPDATE runs SET pages=?, items=items+? WHERE id=?", (pages, count, run_id))
+        db.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                   (f"checkpoint:{run_id}", token))
+        return True
+
+
+def add_item(run_id: int, row: dict) -> bool:
+    data, digest = _item_values(row)
     with connect() as db:
         # A cancellation or cascade delete can win the race with the worker.
         # Test the parent in the INSERT itself so no deletion can slip between
@@ -288,6 +344,7 @@ def add_item(run_id: int, row: dict) -> bool:
         added = db.execute(
             "INSERT INTO items (run_id, data, hash) "
             "SELECT id, ?, ? FROM runs WHERE id = ? AND status = 'running' "
+            "AND items < COALESCE(json_extract(config, '$.max_items'), 100000) "
             "ON CONFLICT(run_id, hash) DO NOTHING", (data, digest, run_id)
         ).rowcount == 1
         if added:
@@ -327,7 +384,7 @@ def stats() -> dict:
     with connect() as db:
         by_status = {r["status"]: r["n"] for r in
                      db.execute("SELECT status, COUNT(*) AS n FROM runs GROUP BY status")}
-        judged = sum(by_status.get(s, 0) for s in ("completed", "failed", "blocked"))
+        judged = sum(by_status.get(s, 0) for s in ("completed", "partial", "failed", "blocked"))
         return {
             "scrapers": db.execute("SELECT COUNT(*) FROM scrapers").fetchone()[0],
             "runs": sum(by_status.values()),

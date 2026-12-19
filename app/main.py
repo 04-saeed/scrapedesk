@@ -443,6 +443,40 @@ def get_run(run_id: int):
     return run
 
 
+@app.post("/api/runs/{run_id}/pause")
+def pause_run(run_id: int):
+    require_run(run_id)
+    if not dispatcher.pause(run_id):
+        raise HTTPException(409, "Only queued or running jobs can be paused.")
+    return require_run(run_id)
+
+
+@app.post("/api/runs/{run_id}/resume")
+def resume_run(run_id: int, confirmed: bool = False, profile_id: str | None = None):
+    with dispatcher.lock:
+        run = require_run(run_id)
+        if run["status"] not in db.RESUMABLE:
+            raise HTTPException(409, "This run cannot be resumed.")
+        cfg = run["config"]
+        if (run["status"].startswith("waiting_") or cfg.get("workflow") or cfg.get("api_method") == "POST") and not confirmed:
+            raise HTTPException(409, "Confirm that the site permits you to continue before resuming.")
+        if profile_id is not None:
+            if run["status"] != "waiting_verification" or cfg.get("profile_id"):
+                raise HTTPException(409, "Renew the original session in Browser sessions.")
+            try:
+                ScraperConfig.model_validate({**cfg, "profile_id": profile_id}, context={"stored": True})
+            except ValueError:
+                raise HTTPException(422, "Session incompatible with this run. Check proxy, robots and detail settings.")
+        identity = cfg.get("profile_id") or profile_id
+        if identity:
+            profiles.for_run(identity, cfg["start_url"])
+        elif run["status"] == "waiting_verification":
+            raise HTTPException(409, "Save a verified session for this HTTPS site first.")
+        if not dispatcher.resume(run_id, profile_id):
+            raise HTTPException(409, "Another run is active or this run has changed.")
+        return require_run(run_id)
+
+
 @app.post("/api/runs/{run_id}/stop")
 def stop_run(run_id: int):
     require_run(run_id)

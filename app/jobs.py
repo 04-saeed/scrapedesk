@@ -159,6 +159,31 @@ class Dispatcher:
             worker = self.workers.get(run_id)
         return worker.resources() if worker else None
 
+    def pause(self, run_id: int) -> bool:
+        with self.lock:
+            if not db.pause_run(run_id):
+                return False
+            self._retire(run_id)
+            return True
+
+    def resume(self, run_id: int, profile_id=None) -> bool:
+        with self.lock:
+            run = db.get_run(run_id)
+            if not run or run["status"] not in db.RESUMABLE:
+                return False
+            self._retire(run_id)
+            return db.resume_run(run_id, profile_id)
+
+    def _retire(self, run_id: int, timeout=10) -> None:
+        worker = self.workers.get(run_id)
+        if worker:
+            worker.stop(grace=min(timeout, processes.GRACE_SECONDS))
+            if worker.process.poll() is None:
+                raise RuntimeError("Worker still closing. Try again shortly.")
+            worker.clean_up()
+            self.workers.pop(run_id, None)
+        self.stopping.pop(run_id, None)
+
     def stop_and_wait(self, run_id: int, timeout: float = 10) -> None:
         """Like stop(), but blocks until the worker process has actually exited.
 
@@ -167,12 +192,7 @@ class Dispatcher:
         """
         with self.lock:
             db.finish_run(run_id, "stopped", "Stopped by you.")
-            worker = self.workers.pop(run_id, None)
-            self.stopping.pop(run_id, None)
-            if not worker:
-                return
-            worker.stop(grace=min(timeout, processes.GRACE_SECONDS))
-            worker.clean_up()
+            self._retire(run_id, timeout)
 
     def _collect_finished(self) -> None:
         for run_id, worker in list(self.workers.items()):
@@ -189,7 +209,7 @@ class Dispatcher:
             self.stopping.pop(run_id, None)
             worker.clean_up()  # a browser can outlive a worker that crashed
             # Does nothing if the worker already recorded its own result.
-            db.finish_run(run_id, "failed", "The scraper stopped unexpectedly. Open the log for details.")
+            db.pause_run(run_id, "interrupted", "The worker exited unexpectedly. Check the log before resuming.")
 
     def _queue_scheduled(self) -> None:
         for scraper in db.due_scrapers():
@@ -213,8 +233,14 @@ class Dispatcher:
             except vault.VaultError as problem:
                 db.finish_run(run_id, "failed", str(problem))
                 continue
+            cfg = run["config"]
+            if cfg.get("mode") in ("http", "api") and not cfg.get("detail_depth") and cfg.get("max_pages", 1) > 1:
+                try:
+                    vault.seal_private("")  # initialize once, under the dispatch lock
+                except vault.VaultError:
+                    pass  # a public scraper can still run with row-level recovery
             try:
-                with open(config.LOG_DIR / f"run_{run_id}.log", "wb") as log_file:
+                with open(config.LOG_DIR / f"run_{run_id}.log", "ab") as log_file:
                     worker = processes.start(
                         worker_command("run", str(run_id)), kind="run", ident=run_id, cwd=config.ROOT,
                         environment=worker_environment(), stdin=subprocess.PIPE,

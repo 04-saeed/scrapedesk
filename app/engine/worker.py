@@ -33,6 +33,7 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
             token, cookies = profiles.for_run(source.profile_id, source.start_url)
         except profiles.ProfileError as error:
             outcome.error = str(error)
+            outcome.waiting = "waiting_auth"
             return
         budget.session_cookies = cookies
         budget.session_values = {cookie["value"] for cookie in cookies}
@@ -61,6 +62,8 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
             browser_guard.stop()
     if source.profile_id:
         if budget.session_status:
+            if budget.session_status == "expired":
+                outcome.waiting = "waiting_auth"
             outcome.page = None
             outcome.blocked = True
             outcome.error = outcome.blocked_message = (
@@ -70,6 +73,11 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
                 profiles.mark(token, budget.session_status)
             except (profiles.ProfileError, vault.VaultError):
                 pass  # deleted or replaced while running
+        elif outcome.waiting == "waiting_verification":
+            try:
+                profiles.mark(token, "verification")
+            except (profiles.ProfileError, vault.VaultError):
+                pass
         elif outcome.error:
             outcome.error = "The signed-in page failed to load. Check your session and site permissions."
         if outcome.page:
@@ -111,12 +119,36 @@ def run(run_id: int) -> None:
         db.finish_run(run_id, "failed", MISSING_KEYS)
         return
     outcome = Outcome(run_id=run_id)
+    if source.mode in ("http", "api") and not source.detail_depth and source.max_pages > 1:
+        token = db.meta_get(f"checkpoint:{run_id}")
+        outcome.persist_pages = vault.store_name() != "none"
+        if token:
+            try:
+                state = json.loads(vault.decrypt(token))
+                if state["run"] != run_id or state["mode"] != source.mode:
+                    raise ValueError
+                if source.mode == "api" and state["url"] and (
+                        state["headers"] != source.api_headers or state["params"] != source.api_params):
+                    db.pause_run(run_id, "interrupted", "API settings changed. Restore the original credentials or stop.")
+                    return
+                outcome.resume = state
+                outcome.pages = state["pages"]
+                outcome.rows = state["rows"]
+            except (ValueError, KeyError, vault.VaultError):
+                db.pause_run(run_id, "interrupted", "Cannot unlock this checkpoint. Restore the original key.")
+                return
     try:
         crawl(source, outcome)
     except Exception as error:
         db.finish_run(run_id, "failed", "Signed-in worker stopped." if source.profile_id else f"The scraper crashed: {error}")
         raise
-    db.finish_run(run_id, *outcome.verdict())
+    status, message = outcome.verdict()
+    if outcome.waiting == "waiting_verification" and db.meta_get(f"verified:{run_id}"):
+        db.finish_run(run_id, "blocked", "Verification was requested again. Use a permitted API or dataset.")
+    elif outcome.waiting:
+        db.pause_run(run_id, outcome.waiting, outcome.error or message)
+    else:
+        db.finish_run(run_id, "partial" if status == "completed" and outcome.error else status, message)
 
 
 def fetch(request_file: str, result_file: str) -> None:
@@ -131,8 +163,8 @@ def fetch(request_file: str, result_file: str) -> None:
     result = {"page": outcome.page, "error": redact.redact(outcome.error or "") or None, "blocked": outcome.blocked,
               "rate_limited": redact.redact(outcome.rate_limited)}
     payload = json.dumps(result)
-    if source.profile_id:
-        payload = vault.seal_profile(payload)
+    if request["source"].get("profile_id"):
+        payload = vault.seal_private(payload)
     Path(result_file).write_text(payload, encoding="utf-8")
 
 

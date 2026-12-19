@@ -182,6 +182,26 @@ when the worker launches and includes waits between requests. The
 dispatcher requests a stop on its next check. Cleanup can take a few
 more seconds. Rows already saved remain available in the stopped run.
 
+## Pausing and recovering a run
+
+Open the run and select **Pause** to release its worker. **Resume** continues
+the same run. **Stop** cancels it permanently and retains saved rows. A paused
+or interrupted run holds its scraper's place, including scheduled starts.
+After restarting ScrapeDesk, review interrupted runs before resuming.
+
+With a working credential store, multi-page HTTP listings without detail
+links and paginated APIs save the next request encrypted alongside each
+committed page. Keep the original encryption key and API credentials.
+Browser and detail jobs and runs without checkpoints replay from the start.
+Identical rows are skipped. Changed records may appear again. Searches
+and read-only POSTs may repeat. Only continue with authorization.
+
+If a browser run requests verification, use **Browser sessions** to complete
+the site's permitted manual steps and save or renew a session on the same
+HTTPS origin. Return to the run, select the session if prompted and resume.
+A second challenge blocks the run. Stop if verification is unavailable or
+the site denies access.
+
 ## Browser sessions
 
 Use **Browser sessions** to open a separate sign-in window for a site
@@ -265,7 +285,7 @@ python -m pytest
 
 ## What it does not do
 
-- It does not solve or get around CAPTCHAs and bot checks. Such runs end as **Blocked**.
+- It does not solve or get around CAPTCHAs and bot checks.
 - It does not enter passwords for you. Manual sign-in supports first-party cookie sessions.
   API keys, bearer tokens and Basic logins for APIs are supported.
 - It does not send POST requests that could change data: a POST needs your confirmation, and

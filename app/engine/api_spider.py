@@ -58,6 +58,12 @@ class ApiSpider(BaseSpider):
         except apirequest.RequestProblem as problem:
             self.outcome.error = f"The request was not sent. {problem}"
             return
+        if self.outcome.resume:
+            state = self.outcome.resume
+            self.last_signature = state["signature"]
+            if state["url"]:
+                yield self._request(state["url"], state["page_number"], state["api_body"], state["api_variables"])
+            return
         yield self._request(self.with_params(self.source.start_url, override=True), 1,
                             self.source.api_body, self.source.api_variables)
 
@@ -136,7 +142,7 @@ class ApiSpider(BaseSpider):
             self.outcome.error = str(problem)
             return None
 
-    def parse(self, response):
+    def parse_page(self, response):
         self.visited.add(response.url)
         self.last_headers = response.headers
         content_type = response.headers.get("Content-Type", b"").decode("latin-1", "replace")
@@ -158,7 +164,8 @@ class ApiSpider(BaseSpider):
             return
         rows = extract_rows(data, self.source.api_item_path, self.source.api_fields)
         self.outcome.pages += 1
-        db.set_pages(self.outcome.run_id, self.outcome.pages)
+        if not self.outcome.persist_pages:
+            db.set_pages(self.outcome.run_id, self.outcome.pages)
         if not rows:
             if looks_like_challenge(text) and not self.outcome.rows:
                 self.outcome.blocked = True
@@ -174,7 +181,7 @@ class ApiSpider(BaseSpider):
             if self.outcome.rows >= self.source.max_items:
                 return
             self.outcome.rows += 1
-            yield {**row, "source_url": self.recorded_url(response.url), "scraped_at": db.now()}
+            yield {**redact.hide_known(row), "source_url": self.recorded_url(response.url), "scraped_at": db.now()}
 
         page_number = response.meta["page_number"]
         at_a_limit = (self.source.api_pagination == "none" or self.outcome.pages >= self.source.max_pages

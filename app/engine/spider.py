@@ -12,7 +12,7 @@ from scrapy.exceptions import CannotResolveHostError, DownloadCancelledError, Do
 from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
-from app import config, db, netguard, processes, profiles, tls
+from app import config, db, netguard, processes, profiles, tls, vault
 from app.engine.browsercap import check_session
 from app.engine import button_pages, details, guard, proxy, workflow
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
@@ -86,6 +86,9 @@ class Outcome:
     page: dict | None = None  # filled in "fetch one page" mode
     rate_limited: str = ""  # set when a site kept asking ScrapeDesk to slow down (see app/engine/ratelimit.py)
     blocked_message: str = ""  # a more specific reason for "blocked" (an API that refused the login)
+    persist_pages: bool = False
+    resume: dict | None = None
+    waiting: str = ""
 
     def verdict(self) -> tuple[str, str]:
         if self.blocked:
@@ -116,6 +119,35 @@ class BaseSpider(scrapy.Spider):
         self.outcome = outcome
         self.fetch_only = fetch_only
         self.visited: set[str] = set()
+
+    def parse(self, response):
+        """For sequential runs persist records before scheduling the next request."""
+        if not self.outcome.persist_pages:
+            yield from self.parse_page(response)
+            return
+        rows, following = [], None
+        for value in self.parse_page(response):
+            if isinstance(value, scrapy.Request):
+                following = value
+            else:
+                rows.append(value)
+        if self.outcome.blocked or (self.outcome.error and not rows):
+            return
+        state = {"run": self.outcome.run_id, "mode": self.source.mode, "pages": self.outcome.pages,
+                 "rows": self.outcome.rows, "url": following.url if following else "",
+                 "signature": getattr(self, "last_signature", getattr(self, "last_page_signature", None))}
+        if following and self.source.mode == "api":
+            state.update(headers=self.source.api_headers, params=self.source.api_params)
+            state.update({key: following.meta[key] for key in ("page_number", "api_body", "api_variables")})
+        try:
+            token = vault.seal_private(json.dumps(state))
+            committed = db.save_page(self.outcome.run_id, rows, self.outcome.pages, token)
+        except Exception:
+            self.outcome.error = "Could not save this page. Check disk space and the credential store."
+            self.outcome.waiting = "interrupted"
+            return
+        if committed and following:
+            yield following
 
     def report_status(self, status: int, html: str) -> None:
         if status == 407:
@@ -198,7 +230,13 @@ class ListingSpider(BaseSpider):
         self.pending_rows = 0
 
     async def start(self):
-        yield self.build_request(self.source.start_url)
+        state = self.outcome.resume
+        if state:
+            self.last_page_signature = state["signature"]
+            if state["url"]:
+                yield self.build_request(state["url"])
+        else:
+            yield self.build_request(self.source.start_url)
 
     def build_request(self, url: str) -> scrapy.Request:
         meta = {}
@@ -285,8 +323,14 @@ class ListingSpider(BaseSpider):
         self.last_page_signature = signature
         return repeats
 
-    def parse(self, response):
+    def parse_page(self, response):
         self.visited.add(response.url)
+        if (not self.fetch_only and self.source.mode == "browser" and hasattr(response, "text")
+                and response.status == 200 and looks_like_challenge(response.text)):
+            self.outcome.blocked = True
+            self.outcome.waiting = "waiting_verification"
+            self.outcome.blocked_message = "Verification required. Complete it manually if permitted, or stop this job."
+            return
         content_type = response.headers.get("Content-Type", b"").decode("latin-1", "replace")
         if not hasattr(response, "text"):
             if self.fetch_only:  # a binary response (PDF, ZIP, spreadsheet...) is still a valid probe result
@@ -320,7 +364,8 @@ class ListingSpider(BaseSpider):
         pairs = extract_rows_with_links(response.text, response.url, self.source.item_selector,
                                          self.source.fields, link_selector)
         self.outcome.pages += 1
-        db.set_pages(self.outcome.run_id, self.outcome.pages)
+        if not self.outcome.persist_pages:
+            db.set_pages(self.outcome.run_id, self.outcome.pages)
         if not pairs:
             if looks_like_challenge(response.text) and not self.outcome.rows:
                 self.outcome.blocked = True
