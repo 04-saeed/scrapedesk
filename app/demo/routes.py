@@ -119,6 +119,13 @@ def shop_js():
                 '<script src="/demo/shop.js"></script>')
 
 
+@router.get("/demo/shop-next")
+def shop_next():
+    return page("Tech shop (Next button)",
+                '<div class="grid" id="grid"></div><p><button id="more" data-replace>Next page</button></p>'
+                '<script src="/demo/shop.js"></script>')
+
+
 @router.get("/demo/shop.js")
 def shop_script():
     script = """
@@ -134,6 +141,7 @@ def shop_script():
     return node;
   };
   const showMore = () => {
+    if (button.hasAttribute('data-replace')) grid.replaceChildren();
     for (const p of items.slice(shown, shown + 6)) {
       const card = add(grid, 'article', 'product-card');
       add(card, 'img').src = `/demo/img/${p.id}.svg`;
@@ -144,7 +152,8 @@ def shop_script():
       add(card, 'span', 'rating', p.rating);
     }
     shown += 6;
-    button.hidden = shown >= items.length;
+    if (button.hasAttribute('data-replace')) button.disabled = shown >= items.length;
+    else button.hidden = shown >= items.length;
   };
   button.addEventListener('click', showMore);
   setTimeout(showMore, 400);

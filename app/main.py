@@ -24,7 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import __version__, compare, config, db, export, redact, vault
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, details, smart
-from app.engine.detect import detect, find_load_more
+from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
 from app.jobs import Dispatcher, FetchError, fetch_page
 from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
@@ -275,6 +275,8 @@ def detect_fields(source: DetectRequest, scraper_id: int | None = None):
     has_page = not decision or decision.classification in ("table", "list", "js_rendered")
     suggestions = detect(page["html"], page["url"]) if has_page else []
     response = {"suggestions": suggestions, "load_more_selector": find_load_more(page["html"]) if has_page else ""}
+    if (source.mode == "browser" or decision and decision.mode == "browser") and not response["load_more_selector"]:
+        response["next_button_selector"] = find_next_button(page["html"])
     if decision:
         if decision.mode == "api":
             if source.api_method != "GET" or source.api_headers or source.api_params:

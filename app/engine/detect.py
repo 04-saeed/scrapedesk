@@ -245,6 +245,21 @@ LOAD_MORE_WORDS = {"load more", "show more", "view more", "more results", "see m
                    "load more results", "show more results"}
 
 
+def find_next_button(html: str) -> str:
+    """Suggest only a unique result-page button outside forms."""
+    page = Selector(text=html)
+    matches = []
+    for button in page.css("button, [role='button']"):
+        if button.xpath("ancestor-or-self::*[self::form or @form or @href or @disabled or @inert]"):
+            continue
+        if button.attrib.get("aria-disabled", "").lower() == "true":
+            continue
+        label = button.attrib.get("aria-label") or visible_text(button.root)
+        if label.strip().casefold() in ("next", "next page", "next results", "التالي", "التالية"):
+            matches.append(button)
+    return _unique_selector(matches[0].root, page) if len(matches) == 1 else ""
+
+
 def find_load_more(html: str) -> str:
     """A selector for a "Load more" button, if the page has one - so Browser mode
     can click it without the user having to find and type the selector themselves."""

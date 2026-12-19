@@ -12,7 +12,7 @@ from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
 from app import config, db, netguard, processes, tls
-from app.engine import details, guard, proxy
+from app.engine import button_pages, details, guard, proxy
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
 
@@ -212,6 +212,10 @@ class ListingSpider(BaseSpider):
                 "loadMore": "" if self.fetch_only else load_more,
                 "clicks": clicks,
             })]
+            if not self.fetch_only and self.source.next_button_selector:
+                meta["detail_origin"] = netguard.parse_url(url).origin
+                meta["playwright_page_methods"].append(
+                    PageMethod(button_pages.collect, self.source, self.outcome.run_id))
         return scrapy.Request(url, callback=self.parse, errback=self.on_error, meta=meta)
 
     def build_detail_request(self, url: str, listing_row: dict, listing_url: str, level=1) -> scrapy.Request:
@@ -283,6 +287,18 @@ class ListingSpider(BaseSpider):
             self.report_status(response.status, response.text)
             return
 
+        if self.source.mode == "browser" and self.source.next_button_selector:
+            batches = response.meta["playwright_page_methods"][-1].result
+            self.outcome.pages = len(batches.pages)
+            self.outcome.blocked = batches.blocked
+            if batches.blocked:
+                self.outcome.blocked_message = batches.error
+            elif batches.error:
+                self.outcome.error = batches.error
+            for url, pairs in batches.pages:
+                yield from self.process_pairs(pairs, url, allow_details=not batches.blocked)
+            return
+
         link_selector = self.source.detail_link_selector if getattr(self.source, "detail_depth", 0) else ""
         pairs = extract_rows_with_links(response.text, response.url, self.source.item_selector,
                                          self.source.fields, link_selector)
@@ -294,17 +310,7 @@ class ListingSpider(BaseSpider):
             return
         repeated_page = self.repeats_previous_page(pairs)
 
-        for row, detail_url in pairs:
-            if self.outcome.rows + self.pending_rows >= self.source.max_items:
-                return
-            detail_url = details.clean_link(detail_url)
-            if self.wants_detail_page(detail_url, response.url):
-                self.pending_rows += 1
-                yield self.build_detail_request(detail_url, row, response.url)
-                continue
-            finished = self.emit_row(row, response.url)
-            if finished:
-                yield finished
+        yield from self.process_pairs(pairs, response.url)
 
         if self.source.mode == "browser" and self.source.load_more_selector:
             return  # all the "pages" were loaded into this one by clicking
@@ -323,6 +329,19 @@ class ListingSpider(BaseSpider):
             same_site = next_url and urlsplit(next_url).hostname == urlsplit(response.url).hostname
             if same_site and next_url not in self.visited:
                 yield self.build_request(next_url)
+
+    def process_pairs(self, pairs, url, allow_details=True):
+        for row, detail_url in pairs:
+            if self.outcome.rows + self.pending_rows >= self.source.max_items:
+                return
+            detail_url = details.clean_link(detail_url)
+            if allow_details and self.wants_detail_page(detail_url, url):
+                self.pending_rows += 1
+                yield self.build_detail_request(detail_url, row, url)
+                continue
+            finished = self.emit_row(row, url)
+            if finished:
+                yield finished
 
     def parse_detail(self, response):
         self.pending_rows = max(0, self.pending_rows - 1)

@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 2D | Browser Next buttons after e45898c
+
+app/engine/button_pages.py, detect.py, spider.py, app/models.py, main.py,
+static/app.js and demo/routes.py support unique in-place Next buttons.
+README explains restrictions. 19 local tests passed including existing
+scroll and Load More. After tightening change detection, 25 passed in
+tests/test_button_pages.py, test_page_parameter.py and test_smart_sources.py.
+Real Chromium worker collected all 18 demo records or stopped at 7.
+Results buffer until paging ends, bounded by response size. No new
+dependencies or migration. No live tests. 2F remains on hold. Next
+browser resource controls and monitoring (3E) before session work.
+
 ## Phase 2C | Smart structured sources after 9816fa2
 
 app/engine/smart.py, app/main.py and app/static/app.js reuse a GET probe

@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Browser pagination
+
+- Detect a single JavaScript Next button and collect replaced rows up to the page and row limits.
+- Added a practice shop and checks for repeats, disabled controls and conflicting settings.
+
 ### Smart Mode
 
 - Open the JSON tree for detected API responses and embedded records.

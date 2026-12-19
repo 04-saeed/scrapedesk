@@ -173,6 +173,7 @@ class ScraperConfig(PageSource):
     item_selector: str = Field(default="", max_length=500)
     fields: list[FieldRule] = Field(default_factory=list, max_length=40)
     next_selector: str = Field(default="", max_length=500)
+    next_button_selector: str = Field(default="", max_length=500)
     html_page_param: str = Field(default="", max_length=60, pattern=r"^[A-Za-z0-9_.~-]*$")
     load_more_selector: str = Field(default="", max_length=500)
     max_pages: int = Field(default=5, ge=1, le=500)
@@ -201,7 +202,7 @@ class ScraperConfig(PageSource):
     # as soon as it is false, instead of asking for one more page that comes back empty.
     api_continue_path: str = Field(default="", max_length=300)
 
-    @field_validator("item_selector", "next_selector", "detail_link_selector", "detail_next_selector")
+    @field_validator("item_selector", "next_selector", "detail_link_selector", "detail_next_selector", "next_button_selector")
     @classmethod
     def valid_selector(cls, value):
         check_selector(value)
@@ -232,6 +233,11 @@ class ScraperConfig(PageSource):
             if self.detail_depth:
                 raise ValueError("Deep scraping (detail pages) isn't available in API mode yet")
         else:
+            if self.mode == "browser" and self.next_button_selector:
+                if self.next_selector or self.load_more_selector or self.html_page_param or self.scroll_times:
+                    raise ValueError("Use the JavaScript Next button on its own, without other pagination options")
+                if self.next_button_selector.startswith(("/", "./", "(")) or "::" in self.next_button_selector:
+                    raise ValueError("Use a CSS selector for the JavaScript Next button")
             if self.html_page_param:
                 if self.next_selector or (self.mode == "browser" and self.load_more_selector):
                     raise ValueError("Use either a page parameter or a Next / Load more selector")

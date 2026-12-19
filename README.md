@@ -166,6 +166,17 @@ when the worker launches and includes waits between requests. The
 dispatcher requests a stop on its next check. Cleanup can take a few
 more seconds. Rows already saved remain available in the stopped run.
 
+## JavaScript Next buttons
+
+Choose the **Next button** practice page to try a listing that replaces
+its rows in place. Browser mode suggests an unambiguous Next button.
+Check its CSS selector in **How to run it**. Use this option alone for
+permitted page changes. Buttons inside forms are excluded. For ordinary
+links use the Next page selector. For rows appended to a growing list use
+Load more. The Next button worker buffers extracted rows until paging
+ends, subject to the response size cap. Cancelling during that stage can
+lose the buffered rows. The worker waits up to five seconds for changes.
+
 ## Paging by number
 
 If a listing uses addresses like `?page=2` without a Next link, enter
