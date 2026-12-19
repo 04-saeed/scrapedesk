@@ -31,7 +31,9 @@ flowchart LR
 | `app/engine/proxy.py` | Telling proxy problems apart from website problems |
 | `app/engine/detect.py` | Finding lists, tables and field names automatically |
 | `app/engine/ai.py` | Optional selector suggestions from a language model |
-| `app/db.py` | Database: `scrapers`, `runs`, `items` |
+| `app/db.py` | [SQLite tables and recovery](DATABASE_SCHEMA.md) |
+| `app/profiles.py`, `app/login.py`, `app/vault.py` | Manual sign-in, session scope and encryption |
+| `app/engine/api_spider.py` | API extraction and pagination |
 | `app/compare.py`, `app/export.py` | Change detection; CSV, Excel, JSON |
 | `app/static/` | The dashboard |
 | `launch.py`, `run.py` | First-time setup; starting the server on a free port |
@@ -40,16 +42,45 @@ flowchart LR
 
 1. The dashboard calls `POST /api/scrapers/{id}/run`, which adds a *queued* run.
 2. The dispatcher starts a worker process (at most two at a time).
-3. The spider loads the page, applies the selectors and saves each row as it arrives.
-4. It follows the "next page" link until the page or row limit.
-5. The run ends as *completed*, *failed*, *blocked* or *stopped*, with a message saying why.
+3. The worker loads the source and extracts fields. Eligible sequential HTTP and API
+   jobs commit each page with an encrypted continuation. Other jobs store individual rows.
+4. The spider follows pagination until the source ends, a limit applies or a guard stops it.
+5. A terminal result can be completed, partial, failed, blocked or stopped.
+   Resumable states retain the run ID and require explicit action.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Dashboard
+    participant Server
+    participant Worker
+    participant SQLite
+    User->>Dashboard: Start saved scraper
+    Dashboard->>Server: Request run
+    Server->>SQLite: Queue configuration snapshot
+    Server-->>Dashboard: Return run ID
+    Server->>Worker: Launch isolated process
+    loop Eligible pages
+        Worker->>SQLite: Commit rows and encrypted checkpoint
+        Dashboard->>Server: Read status and results
+    end
+    User->>Dashboard: Pause
+    Dashboard->>Server: Pause run
+    Server->>SQLite: Guard against late writes
+    Server->>Worker: Retire process
+    User->>Dashboard: Confirm resume
+    Dashboard->>Server: Resume run
+    Server->>SQLite: Requeue same ID
+    Server->>Worker: Launch fresh process
+    Worker->>SQLite: Read last committed checkpoint
+```
 
 ## Design decisions
 
 - **One process per run.** Scrapy's event loop can only start once in a process, and a
   crash in a scraper cannot bring down the dashboard.
-- **Two loading modes.** Plain HTTP is fast and light. A real browser is used only for pages
-  that need JavaScript, clicking or scrolling, and it skips images, video and fonts.
+- **Engine choice.** Plain HTTP handles static HTML. The API spider reads structured
+  responses. Playwright handles JavaScript and interaction with configurable resource limits.
 - **Selectors, not AI, for every page.** A language model is asked at most once, to propose
   selectors. Runs are then free, fast and repeatable, and the output can be checked.
 - **SQLite.** No database server to install. WAL mode lets the dashboard read while a
@@ -99,7 +130,9 @@ to the report.
 
 ## Limitations and future work
 
-- No login support, and no CAPTCHA handling by design.
+- Manual login supports HTTPS cookies on one origin. Cross-site sign-in and
+  storage-based tokens remain unsupported. Verification requires user action.
+  A repeated challenge after a verification resume blocks the run.
 - Detail extraction follows one link per level for up to three levels.
   The listing worker and preview share scope and merge rules in
   `app/engine/details.py`. HTTP middleware checks redirect origins.

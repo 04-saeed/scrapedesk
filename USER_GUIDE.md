@@ -1,0 +1,47 @@
+# First extraction and recovery
+
+## Practice without an external account
+
+1. [Start the app](INSTALLATION.md). Open the practice shop by adding
+   `/demo/shop` to the dashboard origin. Copy the full address.
+2. Open a new scraper and enter the address. Use Find data. For a manual
+   configuration use HTTP, set the item selector to `article` and add a
+   text field called title with selector `h3`.
+3. Try **Pick a column visually**. Select a value and check which other
+   records match. The picker shows an inert sample. It cannot submit
+   forms on the target site. Choose CSS or XPath and name the column.
+4. Test on the first page. Check six titles and inspect the first and last
+   records. Set the page limit to three and allow several seconds between
+   requests. Save and start the scraper.
+5. Watch the counters in the run. Pause after the first page and resume.
+   With default shop data and distinct titles, expect 18 records in total.
+   Check the log if a page fails. Stop permanently cancels that run.
+6. Search the Data tab and open the Changes tab after a second successful
+   run. Prefer a stable link or product ID as the comparison key. A changed
+   title used as a key may appear as a removal and an addition.
+7. Download CSV, JSON or Excel. Downloads include the entire saved result,
+   even when the table shows a filtered subset. Check the final status and
+   row count before sharing a file.
+
+## Choose a source
+
+Use Smart Mode when unsure. A regular listing can use HTTP. Choose Browser
+when records require permitted interaction. For structured APIs use the JSON
+tree, select the repeating array and choose paths relative to a single row.
+Test pagination on a small sample. Avoid mixing page numbers and cursor
+rules. See [source examples](README.md) for details.
+
+## When a job needs attention
+
+| State | Action |
+|---|---|
+| Paused or interrupted | Review the log and resume the same job. Browser and detail runs can repeat earlier requests |
+| Sign-in required | Renew the original profile in Browser sessions and return to the run |
+| Manual verification required | Complete permitted verification yourself, save the session and resume once |
+| Blocked | Stop. Check permission and look for an authorized dataset |
+| Partial or failed | Inspect the message and saved rows before deciding whether to retry |
+| Stopped | Saved records remain available. A new run starts separately |
+
+Leave the server running for schedules. Paused runs can defer scheduled
+work for the same scraper. Deleting a scraper also deletes its historical
+results. Export anything you need to retain first.

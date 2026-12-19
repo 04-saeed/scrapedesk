@@ -1,0 +1,79 @@
+# Dashboard API
+
+Use the loopback address printed by the launcher. The routes below are relative
+to `/api`. Include `X-ScrapeDesk: 1` for every write and send JSON bodies
+with `Content-Type: application/json`. The header protects against ordinary
+cross-site browser submissions. Any local process can supply it. Keep the
+server private. Never put credentials in URLs.
+
+## Try a local preview
+
+Run this PowerShell example from the project root with the dashboard open.
+It reads the built-in shop without saving a scraper.
+
+```powershell
+$port = [int](Get-Content data/port.txt)
+$root = "http://127.0.0.1:$port"
+$source = @{
+    start_url = "$root/demo/shop"
+    mode = "http"
+    item_selector = "article"
+    fields = @(@{name="title"; selector="h3"})
+    max_pages = 1
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri "$root/api/preview" -Headers @{"X-ScrapeDesk"="1"} -ContentType "application/json" -Body $source
+```
+
+## Configure and save
+
+| Method and path | Purpose |
+|---|---|
+| GET /meta | Version, optional service availability and credential store type |
+| GET /stats | Database statistics |
+| POST /detect | Find candidate records from a source. Mode auto allows engine selection |
+| POST /pick | Return inert HTML field samples for a source and item selector |
+| POST /workflow/test | Run the submitted browser steps and return completed step count, HTTP status and match count |
+| POST /preview | Extract sample rows from a complete configuration |
+| POST /ai-suggest | Request optional selector assistance |
+| GET /scrapers | List saved configurations |
+| POST /scrapers | Save a configuration and return the created record with HTTP 201 |
+| GET /scrapers/{id} | Read a saved scraper |
+| PUT /scrapers/{id} | Replace its configuration |
+| DELETE /scrapers/{id} | Delete the scraper, saved API secrets, runs and rows. Returns 204 |
+| POST /scrapers/{id}/run | Return a run_id with HTTP 202. An existing active run can be returned |
+
+The request models in `app/models.py` define field limits. Save a concrete
+mode of http, browser or api. HTML records use item_selector and fields
+with relative selectors. API fields use names and JSON paths. Use the
+dashboard's credential controls for authenticated sources. Treat previews
+and workflow tests as real requests to the source.
+
+## Monitor and recover
+
+| Method and path | Purpose |
+|---|---|
+| GET /runs | Optional scraper_id and limit from 1 to 500, default 100 |
+| GET /runs/{id} | Run snapshot, state, message and counters. Running jobs include a resource sample when available |
+| POST /runs/{id}/pause | Pause a queued or running job |
+| POST /runs/{id}/resume | Requeue a recoverable job. Workflows, POSTs and waiting states require explicit confirmed=true |
+| POST /runs/{id}/stop | Cancel, retaining committed rows |
+| GET /runs/{id}/items | Search with q and zero-based offset. Limit defaults to 50 and cannot exceed 500. Returns total, columns and rows |
+| GET /runs/{id}/changes | Compare to the previous completed run. Returns counts and up to 200 added, removed and changed entries each. Null previous_run means comparison unavailable |
+| GET /runs/{id}/log | Redacted log tail of up to 20,000 characters |
+| GET /runs/{id}/export | Download all saved rows using format=csv, xlsx or json |
+
+## Manual sessions
+
+GET /profiles returns profile metadata. POST /profiles/login accepts a
+name, HTTPS address, authorized flag and optional profile_id for renewal.
+The user signs in directly in a separate browser. Keep the returned ticket
+private. POST /profiles/login/{ticket}/save saves first-party cookies.
+DELETE /profiles/login/{ticket} cancels. DELETE /profiles/{identity}
+removes a profile. Resume an unsigned waiting_verification job with
+profile_id only after permission and same-origin verification. Renew an
+existing profile in place.
+
+Errors include a detail field. Check the custom header on 403, refresh
+missing resources on 404, reload state on 409 and correct validation
+issues on 422. A successful queue response does not guarantee extraction.
+Check the final job status before relying on totals.

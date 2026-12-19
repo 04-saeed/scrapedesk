@@ -104,21 +104,14 @@ Settings live in a file called `.env`. On Windows, double-click `settings.bat`; 
 open `.env` in a text editor (it is created on the first start). Save, then restart
 ScrapeDesk. That file holds your passwords, so never share it.
 
-**Proxy (DataImpulse).** You only need it for country-specific results, or when a site limits
-how often one address may visit.
-
-1. Create an account at <https://dataimpulse.com> and buy traffic.
-2. In their dashboard, find the proxy login and password.
-3. In `.env`, set `PROXY_URL=http://LOGIN:PASSWORD@gw.dataimpulse.com:823`
-   (`LOGIN__cr.jo` instead of `LOGIN` gives a Jordanian address).
-4. In a scraper's loading options, tick "Send requests through the proxy".
+**Optional proxy.** Leave PROXY_URL empty for normal use. For permitted
+regional research with an existing provider, see [Service setup](SERVICE_SETUP.md).
+Observe the same site limits across all requests. Stop on access denial.
 
 **AI suggestions.** Adds a "Suggest with AI" box where you describe the data in words. A
 simplified copy of the page is sent to the service you choose.
 
-1. With Google Gemini: create a key at <https://aistudio.google.com>. It has a free tier;
-   on that tier Google may use what you send to improve its products.
-2. In `.env`, set the three `AI_` lines shown there under "Option A".
+Review the provider's data-use policy and costs first. See [Service setup](SERVICE_SETUP.md).
 
 **Saved API keys.** In API mode you can add request headers and parameters such as an API key.
 Saved values are encrypted; the key that protects them lives in your operating system's
