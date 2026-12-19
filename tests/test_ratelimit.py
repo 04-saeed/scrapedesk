@@ -47,6 +47,20 @@ def test_retry_after_in_seconds(value, expected):
     assert ratelimit.parse_retry_after(value) == expected
 
 
+def test_extreme_retry_after_stops_without_retry(monkeypatch):
+    middleware, _, spider, waits = make(monkeypatch)
+    request, response = respond(middleware, 429, {"Retry-After": b"9" * 500})
+    assert response.status == 429 and request.meta["dont_retry"]
+    assert not waits and "more than a year" in spider.outcome.rate_limited
+
+
+def test_malformed_delay_preserves_longer_slot_delay(monkeypatch):
+    middleware, slot, _, waits = make(monkeypatch)
+    slot.delay = 90
+    respond(middleware, 429, {"Retry-After": bytes([178])})
+    assert waits == [5] and slot.delay == 90
+
+
 def test_retry_after_as_a_date():
     now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
     later = (now + timedelta(seconds=90)).strftime("%a, %d %b %Y %H:%M:%S GMT")

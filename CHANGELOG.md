@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Rate limits
+
+- Handle malformed and extremely large Retry-After values without crashing.
+- Preserve existing delays above the automatic slowdown cap.
+
 ### Pagination controls
 
 - Skip disabled Next and numbered links, including manual selections.

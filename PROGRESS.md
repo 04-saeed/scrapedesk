@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## 2026-12-19 | Phase 2E / 3B rate limits
+
+After 15ce07c, app/engine/ratelimit.py handles non-ASCII numeric headers
+and excessively long waits safely and preserves longer downloader delays.
+tests/test_ratelimit.py passed 27 tests (simulated downloader). No schema
+changes. Full suite and remaining 2D work next. Recovery holds below apply.
+
 ## 2026-12-19 | Phase 2 recovery and 2D pagination
 
 Base f90e36d on feature/scrapedesk-v2. See git log -1 for latest commit.

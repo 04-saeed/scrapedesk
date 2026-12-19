@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -38,11 +39,11 @@ def parse_retry_after(value, now: datetime | None = None) -> float | None:
     text = str(value).strip()
     if not text:
         return None
-    if text.isdigit():
+    if text.isascii() and text.isdigit():
         return float(text)
     try:
         moment = parsedate_to_datetime(text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
@@ -55,6 +56,8 @@ def backoff_seconds(attempt: int) -> float:
 
 
 def describe_wait(seconds: float) -> str:
+    if not math.isfinite(seconds) or seconds > 365 * 86400:
+        return "more than a year"
     seconds = round(seconds)
     if seconds < 90:
         return f"{seconds} second{'' if seconds == 1 else 's'}"
@@ -93,7 +96,8 @@ class RateLimitMiddleware:
             key = downloader.get_slot_key(request)
             slot = downloader.slots.get(key)
             if slot is not None:
-                slot.delay = min(max(slot.delay, 0.5) * 2, MAX_DELAY_SECONDS)
+                # Never shorten a delay already imposed by the site or the user.
+                slot.delay = max(slot.delay, min(max(slot.delay, 0.5) * 2, MAX_DELAY_SECONDS))
                 slot.concurrency = 1
         except (AttributeError, KeyError, TypeError) as problem:  # internals of Scrapy: never worth failing a run for
             log.debug("Could not slow down the downloader slot: %s", problem)
