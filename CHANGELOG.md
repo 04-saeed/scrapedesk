@@ -5,6 +5,12 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Browser sessions
+
+- Open a guarded sign-in window and save encrypted first-party cookies for one HTTPS origin.
+- Select, renew and delete profiles. Detect login pages, expired cookies and denied access.
+- Suppress raw signed-in worker logs and encrypt temporary preview payloads.
+
 ### Browser workflows
 
 - Add, test, reorder and duplicate browser preparation steps for searches and filters.

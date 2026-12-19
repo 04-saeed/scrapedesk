@@ -21,7 +21,8 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import __version__, compare, config, db, export, redact, vault
+from app import __version__, compare, config, db, export, profiles, redact, vault
+from app.login import LoginWindow
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, details, picker, smart
 from app.engine.detect import detect, find_load_more, find_next_button
@@ -31,6 +32,7 @@ from app.models import AIRequest, DetectRequest, PageSource, PickerRequest, Scra
 
 log = logging.getLogger("scrapedesk")
 dispatcher = Dispatcher()
+login_window = LoginWindow()
 STATIC = Path(__file__).parent / "static"
 
 
@@ -39,6 +41,7 @@ async def lifespan(app: FastAPI):
     db.init()
     dispatcher.start()
     yield
+    login_window.cancel()
     dispatcher.shutdown()
 
 
@@ -177,6 +180,36 @@ def meta():
             "secret_store": vault.store_name()}  # where saved API keys are protected: os, file or none
 
 
+@app.exception_handler(profiles.ProfileError)
+async def profile_error(request, error):
+    return JSONResponse({"detail": str(error)}, status_code=422)
+
+
+@app.get("/api/profiles")
+def list_profiles():
+    return profiles.profiles()
+
+
+@app.post("/api/profiles/login")
+def open_login(login: profiles.Login):
+    return {"ticket": login_window.open(login)}
+
+
+@app.post("/api/profiles/login/{ticket}/save")
+def finish_login(ticket: str):
+    return login_window.finish(ticket)
+
+
+@app.delete("/api/profiles/login/{ticket}", status_code=204)
+def cancel_login(ticket: str):
+    login_window.cancel(ticket)
+
+
+@app.delete("/api/profiles/{identity}", status_code=204)
+def remove_profile(identity: str):
+    profiles.delete(identity)
+
+
 @app.get("/api/stats")
 def stats():
     return db.stats()
@@ -191,6 +224,8 @@ def list_scrapers():
 
 @app.post("/api/scrapers", status_code=201)
 def create_scraper(settings: ScraperConfig):
+    if settings.profile_id:
+        profiles.for_run(settings.profile_id, settings.start_url)
     clean, keys = protected(settings)
     scraper_id = db.create_scraper(clean, next_run_time(settings), keys)
     return db.get_scraper(scraper_id)
@@ -204,6 +239,8 @@ def get_scraper(scraper_id: int):
 @app.put("/api/scrapers/{scraper_id}")
 def update_scraper(scraper_id: int, settings: ScraperConfig):
     require_scraper(scraper_id)
+    if settings.profile_id:
+        profiles.for_run(settings.profile_id, settings.start_url)
     clean, keys = protected(settings, scraper_id)
     db.update_scraper(scraper_id, clean, next_run_time(settings), keys)
     return db.get_scraper(scraper_id)
@@ -353,6 +390,7 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
                 try:
                     result = load(PageSource(start_url=detail_url, mode=settings.mode,
                                              browser=settings.browser,
+                                             profile_id=settings.profile_id,
                                              restrict_redirects_to_origin=True,
                                              obey_robots=settings.obey_robots, use_proxy=settings.use_proxy), wait_for)
                 except (HTTPException, ValidationError):
@@ -368,6 +406,8 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
 
 @app.post("/api/ai-suggest")
 def ai_suggest(source: AIRequest, scraper_id: int | None = None):
+    if source.profile_id:
+        raise HTTPException(422, "AI suggestions are unavailable on signed-in pages.")
     if not ai.available():
         raise HTTPException(409, "AI is not set up. Add AI_BASE_URL and AI_MODEL to the .env file.")
     source = with_saved_keys(source, scraper_id)

@@ -25,7 +25,7 @@ RATE_LIMITED = ("The server answered HTTP 429 (too many requests). Wait a while 
 FETCH_FIELDS = {"start_url", "mode", "obey_robots", "use_proxy", "scroll_times", "api_source", "api_embedded_selector",
                 "api_method", "api_post_authorized", "api_body_type", "api_body", "api_variables", "api_operation",
                 "api_auth_type", "api_auth_name", "restrict_redirects_to_origin", "browser",
-                "workflow", "workflow_authorized"}
+                "workflow", "workflow_authorized", "profile_id"}
 
 
 class FetchError(Exception):
@@ -65,9 +65,17 @@ def fetch_page(source, wait_for: str = "") -> dict:
             worker.clean_up()
         if not result_file.exists():
             stderr = redact.redact(stderr_bytes.decode("utf-8", errors="replace"), extra=secret_values)
+            if source.profile_id:
+                raise FetchError("Could not open the signed-in page. Check the browser session.")
             (config.LOG_DIR / "last_test.log").write_text(stderr, encoding="utf-8")
             raise FetchError("The page loader stopped unexpectedly. See data/logs/last_test.log.")
-        result = json.loads(result_file.read_text(encoding="utf-8"))
+        payload = result_file.read_text(encoding="utf-8")
+        if source.profile_id:
+            try:
+                payload = vault.decrypt(payload)
+            except vault.VaultError:
+                raise FetchError("Could not read the signed-in preview.") from None
+        result = json.loads(payload)
 
     page = result["page"]
     if page is None:
@@ -209,7 +217,8 @@ class Dispatcher:
                 with open(config.LOG_DIR / f"run_{run_id}.log", "wb") as log_file:
                     worker = processes.start(
                         worker_command("run", str(run_id)), kind="run", ident=run_id, cwd=config.ROOT,
-                        environment=worker_environment(), stdin=subprocess.PIPE, stdout=log_file,
+                        environment=worker_environment(), stdin=subprocess.PIPE,
+                        stdout=subprocess.DEVNULL if run["config"].get("profile_id") else log_file,
                         stderr=subprocess.STDOUT)
             except OSError:
                 db.finish_run(run_id, "failed", "Could not start the worker. Check disk space and folder permissions.")

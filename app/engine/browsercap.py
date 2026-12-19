@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+from urllib.parse import urlsplit
 
 from app import config, netguard
 from app.engine import guard
@@ -165,6 +167,17 @@ async def restrict_documents(page, origin) -> None:
                                         "patterns": [{"resourceType": "Document", "requestStage": "Request"}]})
 
 
+async def check_session(page):
+    """Check before interactions and again before extracting any content."""
+    budget = guard.BUDGET
+    budget.session_values.update(cookie["value"] for cookie in await page.context.cookies())
+    if not budget.session_status and (re.search(r"/(login|sign[-_]?in|signin)(/|$)", urlsplit(page.url).path, re.I)
+                                      or await page.locator('input[type="password"]:visible').count()):
+        budget.session_status = "expired"
+    if budget.session_status:
+        raise guard.BlockedRequest("This browser session requires attention.")
+
+
 async def attach(page, request=None) -> None:
     """Called by scrapy-playwright for every page it opens (meta "playwright_page_init_callback").
 
@@ -174,6 +187,15 @@ async def attach(page, request=None) -> None:
     budget = guard.BUDGET
     try:
         await watch(page, budget.note_oversize)
+        if budget.session_cookies:
+            if not getattr(page.context, "_profile_loaded", False):
+                await page.context.add_cookies(budget.session_cookies)
+                page.context._profile_loaded = True
+
+            def session_response(response):
+                if response.request.resource_type == "document" and response.status in (401, 403):
+                    budget.session_status = "denied" if response.status == 403 else "expired"
+            page.on("response", session_response)
         if request is not None and request.meta.get("workflow"):
             def restriction(response):
                 if (response.request.resource_type in ("document", "xhr", "fetch")

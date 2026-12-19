@@ -310,6 +310,7 @@ const newDraft = () => ({
   name: '', start_url: '', mode: 'auto', obey_robots: true, use_proxy: false, scroll_times: 0,
   browser: { visible: false, block_images: true, block_media: true, block_fonts: true, timeout_seconds: 0, concurrency: 2 },
   workflow: [], workflow_authorized: false,
+  profile_id: null,
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', next_button_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   max_runtime_seconds: 0, schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
@@ -474,6 +475,7 @@ async function builderPage(id, scraperId, duplicate = false) {
     scraperId = null;
     draft.name = ('Copy of ' + draft.name).slice(0, 100);
     draft.schedule_minutes = 0;
+    draft.profile_id = null;
     draft.workflow_authorized = false;
     draft.api_headers = {};
     draft.api_params = {};
@@ -510,6 +512,7 @@ async function builderPage(id, scraperId, duplicate = false) {
   const pageSettings = () => ({
     start_url: draft.start_url, mode: draft.mode, obey_robots: draft.obey_robots,
     use_proxy: draft.use_proxy, scroll_times: draft.scroll_times, browser: draft.browser,
+    profile_id: draft.mode === 'browser' ? draft.profile_id : null,
     workflow: draft.mode === 'browser' ? draft.workflow : [], workflow_authorized: draft.workflow_authorized,
     api_source: draft.api_source, api_headers: draft.api_headers, api_params: draft.api_params,
     api_embedded_selector: draft.api_embedded_selector, api_method: draft.api_method,
@@ -855,6 +858,22 @@ async function builderPage(id, scraperId, duplicate = false) {
     node.addEventListener('input', () => { draft.browser[key] = Number(node.value); });
     return node;
   }
+  const profileSelect = h('select', { 'aria-label': 'Saved browser session' },
+    h('option', { value: '', text: 'No saved session' }));
+  const profileRow = labeled('Saved browser session', profileSelect, 'Same HTTPS site only. Manage profiles under Browser sessions.');
+  profileSelect.onchange = () => { draft.profile_id = profileSelect.value || null; workflow.invalidate(); };
+  profileSelect.disabled = true;
+  api('/profiles').then(profiles => {
+    for (const profile of profiles) {
+      profileSelect.append(h('option', { value: profile.id, disabled: profile.status !== 'active',
+        text: profile.name + ' · ' + profile.origin + ' · ' + sessionLabels[profile.status] }));
+    }
+    if (draft.profile_id && !profiles.some(profile => profile.id === draft.profile_id)) {
+      profileSelect.append(h('option', { value: draft.profile_id, disabled: true, text: 'Missing profile' }));
+    }
+    profileSelect.value = draft.profile_id || '';
+    profileSelect.disabled = false;
+  }).catch(error => toast(error.message, 'error'));
   const browserSettings = h('details', {}, h('summary', { text: 'Browser settings' }),
     h('div', { class: 'grid' },
       labeled('Navigation timeout in seconds', browserNumber('timeout_seconds', 0, 300),
@@ -876,6 +895,7 @@ async function builderPage(id, scraperId, duplicate = false) {
       apiRequestPanel,
       apiResponse,
       browserSettings,
+      profileRow,
       workflow.panel,
       h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
         practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'),
@@ -1009,6 +1029,7 @@ async function builderPage(id, scraperId, duplicate = false) {
   const nextButton = labeled('JavaScript Next button', input('next_button_selector', { class: 'mono', placeholder: 'button.next' }),
     'For a button that replaces the results in place. Verify the selector before running.');
   function showModeOptions() {
+    profileRow.hidden = draft.mode !== 'browser';
     workflow.panel.hidden = draft.mode !== 'browser';
     browserSettings.hidden = !['auto', 'browser'].includes(draft.mode);
     nextButton.hidden = draft.mode !== 'browser';
@@ -1209,6 +1230,7 @@ const ROUTES = [
   [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
   [/^#\/copy\/(\d+)$/, 'scrapers', (id, source) => builderPage(id, source, true)],
   [/^#\/runs$/, 'runs', runsPage],
+  [/^#\/sessions$/, 'sessions', sessionsPage],
   [/^#\/run\/(\d+)$/, 'runs', runPage],
 ];
 

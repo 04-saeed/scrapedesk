@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
-from app import netguard
+from app import netguard, profiles
 from app.engine import apirequest, details
 from app.engine.api_extract import check_json_path
 from app.engine.extract import check_selector, increment_page
@@ -82,9 +82,12 @@ class PageSource(BaseModel):
     browser: BrowserOptions = Field(default_factory=BrowserOptions)
     workflow: list[Step] = Field(default_factory=list, max_length=20)
     workflow_authorized: bool = False
+    profile_id: str | None = Field(default=None, pattern=profiles.ID)
 
     @model_validator(mode="after")
     def authorized_steps(self):
+        if self.profile_id and (self.mode != "browser" or self.use_proxy or not self.obey_robots):
+            raise ValueError("Sessions require Browser mode, robots.txt and a direct connection")
         if self.workflow and (self.mode != "browser" or not self.workflow_authorized):
             raise ValueError("Use Browser mode and confirm permission for the read-only workflow")
         return self
@@ -283,6 +286,8 @@ class ScraperConfig(PageSource):
         if self.detail_depth > 1 and not self.detail_next_selector:
             raise ValueError("Choose the link to follow from each detail page")
         details.external_origins(self.detail_origins)
+        if self.profile_id and self.detail_origins:
+            raise ValueError("Signed-in runs cannot visit external detail sites")
         if self.detail_fields and not self.detail_link_selector:
             raise ValueError("Detail-page fields need a detail-page link selector")
         return self

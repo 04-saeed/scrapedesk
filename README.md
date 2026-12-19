@@ -182,6 +182,25 @@ when the worker launches and includes waits between requests. The
 dispatcher requests a stop on its next check. Cleanup can take a few
 more seconds. Rows already saved remain available in the stopped run.
 
+## Browser sessions
+
+Use **Browser sessions** to open a separate sign-in window for a site
+you are authorized to use. Supply a profile name and a direct HTTPS
+sign-in URL without query parameters. Complete login and MFA yourself.
+Keep the window open, return to ScrapeDesk and press **Save session**
+within ten minutes. In Browser mode select that profile for the same
+HTTPS origin and keep robots.txt enabled. Use **Sign in again** when a
+session expires. Deleting a profile removes saved access for future runs.
+Stop active runs first. Sign out at the website to revoke access there.
+
+ScrapeDesk encrypts first-party cookies in SQLite using the API key vault.
+Keep the data folder private, especially if it also holds the fallback
+encryption key. A saved cookie is not proof that a site still accepts
+the login. Profiles do not retain local storage, IndexedDB or passwords.
+Sites requiring multiple origins, external identity providers or separate
+asset hosts may not work. Signed-in runs disable proxies, external detail
+origins, AI suggestions and raw worker logs. Only collect permitted fields.
+
 ## Browser workflows
 
 Choose Browser mode and expand **Browser workflow**. Steps run on the
@@ -247,8 +266,8 @@ python -m pytest
 ## What it does not do
 
 - It does not solve or get around CAPTCHAs and bot checks. Such runs end as **Blocked**.
-- It does not log in to websites with a user name and password in a browser (sessions come in a
-  later version). API keys, bearer tokens and Basic logins for APIs are supported.
+- It does not enter passwords for you. Manual sign-in supports first-party cookie sessions.
+  API keys, bearer tokens and Basic logins for APIs are supported.
 - It does not send POST requests that could change data: a POST needs your confirmation, and
   GraphQL mutations are refused.
 - It never accepts a broken HTTPS certificate. There is no setting for it. A site with a bad

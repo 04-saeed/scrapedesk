@@ -125,6 +125,9 @@ class RunBudget:
         self.exceeded = False
         self.on_exceeded = None  # called once, with the message, when the limit is passed
         self.local_guard = None  # worker-local Chromium proxy, set only for Browser mode
+        self.session_cookies = []
+        self.session_values = set()
+        self.session_status = ""
         self.oversize = ""  # why the browser was stopped when ONE response was bigger than MAX_RESPONSE_MB
         self._lock = threading.Lock()
 

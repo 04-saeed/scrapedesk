@@ -13,7 +13,7 @@ from pathlib import Path
 
 from scrapy.crawler import CrawlerProcess
 
-from app import config, db, redact, tls, vault
+from app import config, db, netguard, profiles, redact, tls, vault
 from app.engine import browserguard, guard, proxy
 from app.engine.api_spider import ApiSpider
 from app.engine.spider import ListingSpider, Outcome, crawl_settings
@@ -28,6 +28,15 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
             return
     tls.apply_to_environment()  # which certificate authorities Fast mode trusts (before any connection)
     budget = guard.new_budget()
+    if source.profile_id:
+        try:
+            token, cookies = profiles.for_run(source.profile_id, source.start_url)
+        except profiles.ProfileError as error:
+            outcome.error = str(error)
+            return
+        budget.session_cookies = cookies
+        budget.session_values = {cookie["value"] for cookie in cookies}
+        redact.register(*budget.session_values)
     browser_guard = None
     if source.mode == "browser":
         try:
@@ -35,7 +44,10 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
         except ValueError as problem:
             outcome.error = str(problem)
             return
-        browser_guard = browserguard.GuardProxy(budget, upstream).start()
+        browser_guard = browserguard.GuardProxy(budget, upstream)
+        if source.profile_id:
+            browser_guard.session_origin = netguard.parse_url(source.start_url).origin
+        browser_guard.start()
         budget.local_guard = browser_guard
     try:
         process = CrawlerProcess(crawl_settings(source, fetch_only, browser_guard))
@@ -47,6 +59,21 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
     finally:
         if browser_guard:
             browser_guard.stop()
+    if source.profile_id:
+        if budget.session_status:
+            outcome.page = None
+            outcome.blocked = True
+            outcome.error = outcome.blocked_message = (
+                "The site denied access. Check your permissions." if budget.session_status == "denied"
+                else "Session expired or sign-in required. Reauthenticate in Browser sessions.")
+            try:
+                profiles.mark(token, budget.session_status)
+            except (profiles.ProfileError, vault.VaultError):
+                pass  # deleted or replaced while running
+        elif outcome.error:
+            outcome.error = "The signed-in page failed to load. Check your session and site permissions."
+        if outcome.page:
+            outcome.page = profiles.scrub(outcome.page, budget.session_values)
 
 
 MISSING_KEYS = ("The saved API keys did not reach the scraper. Open the scraper, enter the keys again and "
@@ -87,7 +114,7 @@ def run(run_id: int) -> None:
     try:
         crawl(source, outcome)
     except Exception as error:
-        db.finish_run(run_id, "failed", f"The scraper crashed: {error}")
+        db.finish_run(run_id, "failed", "Signed-in worker stopped." if source.profile_id else f"The scraper crashed: {error}")
         raise
     db.finish_run(run_id, *outcome.verdict())
 
@@ -103,7 +130,10 @@ def fetch(request_file: str, result_file: str) -> None:
         crawl(source, outcome, fetch_only=True, wait_for=request.get("wait_for", ""))
     result = {"page": outcome.page, "error": redact.redact(outcome.error or "") or None, "blocked": outcome.blocked,
               "rate_limited": redact.redact(outcome.rate_limited)}
-    Path(result_file).write_text(json.dumps(result), encoding="utf-8")
+    payload = json.dumps(result)
+    if source.profile_id:
+        payload = vault.seal_profile(payload)
+    Path(result_file).write_text(payload, encoding="utf-8")
 
 
 if __name__ == "__main__":

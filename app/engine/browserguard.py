@@ -112,6 +112,7 @@ class GuardProxy:
     def __init__(self, budget, upstream: Upstream | None = None):
         self.budget = budget
         self.upstream = upstream
+        self.session_origin = None
         self.password = secrets.token_urlsafe(24)
         self.port = 0
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -267,6 +268,8 @@ class GuardProxy:
     async def _tunnel(self, reader, writer, authority: str):
         host, port = split_authority(authority, 443)
         host = netguard.check_endpoint(host, port, None)
+        if self.session_origin and ("https", host, port) != self.session_origin:
+            raise Refused("This signed-in session only permits its own HTTPS origin.", host)
         if self._goes_direct(host, port):
             up_reader, up_writer = await self._connect(host, port)
         else:
@@ -306,6 +309,8 @@ class GuardProxy:
 
     # ------------------------------------------------------------ plain http://
     async def _forward(self, reader, writer, method: str, target: str, headers: list[tuple[str, str]]):
+        if self.session_origin:
+            raise Refused("Signed-in sessions require HTTPS.")
         parts = urlsplit(target)
         if parts.scheme != "http" or not parts.hostname:
             raise Refused("Only http:// and https:// addresses are loaded.")

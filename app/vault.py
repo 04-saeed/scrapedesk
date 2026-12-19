@@ -200,6 +200,13 @@ def encrypt(value: str) -> bytes:
     return _cipher_for(create=True).encrypt(value.encode("utf-8"))
 
 
+def seal_profile(value: str) -> str:
+    """Never replace an inaccessible API key store to create a browser profile."""
+    with _lock:
+        cipher = _cipher_for(create=db.meta_get(KEY_CHECK) is None)
+        return cipher.encrypt(value.encode("utf-8")).decode("ascii")
+
+
 def decrypt(token: bytes | str) -> str:
     try:
         return _cipher_for(create=False).decrypt(token if isinstance(token, bytes) else token.encode()).decode("utf-8")

@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 3A | Cookie sessions after 17bb9aa
+
+Added app/login.py, profiles.py, static/sessions.js and tests/test_profiles.py.
+Updated vault, jobs, models, main, worker, guard, browserguard, browsercap,
+spider, wizard, navigation and README. Encrypted profiles use existing meta
+keys, no schema migration. Manual window, renew, delete, status checks,
+encrypted preview payloads, same-origin guard and session picker. 63 passed
+and 1 Unix-only permission test skipped. Then 32 passed including mock
+HTTPS cookie capture in actual headless Chromium and proxy refusal. No real
+account, headed MFA, SSO or paid service tested. Cookies only. Check actual
+authorized sign-in separately. Next 4D job checkpoints and 3B manual pauses.
+
 ## Phase 3D | Workflow preparation after 186a025
 
 Added engine/workflow.py and static/workflow.js, integrated in models,

@@ -12,7 +12,8 @@ from scrapy.exceptions import CannotResolveHostError, DownloadCancelledError, Do
 from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
-from app import config, db, netguard, processes, tls
+from app import config, db, netguard, processes, profiles, tls
+from app.engine.browsercap import check_session
 from app.engine import button_pages, details, guard, proxy, workflow
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
@@ -224,6 +225,10 @@ class ListingSpider(BaseSpider):
                 meta["detail_origin"] = netguard.parse_url(url).origin
                 meta["playwright_page_methods"].append(
                     PageMethod(button_pages.collect, self.source, self.outcome.run_id))
+            if self.source.profile_id:
+                meta["detail_origin"] = netguard.parse_url(self.source.start_url).origin
+                meta["playwright_page_methods"].insert(0, PageMethod(check_session))
+                meta["playwright_page_methods"].append(PageMethod(check_session))
         return scrapy.Request(url, callback=self.parse, errback=self.on_error, meta=meta)
 
     def build_detail_request(self, url: str, listing_row: dict, listing_url: str, level=1) -> scrapy.Request:
@@ -241,6 +246,8 @@ class ListingSpider(BaseSpider):
             meta["playwright_page_methods"] = [PageMethod("evaluate", DETAIL_PAGE_SCRIPT, {
                 "waitFor": browser_wait_target(wait_for),
             })]
+            if self.source.profile_id:
+                meta["playwright_page_methods"].append(PageMethod(check_session))
         # Our visited set guards repeats. Scrapy silently dropping a duplicate
         # would lose the row reserved for this callback.
         return scrapy.Request(url, callback=self.parse_detail, errback=self.on_detail_error, meta=meta,
@@ -252,7 +259,8 @@ class ListingSpider(BaseSpider):
         if self.outcome.rows >= self.source.max_items:
             return None
         self.outcome.rows += 1
-        return {**row, "source_url": source_url, "scraped_at": db.now()}
+        record = {**row, "source_url": source_url, "scraped_at": db.now()}
+        return profiles.scrub(record, guard.BUDGET.session_values) if self.source.profile_id else record
 
     def wants_detail_page(self, detail_url: str, listing_url: str) -> bool:
         if not detail_url or detail_url in self.visited or detail_url == listing_url:
@@ -296,7 +304,8 @@ class ListingSpider(BaseSpider):
             return
 
         if self.source.mode == "browser" and self.source.next_button_selector:
-            batches = response.meta["playwright_page_methods"][-1].result
+            batches = next(pm.result for pm in response.meta["playwright_page_methods"]
+                           if pm.method is button_pages.collect)
             self.outcome.pages = len(batches.pages)
             self.outcome.blocked = batches.blocked
             if batches.blocked:
@@ -455,6 +464,8 @@ def crawl_settings(source, fetch_only: bool, browser_guard=None) -> dict:
         timeout = min(browser.timeout_seconds or config.REQUEST_TIMEOUT, config.REQUEST_TIMEOUT)
         settings["DOWNLOAD_HANDLERS"].update({"http": handler, "https": handler})
         settings.update({
+            "PLAYWRIGHT_CONTEXTS": {"default": {"service_workers": "block"}} if source.profile_id else {},
+            "LOG_ENABLED": not source.profile_id,
             # Chromium's only way out is the guard proxy; it adds the proxy-service login itself,
             # so the browser never sees that password.
             "PLAYWRIGHT_LAUNCH_OPTIONS": {
