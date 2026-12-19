@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## 2026-12-19 | Phase 2D page-number override
+
+After ddb6d41, added html_page_param to app/models.py, app/static/app.js,
+app/engine/extract.py and spider.py. Documented in README.md. Existing
+configs default to link detection with no migration. 44 tests passed
+(test_page_parameter, test_engine, test_spider), including a Windows
+worker run with two pages and 12 rows and a Chromium edit-screen check.
+Full baseline suite still running with at least one failure. Diagnose
+before release. JS-only Next and remaining 2B/2C work still open.
+
 ## 2026-12-19 | Phase 2E / 3B rate limits
 
 After 15ce07c, app/engine/ratelimit.py handles non-ASCII numeric headers

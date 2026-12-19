@@ -13,7 +13,8 @@ from scrapy_playwright.page import PageMethod
 
 from app import config, db, netguard, processes, tls
 from app.engine import guard, proxy
-from app.engine.extract import NOT_FOUND, extract_rows, extract_rows_with_links, find_next_url, is_xpath, looks_like_challenge
+from app.engine.extract import (NOT_FOUND, extract_rows, extract_rows_with_links, find_next_url,
+                                increment_page, is_xpath, looks_like_challenge)
 
 # Shared by both page scripts below: wait for content to settle after it changes.
 PAGE_HELPERS = """
@@ -291,7 +292,14 @@ class ListingSpider(BaseSpider):
             self.logger.info("The next page looks identical to this one - stopping pagination.")
             return
         if self.outcome.pages < self.source.max_pages:
-            next_url = find_next_url(response.text, response.url, self.source.next_selector)
+            if self.source.html_page_param:
+                try:
+                    next_url = increment_page(response.url, self.source.html_page_param)
+                except ValueError as error:
+                    self.outcome.error = str(error)
+                    return
+            else:
+                next_url = find_next_url(response.text, response.url, self.source.next_selector)
             same_site = next_url and urlsplit(next_url).hostname == urlsplit(response.url).hostname
             if same_site and next_url not in self.visited:
                 yield self.build_request(next_url)

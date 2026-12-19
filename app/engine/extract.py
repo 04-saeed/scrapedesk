@@ -6,7 +6,7 @@ Selectors are CSS by default. A selector starting with "/", "./" or "(" is XPath
 
 import re
 from collections import namedtuple
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, unquote_plus, urljoin, urlsplit
 
 import phonenumbers
 from parsel import Selector
@@ -191,6 +191,25 @@ def extract_rows(html: str, url: str, item_selector: str, rules) -> list[dict]:
 
 PAGE_PARAM_RE = re.compile(r"[?&](page|p|pg|pagenum|page_number)=(\d+)", re.I)
 TRAILING_NUM_RE = re.compile(r"/(\d+)/?$")
+
+
+def increment_page(url: str, name: str) -> str:
+    """Increment one query value without re-encoding filters or changing the host."""
+    parts = urlsplit(url)
+    fields = parts.query.split("&") if parts.query else []
+    found = False
+    for index, field in enumerate(fields):
+        key, _, value = field.partition("=")
+        if unquote_plus(key) != name:
+            continue
+        number = unquote_plus(value)
+        if found or not re.fullmatch(r"[0-9]{1,12}", number):
+            raise ValueError("Use a single page parameter with a whole number of up to 12 digits")
+        fields[index] = f"{key}={int(number) + 1}"
+        found = True
+    if not found:
+        fields.append(f"{name}=2")
+    return parts._replace(query="&".join(fields), fragment="").geturl()
 
 
 def _current_page_number(url: str) -> int:

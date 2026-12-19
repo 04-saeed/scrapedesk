@@ -117,6 +117,15 @@ keep it, or type a new one. `SECRET_STORE` in `.env` chooses where the key lives
 request may take (see the "Limits and safety" part of `.env.example`). The defaults are
 fine for most sites.
 
+## Paging by number
+
+If a listing uses addresses like `?page=2` without a Next link, enter
+`page` in **Page number parameter** under **How to run it**. Leave the
+Next and Load More selectors empty. The first address counts as page 1
+unless it includes a number for that parameter. Other filters stay in
+the address. Set a page limit because the site may return an error after
+its last page. Leave the parameter blank for automatic link detection.
+
 ## Tests
 
 ```

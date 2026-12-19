@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### HTML pagination
+
+- Added an optional page-number query parameter for listings without links.
+  Other query filters are preserved and ambiguous page values are rejected.
+
 ### Rate limits
 
 - Handle malformed and extremely large Retry-After values without crashing.

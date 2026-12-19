@@ -308,7 +308,7 @@ async function runsPage(id) {
 const newDraft = () => ({
   name: '', start_url: '', mode: 'auto', obey_robots: true, use_proxy: false, scroll_times: 0,
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
-  next_selector: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
+  next_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
   api_source: 'response', api_headers: {}, api_params: {}, api_item_path: '',
   api_fields: [{ name: 'title', path: '' }], api_pagination: 'none', api_page_param: 'page',
@@ -594,7 +594,7 @@ async function builderPage(id, scraperId) {
         controls[`mode_${result.engine.mode}`].checked = true;
         showModeOptions();
       }
-      if (result.load_more_selector && !draft.load_more_selector) {
+      if (result.load_more_selector && !draft.load_more_selector && !draft.html_page_param) {
         draft.load_more_selector = result.load_more_selector;
         controls.load_more_selector.value = result.load_more_selector;
       }
@@ -622,6 +622,8 @@ async function builderPage(id, scraperId) {
       controls.start_url.value = draft.start_url;
       controls.name.value = draft.name;
       controls.load_more_selector.value = loadMore;
+      controls.html_page_param.value = draft.html_page_param = '';
+      controls.next_selector.value = '';
       controls[`mode_${mode}`].checked = true;
       showModeOptions();
       findData();
@@ -902,7 +904,10 @@ async function builderPage(id, scraperId) {
 
   // Step 3: how to run
   const loadMore = labeled('“Load more” button selector', input('load_more_selector', { class: 'mono', placeholder: 'button.load-more' }), 'Clicked until it disappears or the page limit is reached');
+  const pageParameter = labeled('Page number parameter', input('html_page_param', { class: 'mono', maxlength: 60, placeholder: 'e.g. page' }),
+    'For ?page=2 enter page. Starts at 1 unless the address gives a number. Leave blank to follow links.');
   function showModeOptions() {
+    pageParameter.hidden = draft.mode === 'api';
     loadMore.hidden = draft.mode !== 'browser';
     htmlFieldsSection.hidden = draft.mode === 'api';
     apiFieldsSection.hidden = draft.mode !== 'api';
@@ -938,7 +943,7 @@ async function builderPage(id, scraperId) {
         labeled('Repeat', schedule, 'Runs only while ScrapeDesk is open'),
         labeled('Compare runs by', keySelect, 'The column that identifies one item'),
         labeled('“Next page” selector', input('next_selector', { class: 'mono', placeholder: 'leave empty to find it' })),
-        loadMore),
+        pageParameter, loadMore),
       h('div', { class: 'actions' }, saveRunButton, saveButton)));
 
   showModeOptions();
