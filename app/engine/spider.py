@@ -42,7 +42,8 @@ async ({waitFor, scrolls, loadMore, clicks}) => {
   }
   for (let i = 0; loadMore && i < clicks; i++) {
     const button = find(loadMore);
-    if (!button || button.disabled || button.offsetParent === null) break;
+    if (!button || button.disabled || button.offsetParent === null ||
+        button.closest(':disabled, [disabled], [inert], [aria-disabled="true" i], .disabled, .is-disabled')) break;
     button.click();
     await settle();
   }

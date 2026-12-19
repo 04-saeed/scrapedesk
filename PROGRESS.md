@@ -1,5 +1,29 @@
 # ScrapeDesk - PROGRESS
 
+## 2026-12-19 | Phase 2 recovery and 2D pagination
+
+Base f90e36d on feature/scrapedesk-v2. See git log -1 for latest commit.
+AGENTS.md and CODEX_CONTINUATION.md capture current instructions. No
+CONTINUATION_PLAN.md or stash. Preserve untracked _smoke_check.py.
+Read-only SQLite 3.50.4 integrity_check returned ok and foreign_key_check
+found zero violations. No migration. Intermittent cloud issue unresolved.
+
+Defer 2F pending recovery. No local Data file UI, CSV/Excel/JSON/XML/ZIP/PDF
+import pipeline, import previews, mapping, filtering/sorting or corresponding
+import tests found. Existing API JSON, exports, worker-related tests,
+API end-to-end and browser tests predate the reported cloud work. Cannot
+identify cloud-only test deltas, 1,385 passes or remaining failure without
+that revision. Do not access Claude's private environment or duplicate 2F.
+
+Installed requirements-dev.txt in .venv after missing graphql blocked
+collection. Full suite underway with isolated server. app/engine/extract.py
+and spider.py now skip disabled links and Load More controls. 38 tests
+passed in tests/test_engine.py and test_spider.py including Chromium.
+Next check suite results, URL page parameters and JS Next. 2B, 2C,
+2F and phases 3-7 remain open. Older entries below are historical.
+
+## Previous handoff
+
 Last updated: 2026-12-17, at the end of milestone 2E (API and JSON) and of the certificate work that finishes the security items of 2A.
 
 On 2026-12-17 the user approved working through every remaining milestone without waiting for approval after each one ("Full Development Authorization"). **Pushing to GitHub and merging into `main` still need the user's approval**, and nothing has been pushed.

@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Pagination controls
+
+- Skip disabled Next and numbered links, including manual selections.
+- Stop clicking Load More when the page disables the control or its container.
+
 ### API and JSON, milestone 2E
 
 Added

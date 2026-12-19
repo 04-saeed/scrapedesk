@@ -77,6 +77,17 @@ def test_extract_rows_with_links_pairs_each_item_with_its_detail_link():
     assert [row["name"] for row, _ in pairs] == ["Alpha", "Beta", "No link here"]
 
 
+def test_disabled_pagination_controls():
+    url = "https://shop.test/list"
+    for marker in ('disabled', 'inert', 'aria-disabled="TRUE"', 'class="next disabled"', 'class="is-disabled"'):
+        html = f'<li {marker}><a rel="next" href="?page=2">Next</a></li>'
+        for selector in ("", "li", "a", "a::attr(href)", "//a/@href"):
+            assert find_next_url(html, url, selector) == ""
+        assert find_next_url(f'<a {marker} href="?page=2">2</a>', url) == ""
+    html += '<a aria-disabled="false" href="?page=2">Next</a>'
+    assert find_next_url(html, url) == url + "?page=2"
+
+
 def test_finds_the_next_page():
     assert find_next_url(PAGE, "https://shop.test/list") == "https://shop.test/list?page=2"
     assert find_next_url(PAGE, "https://shop.test/list", "li.next") == "https://shop.test/list?page=2"

@@ -106,3 +106,19 @@ def test_parse_keeps_paginating_when_content_actually_changes(monkeypatch):
     results = list(s.parse(second))
 
     assert sum(isinstance(r, scrapy.Request) for r in results) == 1
+
+def test_load_more_stops_when_parent_becomes_disabled():
+    from playwright.sync_api import sync_playwright
+    from app.engine.spider import PAGE_SCRIPT
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content("""<div aria-disabled="false"><button
+                onclick="this.textContent += '!'; this.parentNode.setAttribute('aria-disabled', 'true')"
+                >More</button></div>""")
+            page.evaluate(PAGE_SCRIPT, {"loadMore": "button", "clicks": 3})
+            assert page.locator("button").inner_text() == "More!"
+        finally:
+            browser.close()

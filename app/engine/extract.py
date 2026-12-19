@@ -217,6 +217,15 @@ def find_next_url(html: str, url: str, next_selector: str = "") -> str:
     a rel="next" link, a "Next" button, or numbered page links (?page=N, /page/N)."""
     page = Selector(text=html)
     base_url = base_of(page, url)
+    # Keep element positions intact for manual selectors, including ::attr(href)
+    # and XPath /@href. Ignore disabled controls in all automatic paths too.
+    for control in page.css("[disabled], [inert], [aria-disabled], .disabled, .is-disabled"):
+        node = control.root
+        if ("disabled" in node.attrib or "inert" in node.attrib
+                or node.get("aria-disabled", "").strip().lower() == "true"
+                or {"disabled", "is-disabled"}.intersection(node.get("class", "").split())):
+            for link in node.iter("a", "link"):
+                link.attrib.pop("href", None)
     if next_selector:
         for match in select(page, next_selector):
             element = match.root
