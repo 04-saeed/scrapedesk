@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Multi-level details
+
+- Follow up to three detail levels, cap detail requests and preserve earlier values.
+- Check exact permitted origins in preview and runs, including browser redirects.
+
 ### Windows fixes
 
 - Wait for workers that already reported completion before removing their logs.

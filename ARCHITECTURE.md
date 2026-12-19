@@ -100,7 +100,12 @@ to the report.
 ## Limitations and future work
 
 - No login support, and no CAPTCHA handling by design.
-- Detail pages are not followed (only the list itself). A second level is a natural next step.
+- Detail extraction follows one link per level for up to three levels.
+  The listing worker and preview share scope and merge rules in
+  `app/engine/details.py`. HTTP middleware checks redirect origins.
+  Browser detail pages also intercept document navigations through CDP.
+  Subresources still pass through the network guard. Different field
+  sets for each level and branching detail paths are not supported.
 - One user, one computer. Multi-user use would need accounts and a job queue such as Celery.
 - Possible additions: email or Telegram alerts on changes, charts of a value over time,
   importing and exporting scraper settings.

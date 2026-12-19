@@ -310,6 +310,7 @@ const newDraft = () => ({
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   max_runtime_seconds: 0, schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
+  detail_next_selector: '', detail_origins: '', max_detail_pages: 0,
   api_source: 'response', api_headers: {}, api_params: {}, api_item_path: '',
   api_fields: [{ name: 'title', path: '' }], api_pagination: 'none', api_page_param: 'page',
   api_page_size: 20, api_cursor_path: '', api_page_in: 'query', api_embedded_selector: '',
@@ -866,13 +867,30 @@ async function builderPage(id, scraperId) {
   detailLinkInput.addEventListener('input', () => { draft.detail_link_selector = detailLinkInput.value.trim(); });
   const detailEnabled = h('input', { type: 'checkbox' });
   detailEnabled.checked = !!draft.detail_depth;
+  const depth = h('select', {}, ...[1, 2, 3].map(n => h('option', { value: n, text: String(n) })));
+  depth.value = String(draft.detail_depth || 1);
+  const nextDetail = labeled('Link on each detail page', input('detail_next_selector', { class: 'mono' }),
+    'Follow the first matching link. Missing fields keep their earlier values.');
+  depth.addEventListener('change', () => {
+    draft.detail_depth = Number(depth.value);
+    showDetailOptions();
+  });
   const detailBody = h('div', { class: 'step-body' },
     labeled('Detail-page link selector', detailLinkInput, 'Found inside each item above - often the same selector as its title link'),
+    h('div', { class: 'grid' },
+      labeled('Detail levels', depth), nextDetail,
+      labeled('Detail page limit per run', input('max_detail_pages', { type: 'number', min: 0, max: 100000 }),
+        '0 uses only the row, depth and run limits.'),
+      labeled('Authorized external origins', input('detail_origins', { placeholder: 'https://catalog.example' }),
+        'Leave blank for the original site only. Separate authorized HTTPS origins with commas.')),
     detailFieldsEditor.node,
     h('button', { class: 'btn small', type: 'button', text: 'Add detail column', onclick: () => detailFieldsEditor.add() }));
-  function showDetailOptions() { detailBody.hidden = !detailEnabled.checked; }
+  function showDetailOptions() {
+    detailBody.hidden = !detailEnabled.checked;
+    nextDetail.hidden = Number(depth.value) === 1;
+  }
   detailEnabled.addEventListener('change', () => {
-    draft.detail_depth = detailEnabled.checked ? 1 : 0;
+    draft.detail_depth = detailEnabled.checked ? Number(depth.value) : 0;
     if (detailEnabled.checked && !draft.detail_link_selector) {
       const likelyLink = draft.fields.find(f => f.type === 'link');
       if (likelyLink) { draft.detail_link_selector = likelyLink.selector; detailLinkInput.value = likelyLink.selector; }

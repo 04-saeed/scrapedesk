@@ -12,8 +12,8 @@ from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
 from app import config, db, netguard, processes, tls
-from app.engine import guard, proxy
-from app.engine.extract import (NOT_FOUND, extract_rows, extract_rows_with_links, find_next_url,
+from app.engine import details, guard, proxy
+from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
 
 # Shared by both page scripts below: wait for content to settle after it changes.
@@ -189,12 +189,17 @@ class ListingSpider(BaseSpider):
         super().__init__(source, outcome, fetch_only, **kwargs)
         self.wait_for = wait_for or getattr(source, "item_selector", "")
         self.last_page_signature: str | None = None
+        self.detail_origins = details.external_origins(getattr(source, "detail_origins", ""))
+        self.detail_count = 0
+        self.pending_rows = 0
 
     async def start(self):
         yield self.build_request(self.source.start_url)
 
     def build_request(self, url: str) -> scrapy.Request:
         meta = {}
+        if getattr(self.source, "restrict_redirects_to_origin", False):
+            meta["detail_origin"] = netguard.parse_url(url).origin
         if self.source.mode == "browser":
             load_more = getattr(self.source, "load_more_selector", "")
             clicks = max(getattr(self.source, "max_pages", 1) - 1, 0)
@@ -209,18 +214,25 @@ class ListingSpider(BaseSpider):
             })]
         return scrapy.Request(url, callback=self.parse, errback=self.on_error, meta=meta)
 
-    def build_detail_request(self, url: str, listing_row: dict, listing_url: str) -> scrapy.Request:
-        meta = {"listing_row": listing_row, "listing_url": listing_url}
+    def build_detail_request(self, url: str, listing_row: dict, listing_url: str, level=1) -> scrapy.Request:
+        self.detail_count += 1
+        self.visited.add(url)
+        meta = {"listing_row": listing_row, "listing_url": listing_url, "detail_level": level,
+                "detail_origin": netguard.parse_url(url).origin, "referrer_policy": "no-referrer"}
         if self.source.mode == "browser":
             detail_fields = getattr(self.source, "detail_fields", [])
-            wait_for = detail_fields[0].selector if detail_fields else ""
+            wait_for = self.source.detail_next_selector if level < self.source.detail_depth else (
+                detail_fields[0].selector if detail_fields else "")
             meta["playwright"] = True
             meta["playwright_page_init_callback"] = WATCH_PAGE
             meta["playwright_page_goto_kwargs"] = {"wait_until": "domcontentloaded"}
             meta["playwright_page_methods"] = [PageMethod("evaluate", DETAIL_PAGE_SCRIPT, {
                 "waitFor": browser_wait_target(wait_for),
             })]
-        return scrapy.Request(url, callback=self.parse_detail, errback=self.on_detail_error, meta=meta)
+        # Our visited set guards repeats. Scrapy silently dropping a duplicate
+        # would lose the row reserved for this callback.
+        return scrapy.Request(url, callback=self.parse_detail, errback=self.on_detail_error, meta=meta,
+                              dont_filter=True)
 
     def emit_row(self, row: dict, source_url: str) -> dict | None:
         """Stamp a finished record with where it came from and when, and count it
@@ -233,7 +245,14 @@ class ListingSpider(BaseSpider):
     def wants_detail_page(self, detail_url: str, listing_url: str) -> bool:
         if not detail_url or detail_url in self.visited or detail_url == listing_url:
             return False
-        return urlsplit(detail_url).hostname == urlsplit(listing_url).hostname
+        limit = getattr(self.source, "max_detail_pages", 0)
+        try:
+            netguard.check_url(detail_url)
+        except netguard.BlockedDestination as problem:
+            self.logger.warning("Skipped a detail link: %s", problem.message)
+            return False
+        return (not limit or self.detail_count < limit) and details.permitted(
+            detail_url, self.source.start_url, self.detail_origins)
 
     def repeats_previous_page(self, pairs) -> bool:
         """True if this page's rows are identical to the page before it - a sign
@@ -276,10 +295,11 @@ class ListingSpider(BaseSpider):
         repeated_page = self.repeats_previous_page(pairs)
 
         for row, detail_url in pairs:
-            if self.outcome.rows >= self.source.max_items:
+            if self.outcome.rows + self.pending_rows >= self.source.max_items:
                 return
+            detail_url = details.clean_link(detail_url)
             if self.wants_detail_page(detail_url, response.url):
-                self.visited.add(detail_url)
+                self.pending_rows += 1
                 yield self.build_detail_request(detail_url, row, response.url)
                 continue
             finished = self.emit_row(row, response.url)
@@ -291,7 +311,7 @@ class ListingSpider(BaseSpider):
         if repeated_page:
             self.logger.info("The next page looks identical to this one - stopping pagination.")
             return
-        if self.outcome.pages < self.source.max_pages:
+        if self.outcome.pages < self.source.max_pages and self.outcome.rows + self.pending_rows < self.source.max_items:
             if self.source.html_page_param:
                 try:
                     next_url = increment_page(response.url, self.source.html_page_param)
@@ -305,17 +325,23 @@ class ListingSpider(BaseSpider):
                 yield self.build_request(next_url)
 
     def parse_detail(self, response):
+        self.pending_rows = max(0, self.pending_rows - 1)
         self.visited.add(response.url)
         listing_row, listing_url = response.meta["listing_row"], response.meta["listing_url"]
-        if not hasattr(response, "text") or response.status >= 400:
+        if (not hasattr(response, "text") or response.status >= 400 or looks_like_challenge(response.text)
+                or not details.permitted(response.url, self.source.start_url, self.detail_origins)):
             # The detail page didn't load, but the listing already had something -
             # keep that rather than losing the record entirely.
             finished = self.emit_row(listing_row, listing_url)
             if finished:
                 yield finished
             return
-        detail_rows = extract_rows(response.text, response.url, "", self.source.detail_fields)
-        merged = {**listing_row, **(detail_rows[0] if detail_rows else {})}
+        level = response.meta.get("detail_level", 1)
+        merged, link = details.merge(response.text, response.url, listing_row, self.source, level)
+        if self.wants_detail_page(link, response.url):
+            self.pending_rows += 1
+            yield self.build_detail_request(link, merged, response.url, level + 1)
+            return
         finished = self.emit_row(merged, response.url)
         if finished:
             yield finished
@@ -323,7 +349,8 @@ class ListingSpider(BaseSpider):
     def on_detail_error(self, failure):
         """A single detail page failing (dead link, one-off block) shouldn't end the
         whole run - fall back to the listing's own data for that one record."""
-        self.logger.warning("Detail page failed: %s", failure.value)
+        self.pending_rows = max(0, self.pending_rows - 1)
+        self.logger.warning("Detail page failed (%s). Keeping collected fields.", type(failure.value).__name__)
         listing_row, listing_url = failure.request.meta["listing_row"], failure.request.meta["listing_url"]
         finished = self.emit_row(listing_row, listing_url)
         if finished:

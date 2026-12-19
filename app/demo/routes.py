@@ -260,8 +260,17 @@ def business_detail(identifier: int):
         "@context": "https://schema.org", "@type": "LocalBusiness", "name": match["name"],
         "telephone": match["phone"], "email": match["email"], "address": match["address"],
     })
+    body += f'<a class="location" href="/demo/directory/{identifier}/location">Location</a>'
     body += f'<script type="application/ld+json">{json_ld}</script>'
     return page(escape(match["name"]), body)
+
+
+@router.get("/demo/directory/{identifier}/location")
+def business_location(identifier: int):
+    match = next((b for b in BUSINESSES if b["id"] == identifier), None)
+    if not match:
+        return PlainTextResponse("Not found", status_code=404)
+    return page("Location", f'<p class="city">{escape(match["city"])}</p>')
 
 
 # ---- A small JSON API, for testing REST/JSON extraction. The listing demo data

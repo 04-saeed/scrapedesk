@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from app import netguard
-from app.engine import apirequest
+from app.engine import apirequest, details
 from app.engine.api_extract import check_json_path
 from app.engine.extract import check_selector, increment_page
 
@@ -68,6 +68,7 @@ class PageSource(BaseModel):
     mode: Literal["http", "browser", "auto", "api"] = "auto"
     obey_robots: bool = True
     use_proxy: bool = False
+    restrict_redirects_to_origin: bool = False
     scroll_times: int = Field(default=0, ge=0, le=50)
     # API mode: a REST/JSON source needs these to even make the request.
     # response = the body of the reply; json_ld = the JSON-LD block of a page; embedded = JSON inside a <script> tag
@@ -183,7 +184,10 @@ class ScraperConfig(PageSource):
     # Deep scraping: follow each item's own link to a detail page and merge its fields in.
     detail_link_selector: str = Field(default="", max_length=500)
     detail_fields: list[FieldRule] = Field(default_factory=list, max_length=40)
-    detail_depth: int = Field(default=0, ge=0, le=1)  # 0 = off, 1 = follow one hop to the detail page
+    detail_depth: int = Field(default=0, ge=0, le=3)
+    detail_next_selector: str = Field(default="", max_length=500)
+    detail_origins: str = Field(default="", max_length=1000)
+    max_detail_pages: int = Field(default=0, ge=0, le=100000)
     # API/JSON mode - required instead of item_selector/fields when mode == "api".
     api_item_path: str = Field(default="", max_length=300)
     api_fields: list[JsonFieldRule] = Field(default_factory=list, max_length=40)
@@ -197,7 +201,7 @@ class ScraperConfig(PageSource):
     # as soon as it is false, instead of asking for one more page that comes back empty.
     api_continue_path: str = Field(default="", max_length=300)
 
-    @field_validator("item_selector", "next_selector", "detail_link_selector")
+    @field_validator("item_selector", "next_selector", "detail_link_selector", "detail_next_selector")
     @classmethod
     def valid_selector(cls, value):
         check_selector(value)
@@ -251,6 +255,9 @@ class ScraperConfig(PageSource):
             raise ValueError("Scheduled runs must be at least 15 minutes apart")
         if self.detail_depth and not self.detail_link_selector:
             raise ValueError("Set a detail-page link selector, or turn crawl depth back to 0")
+        if self.detail_depth > 1 and not self.detail_next_selector:
+            raise ValueError("Choose the link to follow from each detail page")
+        details.external_origins(self.detail_origins)
         if self.detail_fields and not self.detail_link_selector:
             raise ValueError("Detail-page fields need a detail-page link selector")
         return self

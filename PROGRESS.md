@@ -1,5 +1,18 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 2B | Multi-level detail extraction after 973f8ab
+
+Added one to three hops, exact HTTPS permissions, detail limits, pending
+row accounting and nonempty merges. Updated engine details/extract/spider,
+guard/browsercap/worker, jobs, models, main, app.js, demo routes, README
+and architecture. tests/test_details.py plus extraction, spider, network
+and integration regressions passed 60/60. Chromium initially rejected the
+guard proxy. Fixed local challenge handling and verified redirect refusal
+and no proxy login forwarded to the test site. Local fixtures only.
+No migration, dependencies or user action. Shared field set across levels.
+Next 2C Smart JSON and navigation guidance. 2F recovery hold unchanged.
+Use git log -1 for the checkpoint commit.
+
 ## 2026-12-19 | Current checkpoint, Phase 2A Windows verification
 
 After 64b2145, fixed Windows log lifetime in app/main.py and byte-stable

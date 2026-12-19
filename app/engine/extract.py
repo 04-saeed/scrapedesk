@@ -89,8 +89,11 @@ def safe_url(base_url: str, value: str) -> str:
     """Make a link absolute, keeping only http and https addresses."""
     if not value:
         return ""
-    absolute = urljoin(base_url, value.strip())
-    return absolute if urlsplit(absolute).scheme in ("http", "https") else ""
+    try:
+        absolute = urljoin(base_url, value.strip())
+        return absolute if urlsplit(absolute).scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
 
 
 def _first(element, tag: str, attribute: str):
@@ -163,6 +166,10 @@ def extract_value(item: Selector, rule, base_url: str) -> str:
     return element.get(rule.attribute, "").strip()
 
 
+def first_link(page: Selector, selector: str, base_url: str) -> str:
+    return extract_value(page, _Rule(selector, "link", ""), base_url)
+
+
 def base_of(page: Selector, url: str) -> str:
     base = page.css("base::attr(href)").get()
     return urljoin(url, base) if base else url
@@ -174,13 +181,12 @@ def extract_rows_with_links(html: str, url: str, item_selector: str, rules,
     (or "" if link_selector is empty or doesn't match). Used for deep scraping."""
     page = Selector(text=html)
     base_url = base_of(page, url)
-    link_rule = _Rule(link_selector, "link", "") if link_selector else None
     results = []
     for item in select(page, item_selector):
         row = {rule.name: extract_value(item, rule, base_url) for rule in rules}
         if not any(row.values()):
             continue
-        link = extract_value(item, link_rule, base_url) if link_rule else ""
+        link = first_link(item, link_selector, base_url) if link_selector else ""
         results.append((row, link))
     return results
 

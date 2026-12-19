@@ -23,9 +23,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, compare, config, db, export, redact, vault
 from app.demo.routes import router as demo_router
-from app.engine import ai, api_extract, smart
+from app.engine import ai, api_extract, details, smart
 from app.engine.detect import detect, find_load_more
-from app.engine.extract import extract_rows, extract_rows_with_links
+from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
 from app.jobs import Dispatcher, FetchError, fetch_page
 from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
 
@@ -159,8 +159,8 @@ def output_columns(cfg: dict) -> list[str]:
     mode, the JSON fields), any detail-page fields, then the two fields
     ScrapeDesk stamps on every row."""
     own_fields = cfg["fields"] if cfg.get("mode") != "api" else cfg.get("api_fields", [])
-    return ([f["name"] for f in own_fields] + [f["name"] for f in cfg.get("detail_fields", [])]
-            + ["source_url", "scraped_at"])
+    names = [f["name"] for f in own_fields] + [f["name"] for f in cfg.get("detail_fields", [])]
+    return list(dict.fromkeys(names)) + ["source_url", "scraped_at"]
 
 
 # ---------------------------------------------------------------- overview
@@ -290,17 +290,30 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
     pairs = extract_rows_with_links(page["html"], page["url"], settings.item_selector, settings.fields, link_selector)
     rows = [row for row, _ in pairs]
     if settings.detail_depth and settings.detail_fields:
-        wait_for = settings.detail_fields[0].selector
+        origins = details.external_origins(settings.detail_origins)
+        visited = {details.clean_link(page["url"])}
+        remaining = settings.max_detail_pages or PREVIEW_DETAIL_LIMIT * settings.detail_depth
         for index, (row, detail_url) in enumerate(pairs[:PREVIEW_DETAIL_LIMIT]):
-            if not detail_url:
-                continue
-            try:
-                detail_page = load(PageSource(start_url=detail_url, mode=settings.mode,
-                                               obey_robots=settings.obey_robots, use_proxy=settings.use_proxy), wait_for)
-            except (HTTPException, ValidationError):  # a link the page offers may not be loadable at all
-                continue  # keep the listing-only row rather than failing the whole preview
-            detail_rows = extract_rows(detail_page["html"], detail_page["url"], "", settings.detail_fields)
-            rows[index] = {**row, **(detail_rows[0] if detail_rows else {})}
+            for level in range(1, settings.detail_depth + 1):
+                detail_url = details.clean_link(detail_url)
+                if (not remaining or not detail_url or detail_url in visited
+                        or not details.permitted(detail_url, settings.start_url, origins)):
+                    break
+                visited.add(detail_url)
+                remaining -= 1
+                wait_for = (settings.detail_next_selector if level < settings.detail_depth
+                            else settings.detail_fields[0].selector)
+                try:
+                    result = load(PageSource(start_url=detail_url, mode=settings.mode,
+                                             restrict_redirects_to_origin=True,
+                                             obey_robots=settings.obey_robots, use_proxy=settings.use_proxy), wait_for)
+                except (HTTPException, ValidationError):
+                    break
+                if (result.get("status", 200) >= 400 or looks_like_challenge(result["html"])
+                        or not details.permitted(result["url"], detail_url, set())):
+                    break
+                visited.add(details.clean_link(result["url"]))
+                rows[index], detail_url = details.merge(result["html"], result["url"], rows[index], settings, level)
     return {"count": len(rows), "rows": rows[:10],
             "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0}
 

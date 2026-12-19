@@ -117,6 +117,34 @@ keep it, or type a new one. `SECRET_STORE` in `.env` chooses where the key lives
 request may take (see the "Limits and safety" part of `.env.example`). The defaults are
 fine for most sites.
 
+## Following detail links
+
+In the wizard, enable **Also open each item’s own page**. Choose the
+link inside a listing card, then add columns for the detail pages.
+For the practice directory at `/demo/directory`, try these settings.
+
+| Setting | Value |
+|---|---|
+| Item selector | `article.listing` |
+| Listing name | `h3` |
+| Detail-page link selector | `h3 a` |
+| Detail levels | 2 |
+| Link on each detail page | `a.location` |
+| Detail email | `a[href^="mailto"]` |
+| Detail city | `.city` |
+
+The first link selects one detail page per listing. At levels two and
+three, the first matching link on the previous page continues the chain.
+The same detail columns are checked at every level. A later nonempty
+value replaces an earlier one. A missing link or failed detail request
+keeps fields already collected. Test previews follow up to three listings.
+
+By default links must use the starting scheme, hostname and port. Enter
+only exact external HTTPS origins you have permission to visit. A redirect
+cannot move a detail document to another origin, even another approved one.
+The detail page limit counts selected detail links across all listings,
+separately from the listing page limit. Set a time limit for slow sites.
+
 ## Limiting a run
 
 In **How to run it**, set **Time limit in seconds** from 1 to 604800

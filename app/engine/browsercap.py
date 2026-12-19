@@ -8,8 +8,8 @@ MAX_RUN_MB uses) and it cannot tell where one response ends and the next begins.
 Chromium itself can: through its DevTools protocol it reports every response as it arrives, already
 decrypted and decompressed, request by request. This module listens to that report. When one response
 passes the limit - or announces in its headers that it will - the page is closed, which cancels every
-transfer that belongs to it, and the person is told why. Nothing is intercepted, changed or slowed down:
-the browser is only watched.
+transfer that belongs to it, and the person is told why. A separate detail-page
+check intercepts document navigation to enforce the selected origin.
 
 What is and is not covered (the same for HTTP and HTTPS):
 
@@ -126,6 +126,45 @@ def watch_new_windows(context, report) -> None:
     context.on("page", opened)
 
 
+async def restrict_documents(page, origin) -> None:
+    """Check document requests including Chromium's internal redirects before sending."""
+    session = await page.context.new_cdp_session(page)
+
+    async def paused(event):
+        try:
+            allowed = netguard.parse_url(event["request"]["url"]).origin == origin
+        except netguard.BlockedDestination:
+            allowed = False
+        params = {"requestId": event["requestId"]}
+        if not allowed:
+            params["errorReason"] = "BlockedByClient"
+        try:
+            await session.send("Fetch.continueRequest" if allowed else "Fetch.failRequest", params)
+        except Exception:
+            if not page.is_closed():
+                await page.close(run_before_unload=False)
+
+    # Intercepting documents also takes over Chromium's proxy challenge.
+    # Only the worker's ephemeral local proxy may receive that login.
+    attempted = set()
+
+    async def authenticate(event):
+        challenge = event["authChallenge"]
+        login = guard.BUDGET.local_guard.browser_settings
+        key = event["requestId"]
+        answer = {"response": "CancelAuth"}
+        if (challenge.get("source") == "Proxy" and challenge["origin"].rstrip("/") == login["server"]
+                and challenge.get("realm") == "ScrapeDesk guard" and key not in attempted):
+            attempted.add(key)
+            answer = {"response": "ProvideCredentials", "username": login["username"], "password": login["password"]}
+        await session.send("Fetch.continueWithAuth", {"requestId": key, "authChallengeResponse": answer})
+
+    session.on("Fetch.requestPaused", paused)
+    session.on("Fetch.authRequired", authenticate)
+    await session.send("Fetch.enable", {"handleAuthRequests": True,
+                                        "patterns": [{"resourceType": "Document", "requestStage": "Request"}]})
+
+
 async def attach(page, request=None) -> None:
     """Called by scrapy-playwright for every page it opens (meta "playwright_page_init_callback").
 
@@ -135,6 +174,8 @@ async def attach(page, request=None) -> None:
     budget = guard.BUDGET
     try:
         await watch(page, budget.note_oversize)
+        if request is not None and request.meta.get("detail_origin"):
+            await restrict_documents(page, request.meta["detail_origin"])
         watch_new_windows(page.context, budget.note_oversize)
     except Exception as problem:
         budget.note_oversize("The browser's download monitor could not be started, so the page was not loaded "

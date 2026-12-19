@@ -36,6 +36,7 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
             outcome.error = str(problem)
             return
         browser_guard = browserguard.GuardProxy(budget, upstream).start()
+        budget.local_guard = browser_guard
     try:
         process = CrawlerProcess(crawl_settings(source, fetch_only, browser_guard))
         if source.mode == "api":

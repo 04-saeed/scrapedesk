@@ -124,6 +124,7 @@ class RunBudget:
         self.used = 0
         self.exceeded = False
         self.on_exceeded = None  # called once, with the message, when the limit is passed
+        self.local_guard = None  # worker-local Chromium proxy, set only for Browser mode
         self.oversize = ""  # why the browser was stopped when ONE response was bigger than MAX_RESPONSE_MB
         self._lock = threading.Lock()
 
@@ -192,6 +193,8 @@ class NetGuardMiddleware:
             raise BlockedRequest(self.budget.message())
         try:
             target = netguard.check_url(request.url)
+            if request.meta.get("detail_origin") and target.origin != request.meta["detail_origin"]:
+                raise BlockedRequest("A detail page redirected outside its authorized origin.")
         except netguard.BlockedDestination as problem:
             raise BlockedRequest(problem.message, problem.host) from None
         self.keep_secrets_on_their_own_site(request, target)
