@@ -283,5 +283,15 @@ class DetectRequest(PageSource):
     pass
 
 
+class PickerRequest(PageSource):
+    item_selector: str = Field(default="", max_length=500)
+
+    @field_validator("item_selector")
+    @classmethod
+    def item_element(cls, value):
+        check_selector(value)
+        return value
+
+
 class AIRequest(PageSource):
     wanted: str = Field(min_length=3, max_length=500)

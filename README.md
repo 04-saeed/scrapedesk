@@ -130,6 +130,22 @@ keep it, or type a new one. `SECRET_STORE` in `.env` chooses where the key lives
 request may take (see the "Limits and safety" part of `.env.example`). The defaults are
 fine for most sites.
 
+## Picking a column visually
+
+Enter a listing address and click **Pick a column visually**. If you
+already have an item selector, the picker uses it. Otherwise it tries
+the top detected listing. Choose a whole item, text, table cell, link
+or image. Matching positions in up to six sample items light up. Change
+the field type, choose CSS or XPath, and give the column a unique name.
+Click **Add to columns**, then **Test on first page**. If layouts vary,
+edit the selector and test it again.
+
+The sample is a structured view of source elements, not a screenshot.
+It omits form elements, scripts and explicitly hidden content. External
+styles can change what is visible on the original page. Image addresses
+appear as text. Highlighting covers generated positions in the sample.
+Use the preview to check manual edits and the full page.
+
 ## Following detail links
 
 In the wizard, enable **Also open each item’s own page**. Choose the

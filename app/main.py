@@ -23,11 +23,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, compare, config, db, export, redact, vault
 from app.demo.routes import router as demo_router
-from app.engine import ai, api_extract, details, smart
+from app.engine import ai, api_extract, details, picker, smart
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
 from app.jobs import Dispatcher, FetchError, fetch_page
-from app.models import AIRequest, DetectRequest, PageSource, ScraperConfig
+from app.models import AIRequest, DetectRequest, PageSource, PickerRequest, ScraperConfig
 
 log = logging.getLogger("scrapedesk")
 dispatcher = Dispatcher()
@@ -263,6 +263,23 @@ def json_answer(source, page):
         answer["embedded_blocks"] = [{key: value for key, value in block.items() if key != "data"}
                                      for block in api_extract.embedded_blocks(page["html"])]
     return answer
+
+
+@app.post("/api/pick")
+def pick_columns(source: PickerRequest):
+    if source.mode == "api":
+        raise HTTPException(422, "Use the JSON tree to choose API columns.")
+    page, decision = smart_fetch(source)
+    if decision and decision.mode not in ("http", "browser"):
+        raise HTTPException(422, "Use Find data to select the engine for this source.")
+    if looks_like_challenge(page["html"]):
+        raise HTTPException(422, "Manual verification is required before selecting columns.")
+    try:
+        sample = picker.snapshot(page["html"], page["url"], source.item_selector)
+    except ValueError as problem:
+        raise HTTPException(422, str(problem)) from None
+    sample["mode"] = decision.mode if decision else source.mode
+    return redact.redact_data(sample, api_secrets(source))
 
 
 @app.post("/api/detect")

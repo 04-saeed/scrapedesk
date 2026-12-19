@@ -943,11 +943,33 @@ async function builderPage(id, scraperId) {
       h('span', { text: 'Also open each item’s own page, to collect fields that aren’t on the listing (phone, email, address, …)' })),
     detailBody);
 
+  const pickColumn = h('button', { class: 'btn', type: 'button', text: 'Pick a column visually',
+    onclick: () => busy(pickColumn, 'Loading sample…', async () => {
+      if (!draft.start_url) throw new Error('Enter a page address first.');
+      if (draft.fields.length >= 40) throw new Error('A listing supports up to 40 columns.');
+      const settings = { ...pageSettings(), item_selector: draft.item_selector };
+      const result = await api('/pick', { method: 'POST', body: settings });
+      if (!pickColumn.isConnected) return;
+      if (settings.start_url !== draft.start_url || settings.mode !== draft.mode ||
+          settings.item_selector !== draft.item_selector) throw new Error('Source changed. Reload the sample.');
+      openColumnPicker(result, draft.fields, field => {
+        draft.item_selector = controls.item_selector.value = result.item_selector;
+        draft.mode = result.mode;
+        controls['mode_' + result.mode].checked = true;
+        showModeOptions();
+        if (draft.fields.length === 1 && draft.fields[0].name === 'title' && !draft.fields[0].selector
+            && !saved && !settings.item_selector) draft.fields.splice(0, 1);
+        draft.fields.push(field);
+        fieldsEditor.render();
+        preview.replaceChildren();
+        toast('Column added. Test on first page to preview it.');
+      });
+    }) });
   const htmlFieldsSection = h('div', { class: 'step-body' },
     labeled('Item selector', input('item_selector', { class: 'mono', placeholder: 'article.product' }), 'Matches each repeated block, such as one product or one table row'),
     fieldsEditor.node,
     h('div', { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => fieldsEditor.add() })),
+      h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => fieldsEditor.add() }), pickColumn),
     detailSection);
 
   const dataStep = h('section', { class: 'step' },

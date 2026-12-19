@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 3C | Visual column selection after 2e41a49
+
+Added app/engine/picker.py, /api/pick in app/main.py and PickerRequest
+in app/models.py. Wizard integration in static app.js, picker.js,
+index.html and styles.css. README describes sample limits. Initial
+whole-item XPath failed validation. Fixed and reran tests/test_picker.py
+plus JSON tree and saved wizard checks, 5 passed. Chromium selected
+a demo price, highlighted six matches and previewed at mobile width.
+Sample is a controlled element view, not pixel-accurate. No live sites,
+migrations or dependencies. Next phase 3D reusable browser steps.
+
 ## Phase 3E | Browser resources after d9e022e
 
 Browser options in app/models.py, engine/spider.py, jobs.py, main.py and

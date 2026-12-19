@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Visual column picker
+
+- Select sample values, highlight matching positions and generate editable CSS or XPath.
+- Keep untrusted markup, scripts and form values out of the dashboard preview.
+
 ### Browser settings and monitoring
 
 - Configure browser visibility, resource types, navigation timeout and page concurrency.
