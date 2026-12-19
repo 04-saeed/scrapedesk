@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Run time limits
+
+- Set an optional deadline for each manual or scheduled run. The timer
+  excludes queue time and stopped runs retain saved rows.
+
 ### Worker reliability
 
 - Ignore late row and page updates after cancellation or deletion.

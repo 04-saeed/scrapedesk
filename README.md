@@ -117,6 +117,14 @@ keep it, or type a new one. `SECRET_STORE` in `.env` chooses where the key lives
 request may take (see the "Limits and safety" part of `.env.example`). The defaults are
 fine for most sites.
 
+## Limiting a run
+
+In **How to run it**, set **Time limit in seconds** from 1 to 604800
+(one week), or leave it at 0 for no overall time limit. The timer starts
+when the worker launches and includes waits between requests. The
+dispatcher requests a stop on its next check. Cleanup can take a few
+more seconds. Rows already saved remain available in the stopped run.
+
 ## Paging by number
 
 If a listing uses addresses like `?page=2` without a Next link, enter

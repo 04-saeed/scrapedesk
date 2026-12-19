@@ -69,6 +69,7 @@ class Worker:
     kind: str
     ident: str
     created: float  # epoch seconds, as psutil reports it
+    deadline: float | None = None  # monotonic clock, excludes queue time
 
     def stop(self, grace: float = GRACE_SECONDS) -> list[int]:
         return stop_everything(self.process, self.token, grace)

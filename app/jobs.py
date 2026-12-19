@@ -163,7 +163,12 @@ class Dispatcher:
     def _collect_finished(self) -> None:
         for run_id, worker in list(self.workers.items()):
             if worker.process.poll() is None:
-                if run_id in self.stopping and time.monotonic() - self.stopping[run_id] > 10:
+                now = time.monotonic()
+                if run_id not in self.stopping and worker.deadline is not None and now >= worker.deadline:
+                    db.finish_run(run_id, "stopped", "Time limit reached. Rows already saved are available.")
+                    self.stopping[run_id] = now
+                    worker.ask_to_stop()
+                elif run_id in self.stopping and now - self.stopping[run_id] > 10:
                     worker.stop(grace=0)  # asked politely, nothing happened: force it
                 continue
             del self.workers[run_id]
@@ -204,4 +209,6 @@ class Dispatcher:
                 db.finish_run(run_id, "failed", "Could not start the worker. Check disk space and folder permissions.")
                 continue
             self.workers[run_id] = worker
+            if limit := run["config"].get("max_runtime_seconds"):
+                worker.deadline = time.monotonic() + limit
             processes.feed(worker, json.dumps(keys).encode("utf-8"))

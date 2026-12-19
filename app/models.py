@@ -176,6 +176,7 @@ class ScraperConfig(PageSource):
     load_more_selector: str = Field(default="", max_length=500)
     max_pages: int = Field(default=5, ge=1, le=500)
     max_items: int = Field(default=1000, ge=1, le=100_000)
+    max_runtime_seconds: int = Field(default=0, ge=0, le=604800)
     delay: float = Field(default=1.0, ge=0, le=60)
     schedule_minutes: int = Field(default=0, ge=0, le=60 * 24 * 30)
     key_field: str = Field(default="", max_length=60)

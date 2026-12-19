@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## 2026-12-19 | Phase 2B runtime limit
+
+After 17a0f80, optional max_runtime_seconds is enforced by app/jobs.py
+using a monotonic deadline on app/processes.py Worker. Updated app/models.py,
+app/static/app.js and README.md. Existing configs default to 0 (off).
+No migration. 12 passed across tests/test_runtime_limit.py, run_integrity,
+page_parameter and browser cancellation cleanup. Real worker timeout tested.
+Full baseline still in progress. Next diagnose failures, then multi-level
+detail extraction and domain authorization. 2F remains on recovery hold.
+
 ## 2026-12-19 | Phase 2 reliability / 4D job state
 
 After 4eb03c2, app/db.py now guards row and page writes against stopped
