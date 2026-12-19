@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 3E | Browser resources after d9e022e
+
+Browser options in app/models.py, engine/spider.py, jobs.py, main.py and
+static/app.js support visibility, individual resource blocking, bounded
+timeouts and concurrency. app/processes.py reports live RSS, CPU time and
+process count. README documents sampling limitations. 38 passed across
+tests/test_browser_options.py, browser_guard, button_pages and the browser
+cleanup regression. Real local headless worker and wizard tested. Visible
+launch configuration checked only. No migrations, dependencies or external
+services. Next 3C visual selection, then workflows and sessions.
+
 ## Phase 2D | Browser Next buttons after e45898c
 
 app/engine/button_pages.py, detect.py, spider.py, app/models.py, main.py,

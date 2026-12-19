@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Browser settings and monitoring
+
+- Configure browser visibility, resource types, navigation timeout and page concurrency.
+- Show live process count, RSS and CPU time for active workers.
+
 ### Browser pagination
 
 - Detect a single JavaScript Next button and collect replaced rows up to the page and row limits.

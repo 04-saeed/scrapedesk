@@ -324,6 +324,7 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
                             else settings.detail_fields[0].selector)
                 try:
                     result = load(PageSource(start_url=detail_url, mode=settings.mode,
+                                             browser=settings.browser,
                                              restrict_redirects_to_origin=True,
                                              obey_robots=settings.obey_robots, use_proxy=settings.use_proxy), wait_for)
                 except (HTTPException, ValidationError):
@@ -368,7 +369,10 @@ def list_runs(scraper_id: int | None = None, limit: int = Query(100, ge=1, le=50
 
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: int):
-    return require_run(run_id)
+    run = require_run(run_id)
+    if run["status"] == "running":
+        run["resources"] = dispatcher.resources(run_id)
+    return run
 
 
 @app.post("/api/runs/{run_id}/stop")

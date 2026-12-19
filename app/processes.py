@@ -71,6 +71,32 @@ class Worker:
     created: float  # epoch seconds, as psutil reports it
     deadline: float | None = None  # monotonic clock, excludes queue time
 
+    def resources(self) -> dict | None:
+        """Aggregate current worker tree usage without exposing PIDs or command lines."""
+        if self.process.poll() is not None:
+            return None
+        try:
+            root = psutil.Process(self.process.pid)
+            if root.create_time() != self.created:
+                return None
+            family = [root, *root.children(recursive=True)]
+        except (psutil.Error, OSError):
+            return None
+        rss = count = 0
+        cpu = 0.0
+        for process in family:
+            try:
+                memory = process.memory_info().rss
+                times = process.cpu_times()
+            except (psutil.Error, OSError):
+                continue
+            rss += memory
+            cpu += times.user + times.system
+            count += 1
+        if count:
+            return {"processes": count, "rss_bytes": rss, "cpu_seconds": round(cpu, 2)}
+        return None
+
     def stop(self, grace: float = GRACE_SECONDS) -> list[int]:
         return stop_everything(self.process, self.token, grace)
 

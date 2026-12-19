@@ -166,6 +166,20 @@ when the worker launches and includes waits between requests. The
 dispatcher requests a stop on its next check. Cleanup can take a few
 more seconds. Rows already saved remain available in the stopped run.
 
+## Browser settings
+
+Smart and Browser modes expose **Browser settings**. Turn off individual
+resource skips if a page needs images, media or fonts. Choose one browser
+page at a time for a slow site or two for independent detail pages.
+Set a shorter navigation timeout in seconds, or use 0 for the app's
+`REQUEST_TIMEOUT` limit. A visible window is optional. Closing it can
+interrupt extraction. These options do not create a login profile.
+
+During a run, open the run page to see the worker process count, summed
+resident memory and CPU seconds for the current process tree. Memory
+can include shared pages counted by more than one process. Finished
+child processes drop out of the sample. These readings are not stored.
+
 ## JavaScript Next buttons
 
 Choose the **Next button** practice page to try a listing that replaces

@@ -57,6 +57,15 @@ class FieldRule(BaseModel):
         return self
 
 
+class BrowserOptions(BaseModel):
+    visible: bool = False
+    block_images: bool = True
+    block_media: bool = True
+    block_fonts: bool = True
+    timeout_seconds: int = Field(default=0, ge=0, le=300)
+    concurrency: int = Field(default=2, ge=1, le=2)
+
+
 class PageSource(BaseModel):
     """What is needed to load a page."""
 
@@ -69,6 +78,7 @@ class PageSource(BaseModel):
     obey_robots: bool = True
     use_proxy: bool = False
     restrict_redirects_to_origin: bool = False
+    browser: BrowserOptions = Field(default_factory=BrowserOptions)
     scroll_times: int = Field(default=0, ge=0, le=50)
     # API mode: a REST/JSON source needs these to even make the request.
     # response = the body of the reply; json_ld = the JSON-LD block of a page; embedded = JSON inside a <script> tag

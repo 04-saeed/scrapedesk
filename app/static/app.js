@@ -307,6 +307,7 @@ async function runsPage(id) {
 
 const newDraft = () => ({
   name: '', start_url: '', mode: 'auto', obey_robots: true, use_proxy: false, scroll_times: 0,
+  browser: { visible: false, block_images: true, block_media: true, block_fonts: true, timeout_seconds: 0, concurrency: 2 },
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', next_button_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   max_runtime_seconds: 0, schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
@@ -322,6 +323,7 @@ const newDraft = () => ({
 // defaults handle the server side; the builder's own fields need the same.
 function backfillDraft(draft) {
   const defaults = newDraft();
+  draft.browser = { ...defaults.browser, ...draft.browser };
   for (const key of Object.keys(defaults)) if (draft[key] === undefined) draft[key] = defaults[key];
   return draft;
 }
@@ -495,7 +497,7 @@ async function builderPage(id, scraperId) {
     h('span', { text: label }), control, hint && h('small', { text: hint }));
   const pageSettings = () => ({
     start_url: draft.start_url, mode: draft.mode, obey_robots: draft.obey_robots,
-    use_proxy: draft.use_proxy, scroll_times: draft.scroll_times,
+    use_proxy: draft.use_proxy, scroll_times: draft.scroll_times, browser: draft.browser,
     api_source: draft.api_source, api_headers: draft.api_headers, api_params: draft.api_params,
     api_embedded_selector: draft.api_embedded_selector, api_method: draft.api_method,
     api_post_authorized: draft.api_post_authorized, api_body_type: draft.api_body_type, api_body: draft.api_body,
@@ -827,6 +829,27 @@ async function builderPage(id, scraperId) {
   showApiRequestOptions();
 
   // Step 1: the page
+  function browserCheck(key, title) {
+    const node = h('input', { type: 'checkbox' });
+    node.checked = draft.browser[key];
+    node.addEventListener('change', () => { draft.browser[key] = node.checked; });
+    return h('label', { class: 'check' }, node, h('span', { text: title }));
+  }
+  function browserNumber(key, min, max) {
+    const node = h('input', { type: 'number', min, max, value: draft.browser[key] });
+    node.addEventListener('input', () => { draft.browser[key] = Number(node.value); });
+    return node;
+  }
+  const browserSettings = h('details', {}, h('summary', { text: 'Browser settings' }),
+    h('div', { class: 'grid' },
+      labeled('Navigation timeout in seconds', browserNumber('timeout_seconds', 0, 300),
+        '0 uses the app limit. A shorter value stops slow page loads sooner.'),
+      labeled('Concurrent browser pages', browserNumber('concurrency', 1, 2), 'Choose 1 or 2.'),
+      h('div', { class: 'step-body' },
+        browserCheck('visible', 'Show the browser window'),
+        browserCheck('block_images', 'Skip images'),
+        browserCheck('block_media', 'Skip audio and video'),
+        browserCheck('block_fonts', 'Skip web fonts'))));
   const pageStep = h('form', { class: 'step', novalidate: true, onsubmit: event => { event.preventDefault(); findData(); } },
     h('div', { class: 'step-number', text: '1' }),
     h('div', { class: 'step-body' },
@@ -837,6 +860,7 @@ async function builderPage(id, scraperId) {
         modeChoice('api', 'JSON/API: for a REST API or a plain JSON address')),
       apiRequestPanel,
       apiResponse,
+      browserSettings,
       h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
         practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'),
         practice('Next button', '/demo/shop-next', 'browser'), practice('Job table', '/demo/jobs', 'http')),
@@ -943,6 +967,7 @@ async function builderPage(id, scraperId) {
   const nextButton = labeled('JavaScript Next button', input('next_button_selector', { class: 'mono', placeholder: 'button.next' }),
     'For a button that replaces the results in place. Verify the selector before running.');
   function showModeOptions() {
+    browserSettings.hidden = !['auto', 'browser'].includes(draft.mode);
     nextButton.hidden = draft.mode !== 'browser';
     pageParameter.hidden = draft.mode === 'api';
     loadMore.hidden = draft.mode !== 'browser';
@@ -1028,6 +1053,9 @@ async function runPage(id, runId) {
       h('dl', { class: 'facts' },
         fact('Status', badge(run.status)), fact('Rows', number(run.items)), fact('Pages', String(run.pages)),
         fact('Started', when(run.started_at)), fact('Took', seconds === null ? '–' : `${seconds} s`),
+        run.resources && fact('Worker processes', String(run.resources.processes)),
+        run.resources && fact('Memory (RSS)', `${(run.resources.rss_bytes / 1048576).toFixed(1)} MiB`),
+        run.resources && fact('CPU time', `${run.resources.cpu_seconds} s`),
         fact('Page', h('a', { href: run.config.start_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open' }))),
       isActive(run.status) && h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Scraping' }),
       run.message && h('p', { class: `notice ${run.status === 'failed' ? 'bad' : ''}`, text: run.message }),

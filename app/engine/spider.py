@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
+from functools import partial
 from urllib.parse import urlsplit
 
 import scrapy
@@ -402,11 +403,10 @@ class StorePipeline:
         return item
 
 
-def skip_heavy_files(request) -> bool:
-    """Which browser requests are not made at all. We only read text and addresses, so images,
-    video and fonts are not downloaded. Addresses the guard would refuse are dropped here first
+def skip_heavy_files(request, blocked=("image", "media", "font")) -> bool:
+    """Skip configured resource types. Addresses the guard would refuse are dropped here first
     (the browser guard proxy checks again and also covers what this cannot see, such as redirects)."""
-    if request.resource_type in ("image", "media", "font"):
+    if request.resource_type in blocked:
         return True
     if request.url.split(":", 1)[0].lower() in ("data", "blob", "about"):  # never leave the page
         return False
@@ -442,12 +442,16 @@ def crawl_settings(source, fetch_only: bool, browser_guard=None) -> dict:
         if browser_guard is None:  # never run Chromium without its guard
             raise RuntimeError("Browser mode must run behind the browser guard.")
         handler = "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler"
+        browser = source.browser
+        blocked = tuple(kind for kind, skip in (("image", browser.block_images), ("media", browser.block_media),
+                                                ("font", browser.block_fonts)) if skip)
+        timeout = min(browser.timeout_seconds or config.REQUEST_TIMEOUT, config.REQUEST_TIMEOUT)
         settings["DOWNLOAD_HANDLERS"].update({"http": handler, "https": handler})
         settings.update({
             # Chromium's only way out is the guard proxy; it adds the proxy-service login itself,
             # so the browser never sees that password.
             "PLAYWRIGHT_LAUNCH_OPTIONS": {
-                "headless": True,
+                "headless": not browser.visible,
                 "proxy": browser_guard.browser_settings,
                 # no keys, passwords or proxy settings from this program's environment - but the worker's
                 # cleanup token, so a browser that outlives its worker can be found and stopped
@@ -455,7 +459,9 @@ def crawl_settings(source, fetch_only: bool, browser_guard=None) -> dict:
                 # keeps WebRTC from sending UDP straight to the internet, around the proxy
                 "args": ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
             },
-            "PLAYWRIGHT_DEFAULT_NAVIGATION_TIMEOUT": config.REQUEST_TIMEOUT * 1000,
-            "PLAYWRIGHT_ABORT_REQUEST": skip_heavy_files,
+            "CONCURRENT_REQUESTS_PER_DOMAIN": browser.concurrency,
+            "PLAYWRIGHT_MAX_PAGES_PER_CONTEXT": browser.concurrency,
+            "PLAYWRIGHT_DEFAULT_NAVIGATION_TIMEOUT": timeout * 1000,
+            "PLAYWRIGHT_ABORT_REQUEST": partial(skip_heavy_files, blocked=blocked),
         })
     return settings

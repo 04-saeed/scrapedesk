@@ -24,7 +24,7 @@ RATE_LIMITED = ("The server answered HTTP 429 (too many requests). Wait a while 
 # What a one-page test sends to its worker (the API headers and parameters go separately, on standard input).
 FETCH_FIELDS = {"start_url", "mode", "obey_robots", "use_proxy", "scroll_times", "api_source", "api_embedded_selector",
                 "api_method", "api_post_authorized", "api_body_type", "api_body", "api_variables", "api_operation",
-                "api_auth_type", "api_auth_name", "restrict_redirects_to_origin"}
+                "api_auth_type", "api_auth_name", "restrict_redirects_to_origin", "browser"}
 
 
 class FetchError(Exception):
@@ -144,6 +144,11 @@ class Dispatcher:
             if worker:
                 worker.ask_to_stop()
                 self.stopping[run_id] = time.monotonic()
+
+    def resources(self, run_id: int) -> dict | None:
+        with self.lock:
+            worker = self.workers.get(run_id)
+        return worker.resources() if worker else None
 
     def stop_and_wait(self, run_id: int, timeout: float = 10) -> None:
         """Like stop(), but blocks until the worker process has actually exited.
