@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Worker reliability
+
+- Ignore late row and page updates after cancellation or deletion.
+- Mark a run failed if opening its log or launching its worker raises an OS error.
+
 ### HTML pagination
 
 - Added an optional page-number query parameter for listings without links.

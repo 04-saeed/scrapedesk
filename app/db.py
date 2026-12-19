@@ -258,7 +258,7 @@ def finish_run(run_id: int, status: str, message: str = "") -> None:
 
 def set_pages(run_id: int, pages: int) -> None:
     with connect() as db:
-        db.execute("UPDATE runs SET pages = ? WHERE id = ?", (pages, run_id))
+        db.execute("UPDATE runs SET pages = ? WHERE id = ? AND status = 'running'", (pages, run_id))
 
 
 def recover_interrupted() -> None:
@@ -282,8 +282,13 @@ def add_item(run_id: int, row: dict) -> bool:
     dedup_key = {k: v for k, v in row.items() if k not in STAMPED_FIELDS}
     digest = hashlib.sha256(json.dumps(dedup_key, sort_keys=True).encode()).hexdigest()
     with connect() as db:
+        # A cancellation or cascade delete can win the race with the worker.
+        # Test the parent in the INSERT itself so no deletion can slip between
+        # checking the run and writing the item.
         added = db.execute(
-            "INSERT OR IGNORE INTO items (run_id, data, hash) VALUES (?, ?, ?)", (run_id, data, digest)
+            "INSERT INTO items (run_id, data, hash) "
+            "SELECT id, ?, ? FROM runs WHERE id = ? AND status = 'running' "
+            "ON CONFLICT(run_id, hash) DO NOTHING", (data, digest, run_id)
         ).rowcount == 1
         if added:
             db.execute("UPDATE runs SET items = items + 1 WHERE id = ?", (run_id,))

@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## 2026-12-19 | Phase 2 reliability / 4D job state
+
+After 4eb03c2, app/db.py now guards row and page writes against stopped
+or deleted runs in SQL. app/jobs.py handles missing runs and OS launch
+errors. tests/test_run_integrity.py covers late writes, launch failures,
+40 concurrent writes with five unique rows, integrity and foreign keys.
+24 passed across that file, test_secret_flow and test_page_parameter.
+Temporary databases only, no schema change. This does not establish the
+cause of the reported cloud failure. Diagnose the baseline failure next.
+
 ## 2026-12-19 | Phase 2D page-number override
 
 After ddb6d41, added html_page_param to app/models.py, app/static/app.js,

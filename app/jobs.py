@@ -187,15 +187,21 @@ class Dispatcher:
             if not db.mark_running(run_id):
                 continue
             run = db.get_run(run_id)
+            if run is None:
+                continue  # removed after the queue claim
             try:  # the saved keys of this scraper, decrypted just now, for this worker only
                 keys = vault.worker_payload(run["config"], run["scraper_id"])
             except vault.VaultError as problem:
                 db.finish_run(run_id, "failed", str(problem))
                 continue
-            with open(config.LOG_DIR / f"run_{run_id}.log", "wb") as log_file:
-                worker = processes.start(
-                    worker_command("run", str(run_id)), kind="run", ident=run_id, cwd=config.ROOT,
-                    environment=worker_environment(), stdin=subprocess.PIPE, stdout=log_file,
-                    stderr=subprocess.STDOUT)
+            try:
+                with open(config.LOG_DIR / f"run_{run_id}.log", "wb") as log_file:
+                    worker = processes.start(
+                        worker_command("run", str(run_id)), kind="run", ident=run_id, cwd=config.ROOT,
+                        environment=worker_environment(), stdin=subprocess.PIPE, stdout=log_file,
+                        stderr=subprocess.STDOUT)
+            except OSError:
+                db.finish_run(run_id, "failed", "Could not start the worker. Check disk space and folder permissions.")
+                continue
             self.workers[run_id] = worker
             processes.feed(worker, json.dumps(keys).encode("utf-8"))
