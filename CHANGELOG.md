@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Windows fixes
+
+- Wait for workers that already reported completion before removing their logs.
+- Keep unchanged CA bundles stable across Windows launches.
+
 ### Run time limits
 
 - Set an optional deadline for each manual or scheduled run. The timer

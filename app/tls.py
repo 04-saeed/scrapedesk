@@ -128,14 +128,15 @@ def bundle_file() -> str:
     folder = trust_folder()
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "ca-bundle.pem"
-    digest = hashlib.sha256(text.encode("ascii")).hexdigest()
+    content = text.encode("ascii")
+    digest = hashlib.sha256(content).hexdigest()
     try:
         if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
             return str(target)
     except OSError:
         pass
     temporary = folder / f"ca-bundle.{os.getpid()}.tmp"
-    temporary.write_text(text, encoding="ascii")
+    temporary.write_bytes(content)  # hash and write identical bytes on Windows
     os.replace(temporary, target)
     return str(target)
 

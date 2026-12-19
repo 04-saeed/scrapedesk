@@ -1,5 +1,18 @@
 # ScrapeDesk - PROGRESS
 
+## 2026-12-19 | Current checkpoint, Phase 2A Windows verification
+
+After 64b2145, fixed Windows log lifetime in app/main.py and byte-stable
+CA bundle writes in app/tls.py. See TEST_REPORT.md. Baseline finished
+646 passed, 2 failed, 2 skipped. Both failures passed after fixes in a
+five-test rerun. Combined regression suite 114 passed. No clean final
+full run yet. No database migration. No release, push or merge.
+
+Next implement 2B multiple detail levels with explicit host permissions
+and redirect checks. Continue 2C recommendations, 2D JavaScript Next,
+then phases 3-7. Keep 2F on recovery hold. Cloud integrity cause unknown.
+Earlier "underway" notes below are historical. Run git log -1 for HEAD.
+
 ## 2026-12-19 | Phase 2B runtime limit
 
 After 17a0f80, optional max_runtime_seconds is enforced by app/jobs.py

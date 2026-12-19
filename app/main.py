@@ -211,6 +211,10 @@ def delete_scraper(scraper_id: int):
         if active:
             dispatcher.stop_and_wait(active["id"])
         for run in db.list_runs(scraper_id, limit=100_000):
+            # The worker records completion before exiting. Windows still
+            # holds its stdout log open until the process actually exits.
+            if run["id"] in dispatcher.workers:
+                dispatcher.stop_and_wait(run["id"])
             with suppress(OSError):  # Windows keeps a log open while its process is ending
                 (config.LOG_DIR / f"run_{run['id']}.log").unlink(missing_ok=True)
         db.delete_scraper(scraper_id)
