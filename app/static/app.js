@@ -278,11 +278,12 @@ async function scrapersPage(id) {
     const runButton = h('button', { class: 'btn small primary', type: 'button', text: 'Run', onclick: () => busy(runButton, 'Starting…', () => startRun(scraper.id)) });
     return h('tr', {},
       h('td', {}, h('strong', { dir: 'auto', text: scraper.config.name }), h('span', { class: 'sub', text: scraper.config.start_url })),
-      h('td', { text: scraper.config.mode === 'browser' ? 'Browser' : 'Fast' }),
+      h('td', { text: { browser: 'Browser', api: 'JSON/API', http: 'Fast' }[scraper.config.mode] }),
       h('td', { text: scraper.config.schedule_minutes ? scheduleName(scraper.config.schedule_minutes) : '–' }),
       h('td', {}, run ? h('a', { href: `#/run/${run.id}` }, badge(run.status), h('span', { class: 'sub', text: `${number(run.items)} rows, ${when(run.created_at)}` })) : 'Never run'),
       h('td', {}, h('div', { class: 'actions' }, runButton,
         h('a', { class: 'btn small', href: `#/edit/${scraper.id}`, text: 'Edit' }),
+        scraper.config.mode === 'browser' && h('a', { class: 'btn small', href: `#/copy/${scraper.id}`, text: 'Duplicate' }),
         h('button', { class: 'btn small danger', type: 'button', text: 'Delete', onclick: () => remove(scraper) }))));
   };
 
@@ -308,6 +309,7 @@ async function runsPage(id) {
 const newDraft = () => ({
   name: '', start_url: '', mode: 'auto', obey_robots: true, use_proxy: false, scroll_times: 0,
   browser: { visible: false, block_images: true, block_media: true, block_fonts: true, timeout_seconds: 0, concurrency: 2 },
+  workflow: [], workflow_authorized: false,
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
   next_selector: '', next_button_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   max_runtime_seconds: 0, schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
@@ -463,10 +465,20 @@ function secretStoreNote(store) {
   return 'Saved values are encrypted before they are stored. Once saved they show as ******** and can’t be read back - type a new value to replace one.';
 }
 
-async function builderPage(id, scraperId) {
+async function builderPage(id, scraperId, duplicate = false) {
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
   const draft = backfillDraft(saved ? structuredClone(saved.config) : newDraft());
+  if (duplicate) {
+    if (draft.mode !== 'browser') throw new Error('Only browser workflows can be copied here.');
+    scraperId = null;
+    draft.name = ('Copy of ' + draft.name).slice(0, 100);
+    draft.schedule_minutes = 0;
+    draft.workflow_authorized = false;
+    draft.api_headers = {};
+    draft.api_params = {};
+    draft.api_body = draft.api_variables = '';
+  }
   const controls = {};  // inputs that other code needs to update
   let apiTree = null;   // the clickable JSON tree, once a request has been sent
   let apiItemChosen = Boolean(scraperId) || draft.api_item_path !== '';  // has the list of items been picked?
@@ -498,6 +510,7 @@ async function builderPage(id, scraperId) {
   const pageSettings = () => ({
     start_url: draft.start_url, mode: draft.mode, obey_robots: draft.obey_robots,
     use_proxy: draft.use_proxy, scroll_times: draft.scroll_times, browser: draft.browser,
+    workflow: draft.mode === 'browser' ? draft.workflow : [], workflow_authorized: draft.workflow_authorized,
     api_source: draft.api_source, api_headers: draft.api_headers, api_params: draft.api_params,
     api_embedded_selector: draft.api_embedded_selector, api_method: draft.api_method,
     api_post_authorized: draft.api_post_authorized, api_body_type: draft.api_body_type, api_body: draft.api_body,
@@ -506,6 +519,7 @@ async function builderPage(id, scraperId) {
   });
 
   const suggestions = h('div', { class: 'suggestions', 'aria-live': 'polite' });
+  const workflow = workflowEditor(draft, pageSettings);
   const preview = h('div', { class: 'step-body', 'aria-live': 'polite' });
   const keySelect = h('select', { onchange: () => { draft.key_field = keySelect.value; } });
 
@@ -634,6 +648,7 @@ async function builderPage(id, scraperId) {
 
   const practice = (label, path, mode, loadMore = '') => h('button', {
     class: 'btn small', type: 'button', text: label, onclick: () => {
+      workflow.invalidate();
       Object.assign(draft, { start_url: location.origin + path, mode, load_more_selector: loadMore, next_selector: '', name: `Practice: ${label}` });
       controls.start_url.value = draft.start_url;
       controls.name.value = draft.name;
@@ -861,6 +876,7 @@ async function builderPage(id, scraperId) {
       apiRequestPanel,
       apiResponse,
       browserSettings,
+      workflow.panel,
       h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
         practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'),
         practice('Next button', '/demo/shop-next', 'browser'), practice('Job table', '/demo/jobs', 'http')),
@@ -883,6 +899,10 @@ async function builderPage(id, scraperId) {
   });
   // Catch the two usual gaps here, with advice, instead of a validation error.
   function ready() {
+    if (draft.workflow.length && draft.mode !== 'browser') {
+      toast('Switch back to Browser mode to run or remove the saved workflow steps.', 'error');
+      return false;
+    }
     if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return false; }
     if (draft.mode === 'api') {
       if (!draft.api_fields.length) { toast('Add at least one API field first.', 'error'); return false; }
@@ -989,6 +1009,7 @@ async function builderPage(id, scraperId) {
   const nextButton = labeled('JavaScript Next button', input('next_button_selector', { class: 'mono', placeholder: 'button.next' }),
     'For a button that replaces the results in place. Verify the selector before running.');
   function showModeOptions() {
+    workflow.panel.hidden = draft.mode !== 'browser';
     browserSettings.hidden = !['auto', 'browser'].includes(draft.mode);
     nextButton.hidden = draft.mode !== 'browser';
     pageParameter.hidden = draft.mode === 'api';
@@ -1032,6 +1053,7 @@ async function builderPage(id, scraperId) {
         pageParameter, loadMore, nextButton),
       h('div', { class: 'actions' }, saveRunButton, saveButton)));
 
+  controls.start_url.addEventListener('input', workflow.invalidate);
   showModeOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
 
@@ -1185,6 +1207,7 @@ const ROUTES = [
   [/^#\/scrapers$/, 'scrapers', scrapersPage],
   [/^#\/new$/, 'new', builderPage],
   [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
+  [/^#\/copy\/(\d+)$/, 'scrapers', (id, source) => builderPage(id, source, true)],
   [/^#\/runs$/, 'runs', runsPage],
   [/^#\/run\/(\d+)$/, 'runs', runPage],
 ];

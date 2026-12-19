@@ -182,6 +182,27 @@ when the worker launches and includes waits between requests. The
 dispatcher requests a stop on its next check. Cleanup can take a few
 more seconds. Rows already saved remain available in the stopped run.
 
+## Browser workflows
+
+Choose Browser mode and expand **Browser workflow**. Steps run on the
+first listing page before extraction. Try the practice page at
+`/demo/search` on your local ScrapeDesk server.
+
+1. Enter search text using `#query` and the value `Mouse`.
+2. Select option `6` using `#limit`.
+3. Submit search on `#query` and wait for `article.shown`.
+4. Confirm permission, then test through the last step. Testing repeats
+   the preceding steps in a fresh browser.
+5. Use `article.shown` for the item and `h3` for its name. Test the
+   preview, then save. Use **Duplicate** under Scrapers to edit a copy.
+
+Use only public queries and permitted read-only controls. Step values
+are saved as ordinary settings. Never enter credentials or private data.
+Button labels and form checks cannot guarantee a site's scripts have no
+side effects. Check the target yourself before enabling a workflow.
+Use up to 20 steps. The test worker also has an overall timeout.
+Pagination, details and exports use their own wizard or run controls.
+
 ## Browser settings
 
 Smart and Browser modes expose **Browser settings**. Turn off individual

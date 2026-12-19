@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Browser workflows
+
+- Add, test, reorder and duplicate browser preparation steps for searches and filters.
+- Require explicit permission and reject password entry, unsupported actions and POST forms.
+
 ### Visual column picker
 
 - Select sample values, highlight matching positions and generate editable CSS or XPath.

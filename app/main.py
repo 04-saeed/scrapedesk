@@ -265,6 +265,17 @@ def json_answer(source, page):
     return answer
 
 
+@app.post("/api/workflow/test")
+def test_workflow(source: DetectRequest):
+    if not source.workflow:
+        raise HTTPException(422, "Add at least one workflow step.")
+    result = load(source)
+    if looks_like_challenge(result["html"]):
+        raise HTTPException(422, "Verification required. Workflow stopped.")
+    return {"completed": len(source.workflow), "status": result["status"],
+            "matches": _best_count(result["html"], result["url"])}
+
+
 @app.post("/api/pick")
 def pick_columns(source: PickerRequest):
     if source.mode == "api":

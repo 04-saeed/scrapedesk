@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 3D | Workflow preparation after 186a025
+
+Added engine/workflow.py and static/workflow.js, integrated in models,
+jobs, main, browsercap, spider, static app/index/styles, demo routes
+and README. Ordered steps, prefix tests, explicit confirmation, copies
+without schedules, bounded CSS controls. 17 local tests passed across
+workflow, picker and browser options. Rechecked 9 workflow tests after
+button restrictions. Demo preview and worker agree. No migration or new
+dependencies. Site scripts may have side effects, use only approved
+controls. Data transformation/export and dataset steps remain separate.
+Next 3A session handling and 3B manual reauthentication.
+
 ## Phase 3C | Visual column selection after 2e41a49
 
 Added app/engine/picker.py, /api/pick in app/main.py and PickerRequest

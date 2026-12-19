@@ -9,6 +9,7 @@ from app import netguard
 from app.engine import apirequest, details
 from app.engine.api_extract import check_json_path
 from app.engine.extract import check_selector, increment_page
+from app.engine.workflow import Step
 
 # What a header name may look like (RFC 9110 "token"), and the headers ScrapeDesk or the network layer
 # must control: letting a typed-in value replace them could smuggle requests or change where they go.
@@ -79,6 +80,14 @@ class PageSource(BaseModel):
     use_proxy: bool = False
     restrict_redirects_to_origin: bool = False
     browser: BrowserOptions = Field(default_factory=BrowserOptions)
+    workflow: list[Step] = Field(default_factory=list, max_length=20)
+    workflow_authorized: bool = False
+
+    @model_validator(mode="after")
+    def authorized_steps(self):
+        if self.workflow and (self.mode != "browser" or not self.workflow_authorized):
+            raise ValueError("Use Browser mode and confirm permission for the read-only workflow")
+        return self
     scroll_times: int = Field(default=0, ge=0, le=50)
     # API mode: a REST/JSON source needs these to even make the request.
     # response = the body of the reply; json_ld = the JSON-LD block of a page; embedded = JSON inside a <script> tag

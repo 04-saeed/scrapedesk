@@ -119,6 +119,33 @@ def shop_js():
                 '<script src="/demo/shop.js"></script>')
 
 
+@router.get("/demo/search")
+def search_shop():
+    return page("Search the shop", '<input type="search" id="query" aria-label="Product name">'
+                '<select id="limit" aria-label="Results"><option value="3">Three</option>'
+                '<option value="6">Six</option></select><button type="button" id="apply">Apply</button>'
+                '<div class="grid" id="results">' + "".join(card(p) for p in products()) + '</div>'
+                '<script src="/demo/search.js"></script>')
+
+
+@router.get("/demo/search.js")
+def search_script():
+    return Response("""
+    const query = document.querySelector('#query');
+    function filterResults() {
+      let remaining = Number(document.querySelector('#limit').value);
+      for (const item of document.querySelectorAll('#results article')) {
+        const matches = item.querySelector('h3').textContent.toLowerCase().includes(query.value.toLowerCase());
+        item.classList.toggle('shown', matches && remaining-- > 0);
+        item.hidden = !item.classList.contains('shown');
+      }
+    }
+    query.onkeydown = event => { if (event.key === 'Enter') filterResults(); };
+    document.querySelector('#apply').onclick = filterResults;
+    filterResults();
+    """, media_type="text/javascript")
+
+
 @router.get("/demo/shop-next")
 def shop_next():
     return page("Tech shop (Next button)",

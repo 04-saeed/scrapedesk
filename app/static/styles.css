@@ -217,6 +217,10 @@ pre.log { margin: 0; max-height: 440px; overflow: auto; padding: 14px; border-ra
   .address .btn { flex: 1; }
 }
 
+.workflow-list { list-style: none; padding: 0; margin: 0; }
+.workflow-step { padding: 12px; background: var(--paper); border-inline-start: 3px solid var(--signal); }
+.workflow-step + .workflow-step { margin-top: 8px; }
+.workflow-step .actions { margin-top: 10px; }
 .picker { width: min(1060px, 96vw); max-height: 92vh; border: 1px solid var(--edge); border-radius: 12px;
           padding: clamp(12px, 2vw, 24px); color: var(--ink); background: var(--sheet); }
 .picker::backdrop { background: rgb(12 22 42 / .58); }

@@ -13,7 +13,7 @@ from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
 from app import config, db, netguard, processes, tls
-from app.engine import button_pages, details, guard, proxy
+from app.engine import button_pages, details, guard, proxy, workflow
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
 
@@ -143,7 +143,9 @@ class BaseSpider(scrapy.Spider):
     def on_error(self, failure):
         proxy_message = proxy.explain_failure(failure.value, bool(self.source.use_proxy and config.PROXY_URL))
         description = str(failure.value)
-        if failure.check(HttpError):
+        if failure.check(workflow.WorkflowError):
+            self.outcome.error = description
+        elif failure.check(HttpError):
             response = failure.value.response
             self.report_status(response.status, getattr(response, "text", ""))
         elif failure.check(guard.BlockedRequest):
@@ -213,6 +215,11 @@ class ListingSpider(BaseSpider):
                 "loadMore": "" if self.fetch_only else load_more,
                 "clicks": clicks,
             })]
+            if self.source.workflow and not self.outcome.pages:
+                origin = netguard.parse_url(url).origin
+                meta.update(detail_origin=origin, workflow=True, dont_retry=True)
+                meta["playwright_page_methods"].insert(0, PageMethod(
+                    workflow.prepare, self.source.workflow, origin, getattr(self.source, "delay", 0.5)))
             if not self.fetch_only and self.source.next_button_selector:
                 meta["detail_origin"] = netguard.parse_url(url).origin
                 meta["playwright_page_methods"].append(

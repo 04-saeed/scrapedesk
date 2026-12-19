@@ -174,6 +174,12 @@ async def attach(page, request=None) -> None:
     budget = guard.BUDGET
     try:
         await watch(page, budget.note_oversize)
+        if request is not None and request.meta.get("workflow"):
+            def restriction(response):
+                if (response.request.resource_type in ("document", "xhr", "fetch")
+                        and response.status in (401, 403, 429, 503)):
+                    page._scrapedesk_restricted = True
+            page.on("response", restriction)
         if request is not None and request.meta.get("detail_origin"):
             await restrict_documents(page, request.meta["detail_origin"])
         watch_new_windows(page.context, budget.note_oversize)
