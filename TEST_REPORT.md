@@ -1,5 +1,18 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Regression at 6c79870
+
+Full Windows pytest with -q --tb=short -rs completed in 995.27 seconds.
+727 passed, zero failed. Two platform skips covered SIGKILL in
+test_process_cleanup.py and Unix key file permissions in test_vault.py.
+The application and test code stayed at the committed revision during
+the run. Recovery checks included real worker pause and resume, atomic
+rollback and Playwright dashboard controls. Manual verification used
+synthetic challenges. This run did not establish live provider compatibility,
+clean Windows installation or recovery of any untransferred tests.
+
+## Earlier baseline
+
 Development branch `feature/scrapedesk-v2`. Windows, Python 3.14, SQLite
 3.50.4. Installed requirements-dev.txt in the existing virtual environment
 after nine modules failed collection because graphql was missing.

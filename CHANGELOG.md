@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Windows regression and guides
+- Recorded 727 passes and two platform skips. Documented installation,
+  services, recovery, local endpoints, database constraints and limitations.
+
 ### Job recovery
 - Pause, resume or stop runs from the dashboard. Recover sequential HTTP
   and API pages with encrypted checkpoints. Require manual confirmation

@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7A and 7E | Regression and documentation at 6c79870
+
+Full Windows suite 727 passed, 2 platform skips, zero failures (995.27s).
+Updated TEST_REPORT, README and ARCHITECTURE. Added API_DOCUMENTATION,
+DATABASE_SCHEMA, INSTALLATION, USER_GUIDE, SERVICE_SETUP and LIMITATIONS.
+Checked 27 API method/path pairs with normalized ID placeholders and column
+names against SQLite in memory. No live service or clean install assertion.
+Open issue: scheduled creation and advancement need one transaction.
+Next 4E scheduling and comparisons. Graduation diagrams, external checks,
+other implementation and 2F recovery still open.
+
 ## Phases 4D and 3B | Run recovery after 671ffa9
 
 Updated db, jobs, engine spiders and worker, vault, profiles, login, main,
