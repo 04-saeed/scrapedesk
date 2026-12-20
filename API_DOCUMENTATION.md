@@ -101,6 +101,26 @@ offset and limit (1–100) to page through it. Supplying format downloads
 all matching rows. The source URL and timestamp are always included.
 See app/clean.py for validated operations and options.
 
+## Authorized workspaces
+
+GET /workspaces/business and /workspaces/property return target fields and
+eligible sources among the latest 500 runs. POST to the same path for a
+preview. Use format for downloads or offset and limit for preview pages.
+For example, after checking authorization and actual source column names,
+
+```json
+{
+  "authorized": true,
+  "sources": [{"run_id": 12, "mapping": {"business_name":"name","city":"city"}}],
+  "filters": [{"name":"city","test":"equals","value":"Amman"}],
+  "distinct": true
+}
+```
+
+Business requests can include suppression as a newline-separated string.
+Up to 20 finished run snapshots can be combined. Each output retains source
+metadata. Use the same request body to reproduce a preview or download.
+
 ## Manual sessions
 
 GET /profiles returns profile metadata. POST /profiles/login accepts a

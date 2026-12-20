@@ -42,6 +42,35 @@ validation checks syntax only. Original values remain on conversion errors.
 Edits require a new preview. Leaving the run discards the recipe. The
 database keeps the original run intact.
 
+## Business and property workspaces
+
+Choose Businesses or Properties. Add up to 20 finished runs. Map the
+columns for each source independently. Leave irrelevant fields unmapped.
+Use authorized public business contacts only and exclude all owner and
+personal details from property sources. Check the maps yourself because
+column names alone cannot determine whether a value is private.
+
+Filters match normalized text exactly. Businesses also supports missing
+or present email, website and phone filters. For exclusions, import a
+UTF-8 text file up to 500 KB, one value per line without a header. The
+list replaces the contents of the box. Matching checks each original
+non-metadata field, including unmapped values. Case and spacing are
+normalized, phone punctuation is ignored and web URLs match by host.
+Use the same international dialing prefix as in the source. Reapply lists
+when reopening the page. They are not stored or applied to ordinary runs.
+
+With duplicate removal on, the first matching row wins. Business matching
+uses the name, address and location when available. Property matching
+uses parcel, county, state and country. Missing identifying information
+falls back to comparing all mapped fields. Review duplicate counts before
+downloading. Choosing CSV produces a flat table for CRM field mapping.
+Keep the source URL, run ID and collection time for audit purposes.
+
+Business contact completeness gives 25 points each for presence of phone,
+email, website and address. Quality reports the rounded percentage of six
+checks covering name, address, attribution, phone shape, email syntax and
+website shape. These checks cannot establish validity or consent.
+
 ## More downloads
 
 - JSON Lines writes one object per line. XML and SQLite support other

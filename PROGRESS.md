@@ -1,5 +1,18 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 4B and 4C | Run workspaces after 1373ea4
+
+Added app/workspace.py, static/workspace.js and tests/test_workspaces.py.
+Updated main, static app, styles, index, USER_GUIDE and API_DOCUMENTATION.
+Authorized business and property mapping, dataset merging, geography and
+availability filters, duplicate checks, attribution, business quality and
+completeness, text suppression list and six export formats. 27 passed
+including both Chromium workflows and real demo directory extraction.
+No new tables in the user database. Suppression is per workspace request.
+Direct government file intake and CSV/ZIP property sources await 2F recovery.
+Next inspect remaining independent Phase 2 and 3 requirements and Phase 5.
+No push, merge or tag. Stop on test failure, blocker or usage limit.
+
 ## Phase 4A | Cleaning run results after a85a929
 
 New app/clean.py, static/clean.js and tests/test_clean.py. Updated main,

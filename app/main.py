@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import __version__, clean, compare, config, db, export, profiles, redact, vault
+from app import __version__, clean, compare, config, db, export, profiles, redact, vault, workspace
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, details, picker, smart
@@ -535,6 +535,31 @@ def run_log(run_id: int):
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     text = redact.redact(text, extra=vault.values_for(run["scraper_id"]))  # again, though the worker hid them already
     return {"log": text[-20_000:]}
+
+
+@app.get("/api/workspaces/{kind}")
+def workspace_sources(kind: workspace.Kind):
+    return {"fields": workspace.FIELDS[kind], "sources": [
+        {"id": r["id"], "name": r["config"]["name"], "items": r["items"],
+         "columns": output_columns(r["config"])[:-2]}
+        for r in db.list_runs(limit=500) if r["items"] and r["status"] in ("completed", "partial", "stopped")]}
+
+
+@app.post("/api/workspaces/{kind}")
+def merge_workspace(kind: workspace.Kind, request: workspace.Request, format: export.Format | None = None,
+                    offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
+    runs = {source.run_id: require_run(source.run_id) for source in request.sources}
+    if any(r["status"] not in ("completed", "partial", "stopped") for r in runs.values()):
+        raise HTTPException(409, "Select finished datasets only.")
+    try:
+        columns = workspace.validate(kind, request, {i: output_columns(r["config"])[:-2] for i, r in runs.items()})
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    with closing(sqlite3.connect("")) as work:
+        counts = workspace.prepare(work, kind, request, runs)
+        if format:
+            return download(next(iter(runs.values())), workspace.results(work), columns, format, kind)
+        return {"columns": columns, "counts": counts, "rows": list(workspace.results(work, limit, offset))}
 
 
 @app.post("/api/runs/{run_id}/clean")

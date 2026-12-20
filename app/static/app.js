@@ -1322,6 +1322,8 @@ const ROUTES = [
   [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
   [/^#\/copy\/(\d+)$/, 'scrapers', (id, source) => builderPage(id, source, true)],
   [/^#\/runs$/, 'runs', runsPage],
+  [/^#\/business$/, 'business', id => workspacePage(id, 'business')],
+  [/^#\/property$/, 'property', id => workspacePage(id, 'property')],
   [/^#\/sessions$/, 'sessions', sessionsPage],
   [/^#\/run\/(\d+)$/, 'runs', runPage],
 ];

@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Authorized run workspaces
+- Map and combine business or property snapshots, filter and export with
+  attribution. Business tools support contact checks and suppression lists.
+
 ### Data cleaning
 - Preview and download cleaned copies of run data with column mapping,
   validation, formatting, deduplication, filtering and sorting.
