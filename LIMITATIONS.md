@@ -8,7 +8,7 @@
 | Selection | Visual samples omit active content. Dynamic layout changes can invalidate rules. Detail extraction follows one path up to three levels |
 | Scale | Interactive comparison loads complete runs into memory. Exports use iterators and temporary disk space. A writer benchmark is in TEST_REPORT. End-to-end benchmarks remain pending |
 | Import | The reported Claude file importer and Data file interface remain unverified and absent in this checkout. Recovery is pending |
-| Integrations | Optional compatible AI suggestions and proxy configuration exist. Provider-specific integrations, usage and cost controls require further work |
+| Integrations | AI provider settings and usage estimates have mock coverage. Live provider compatibility, proxy accounting and several external connectors still need verification |
 | Release | Development build. No final acceptance, production security certification or release tag |
 
 See [progress](PROGRESS.md) for open work and [test evidence](TEST_REPORT.md)

@@ -413,12 +413,54 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
             "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0}
 
 
+@app.get("/api/ai/settings")
+def ai_settings():
+    try:
+        selected = ai.settings()
+    except (vault.VaultError, ValueError) as error:
+        raise HTTPException(409, "Cannot unlock AI settings. Restore the original credential store.") from error
+    return {**selected.model_dump(exclude={"api_key"}), "has_key": bool(selected.api_key),
+            "enabled": selected.ready(), "usage": ai.usage(selected)}
+
+
+@app.put("/api/ai/settings")
+def update_ai_settings(selected: ai.Settings):
+    try:
+        ai.save_settings(selected)
+    except (vault.VaultError, ValueError) as error:
+        raise HTTPException(422, "Check the model, key, credential store and provider settings.") from error
+    return ai_settings()
+
+
+def ask_provider(html, wanted, *, test=False):
+    try:
+        return ai.suggest(html, wanted, test=test)
+    except ai.UsageLimit as error:
+        raise HTTPException(429, str(error)) from error
+    except vault.VaultError as error:
+        raise HTTPException(409, "Cannot unlock provider settings.") from error
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(502, ai.explain_refusal(error.response)) from error
+    except (httpx.HTTPError, OSError) as error:
+        raise HTTPException(502, "The AI service could not be reached. Check settings and certificate trust.") from error
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise HTTPException(502, "The AI answer was not usable. Try describing the data differently.") from error
+
+
+@app.post("/api/ai/test")
+def ai_test(confirmed: bool = False):
+    if not confirmed or not ai.available():
+        raise HTTPException(409, "Save the provider settings and confirm this request first.")
+    ask_provider("<ul><li>One</li><li>Two</li></ul>", "list items", test=True)
+    return ai_settings()
+
+
 @app.post("/api/ai-suggest")
 def ai_suggest(source: AIRequest, scraper_id: int | None = None):
     if source.profile_id:
         raise HTTPException(422, "AI suggestions are unavailable on signed-in pages.")
     if not ai.available():
-        raise HTTPException(409, "AI is not set up. Add AI_BASE_URL and AI_MODEL to the .env file.")
+        raise HTTPException(409, "Configure a provider in AI settings or use local suggestions.")
     source = with_saved_keys(source, scraper_id)
     if source.api_headers or source.api_params or source.api_body or source.workflow or source.mode == "api":
         raise HTTPException(422, "Use local suggestions for authenticated, workflow and API sources.")
@@ -427,14 +469,7 @@ def ai_suggest(source: AIRequest, scraper_id: int | None = None):
         raise HTTPException(409, decision.reason)
     if looks_like_challenge(page["html"]):
         raise HTTPException(422, "Verification required. AI suggestions are unavailable.")
-    try:
-        suggestion = ai.suggest(page["html"], source.wanted)
-    except httpx.HTTPStatusError as error:
-        raise HTTPException(502, ai.explain_refusal(error.response)) from error
-    except httpx.HTTPError as error:
-        raise HTTPException(502, f"The AI service could not be reached: {config.hide_secrets(str(error))}") from error
-    except (ValueError, KeyError, IndexError, TypeError) as error:
-        raise HTTPException(502, "The AI answer was not usable. Try describing the data differently.") from error
+    suggestion = ask_provider(page["html"], source.wanted)
     rows = extract_rows(page["html"], page["url"], suggestion.item_selector, suggestion.fields)
     if not rows:
         raise HTTPException(422, "These suggestions matched no rows. Try local detection.")

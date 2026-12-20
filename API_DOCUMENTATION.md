@@ -101,6 +101,15 @@ offset and limit (1–100) to page through it. Supplying format downloads
 all matching rows. The source URL and timestamp are always included.
 See app/clean.py for validated operations and options.
 
+## AI controls
+
+GET /ai/settings reports configuration without credentials and today's
+aggregate usage. PUT /ai/settings accepts provider, model, api_key, limit,
+input_rate and output_rate. Use eight asterisks to preserve a key on the
+same endpoint. Supported providers are off, ollama, gemini, openai, claude
+and compatible. POST /ai/test?confirmed=true uses one real provider request
+with synthetic input. HTTP 429 indicates local quota exhaustion.
+
 ## Authorized workspaces
 
 GET /workspaces/business and /workspaces/property return target fields and

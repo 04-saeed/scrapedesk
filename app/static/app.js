@@ -1353,6 +1353,7 @@ const ROUTES = [
   [/^#\/business$/, 'business', id => workspacePage(id, 'business')],
   [/^#\/property$/, 'property', id => workspacePage(id, 'property')],
   [/^#\/sessions$/, 'sessions', sessionsPage],
+  [/^#\/ai$/, 'ai', aiSettingsPage],
   [/^#\/run\/(\d+)$/, 'runs', runPage],
 ];
 

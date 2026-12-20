@@ -64,7 +64,10 @@ erDiagram
   encrypted browser profiles keyed by profile ID, encrypted checkpoints
   and a verification retry marker keyed by run ID. Sanitized failure
   entries use a run ID and digest to deduplicate URLs and reasons. They
-  remain with results until scraper deletion. Profiles can be reused
+  remain with results until scraper deletion. The ai-settings entry includes
+  an encrypted, endpoint-bound provider credential when configured.
+  Daily ai-usage entries contain aggregate counts and estimated costs only.
+  Profiles can be reused
   across compatible jobs and have a separate deletion control.
 - Deleting a scraper cascades to runs, items and secret slots. The application
   removes the corresponding checkpoint and verification entries explicitly.

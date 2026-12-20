@@ -4,7 +4,43 @@ Start with the [offline practice workflow](USER_GUIDE.md). It needs no
 service keys. Chat subscriptions do not supply application credentials.
 Do not assume that an API request or proxy transfer is free.
 
-## Configure a service
+## AI settings
+
+Use **AI settings** to select local suggestions only, a local Ollama
+installation, Gemini, OpenAI, Claude or a compatible service. Enter an
+available model ID. The app never downloads a model or buys credits.
+Host a local model separately before choosing Ollama. The custom endpoint
+is read only from AI_BASE_URL. Use HTTPS outside loopback.
+
+Saving replaces the dashboard profile. Its key is encrypted in the local
+vault and bound to the endpoint. A blank key preserves an existing key
+for the same provider. Selecting local suggestions only and saving clears
+the dashboard key. Existing .env files stay unchanged. Before dashboard
+settings are saved the app uses the AI_PROVIDER, AI_MODEL, AI_BASE_URL
+and AI_API_KEY environment settings. Use compatible for an existing custom
+endpoint. The dashboard profile takes precedence after saving.
+
+The connection check sends a synthetic list and counts against today's
+request limit. The default allowance is 25 calls per UTC day across
+providers. Set zero to disable new calls. API failures count. Cached
+suggestions expire after 15 minutes or restart. The server keeps at most
+32 entries in memory. Identical simplified structures and descriptions
+can reuse selectors, which are checked on the current page.
+
+Enter your own input and output prices in USD per million tokens. The
+estimate sums reported input and output token counts multiplied by their
+respective rates and divided by a million. Missing usage or rates exclude
+that reply from the estimate. Specials, additional fees and failed calls
+can cause provider billing to differ. A request limit is not a spending cap.
+
+Adapter references are the [Ollama compatibility API](https://docs.ollama.com/api/openai-compatibility),
+[Gemini compatibility API](https://ai.google.dev/gemini-api/docs/openai),
+[OpenAI Chat Completions](https://platform.openai.com/docs/api-reference/chat/create)
+and [Claude Messages](https://platform.claude.com/docs/en/api/messages/create).
+The adapters have been tested with synthetic responses and a local service.
+Provider availability and billing were not tested with live accounts.
+
+## Other settings
 
 1. Decide whether the page or dataset permits processing by the provider.
    Keep private content, signed-in pages and sensitive identifiers local.
@@ -26,4 +62,4 @@ Do not assume that an API request or proxy transfer is free.
 Use the API editor's authentication fields for an authorized data source.
 Never put a secret in a source URL, workflow, prompt or exported dataset.
 The local .env is separate from the encrypted saved scraper values.
-Named provider integrations and cost accounting remain under development.
+See TEST_REPORT for the latest verification scope.

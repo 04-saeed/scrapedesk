@@ -1,5 +1,18 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5B | AI provider controls after 2cc2f02
+
+Updated config, engine/ai, main, static app/index, .env.example and
+tests/conftest.py. Added static/ai-settings.js and tests/test_ai_settings.py.
+Updated SERVICE_SETUP, API_DOCUMENTATION, DATABASE_SCHEMA and LIMITATIONS.
+Fixed endpoints verified against official docs, custom .env endpoint,
+encrypted key binding, daily atomic quota, token and cost display, bounded
+memory cache and synthetic connection test. 100 targeted passes including
+Chromium on isolated fake service. Real providers and charges untested.
+Test fixture now explicitly overrides environment keys. No migration.
+Next 5C inspect proxy accounting and 5D official connectors. Other phases
+and file recovery still open. No tag, merge or push.
+
 ## Phase 5A | Local suggestions after b661a8c
 
 Added engine/assistant.py and tests/test_assistant.py. Updated main,

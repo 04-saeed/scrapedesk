@@ -201,6 +201,8 @@ def server(tmp_path_factory, fake_services):
                    "DEMO_PRODUCTS": str(products), "HOST": "127.0.0.1",
                    "PROXY_URL": f"http://{PROXY_USER}:{PROXY_PASSWORD}@127.0.0.1:{fake_services}",
                    "AI_BASE_URL": f"http://127.0.0.1:{fake_services}/v1", "AI_MODEL": "test-model",
+                   "AI_PROVIDER": "compatible", "AI_API_KEY": "", "AI_DAILY_REQUESTS": "100",
+                   "AI_INPUT_USD_PER_MILLION": "", "AI_OUTPUT_USD_PER_MILLION": "",
                    "CA_BUNDLE": FakeServices.trusted_certificate,  # the fake HTTPS site's own certificate
                    "ALLOWED_HOSTS": "127.0.0.1,localhost"}
     process = subprocess.Popen([sys.executable, "run.py"], cwd=ROOT, env=environment)

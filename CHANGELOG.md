@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### AI usage
+- Added optional encrypted provider settings, connection testing, daily
+  request caps, token accounting, rate-based estimates and selector caching.
+
 ### Extraction assistant
 - Describe fields locally, review unmatched columns and apply a suggested
   detail link. Restricted provider input and output to reduce data exposure.

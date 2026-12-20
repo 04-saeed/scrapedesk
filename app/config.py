@@ -84,6 +84,10 @@ PROXY_URL = os.getenv("PROXY_URL", "").strip()
 AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip().rstrip("/")
 AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "").strip()
+AI_PROVIDER = os.getenv("AI_PROVIDER", "compatible").strip().lower()
+AI_DAILY_REQUESTS = int(_limit("AI_DAILY_REQUESTS", 25, 0, 10000))
+AI_INPUT_RATE = _limit("AI_INPUT_USD_PER_MILLION", -1, 0, 100000)
+AI_OUTPUT_RATE = _limit("AI_OUTPUT_USD_PER_MILLION", -1, 0, 100000)
 
 
 def hide_secrets(text: str) -> str:
