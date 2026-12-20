@@ -37,6 +37,10 @@ def test_selected_price_and_earlier_baseline(server):
     assert server.client.get(path, params={"field": "unknown"}).status_code == 422
     diff = server.client.get(path, params={"baseline": first, "field": "price"}).json()
     assert diff["changed"][0]["changes"] == {"price": {"old": "12.50 JOD", "new": "10 JOD"}}
+    assert server.client.get(path + "/export?format=json&field=price").json() == []
+    changed = server.client.get(path + "/export", params={"format": "json", "baseline": first, "field": "price"})
+    assert [r["title"] for r in changed.json()] == ["Large"]
+    assert server.client.get(path + "/export", params={"baseline": foreign}).status_code == 422
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch()

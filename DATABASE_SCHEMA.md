@@ -62,7 +62,9 @@ erDiagram
   and all backups as sensitive files.
 - The meta table has no foreign keys. It stores vault and migration state,
   encrypted browser profiles keyed by profile ID, encrypted checkpoints
-  and a verification retry marker keyed by run ID. Profiles can be reused
+  and a verification retry marker keyed by run ID. Sanitized failure
+  entries use a run ID and digest to deduplicate URLs and reasons. They
+  remain with results until scraper deletion. Profiles can be reused
   across compatible jobs and have a separate deletion control.
 - Deleting a scraper cascades to runs, items and secret slots. The application
   removes the corresponding checkpoint and verification entries explicitly.

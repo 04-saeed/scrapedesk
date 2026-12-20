@@ -1,5 +1,18 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4F | Advanced exports after d91e539
+
+Finished app/export.py, db, compare, main, static/app.js, engine spider
+and worker changes. Added tests/test_advanced_exports.py and extended
+test_history. Updated API_DOCUMENTATION, DATABASE_SCHEMA, USER_GUIDE,
+TEST_REPORT, LIMITATIONS and the latest restrictions in CODEX_CONTINUATION.
+Six disk-backed formats, selected and filtered rows, sanitized rules,
+failed addresses and uncapped changed records. No migration. 81 tests
+passed and 100k JSON Lines rows verified. Signed-in failures retain origin
+only. No backfill for earlier runs. Temporary disk space required.
+Next 4A run transformations. Defer Claude importer while independent
+work remains. No push, merge or tag. Stop on test failure or blocker.
+
 ## Phase 4E | Historical comparisons after 96c28e5
 
 Updated compare, db, main, static/app.js, API_DOCUMENTATION and USER_GUIDE.

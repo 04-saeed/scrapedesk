@@ -157,6 +157,9 @@ def list_scrapers() -> list[dict]:
 
 def delete_scraper(scraper_id: int) -> None:
     with connect(secure=True) as db:  # its saved keys go too (ON DELETE CASCADE), overwritten
+        db.execute("DELETE FROM meta WHERE key GLOB 'failure:*' AND "
+                   "substr(key,9,instr(substr(key,9),':')-1) IN "
+                   "(SELECT CAST(id AS TEXT) FROM runs WHERE scraper_id=?)", (scraper_id,))
         db.execute("DELETE FROM meta WHERE key IN (SELECT 'verified:' || id FROM runs WHERE scraper_id = ?)",
                    (scraper_id,))
         db.execute("DELETE FROM meta WHERE key IN (SELECT 'checkpoint:' || id FROM runs WHERE scraper_id = ?)",
@@ -375,12 +378,31 @@ def add_item(run_id: int, row: dict) -> bool:
     return added
 
 
-def get_items(run_id: int, search: str = "", offset: int = 0, limit: int = 50) -> tuple[int, list[dict]]:
+def record_failure(run_id: int, url: str, reason: str):
+    entry = json.dumps({"url": url, "reason": reason}, ensure_ascii=False)
+    key = f"failure:{run_id}:" + hashlib.sha256(entry.encode()).hexdigest()
+    with connect() as db:
+        db.execute("INSERT OR IGNORE INTO meta(key,value) SELECT ?,? FROM runs WHERE id=? AND status='running'",
+                   (key, entry, run_id))
+
+
+def failed_urls(run_id: int):
+    with connect() as db:
+        for row in db.execute("SELECT value FROM meta WHERE key GLOB ? ORDER BY rowid", (f"failure:{run_id}:*",)):
+            yield json.loads(row["value"])
+
+
+def item_filter(run_id: int, search: str):
     where, values = "run_id = ?", [run_id]
     if search:
         escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         where += " AND EXISTS (SELECT 1 FROM json_each(items.data) WHERE value LIKE ? ESCAPE '\\')"
         values.append(f"%{escaped}%")
+    return where, values
+
+
+def get_items(run_id: int, search: str = "", offset: int = 0, limit: int = 50) -> tuple[int, list[dict]]:
+    where, values = item_filter(run_id, search)
     with connect() as db:
         total = db.execute(f"SELECT COUNT(*) FROM items WHERE {where}", values).fetchone()[0]
         rows = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY id LIMIT ? OFFSET ?",
@@ -388,10 +410,16 @@ def get_items(run_id: int, search: str = "", offset: int = 0, limit: int = 50) -
         return total, [json.loads(r["data"]) for r in rows]
 
 
-def all_items(run_id: int) -> list[dict]:
+def iter_items(run_id: int, search: str = ""):
+    where, values = item_filter(run_id, search)
     with connect() as db:
-        rows = db.execute("SELECT data FROM items WHERE run_id = ? ORDER BY id", (run_id,))
-        return [json.loads(r["data"]) for r in rows]
+        rows = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY id", values)
+        for row in rows:
+            yield json.loads(row["data"])
+
+
+def all_items(run_id: int) -> list[dict]:
+    return list(iter_items(run_id))
 
 
 def comparison_history(scraper_id: int, before_id: int) -> list[dict]:

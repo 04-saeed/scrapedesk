@@ -9,12 +9,37 @@ from collections import Counter
 STAMPED_FIELDS = {"source_url", "scraped_at"}
 
 
+def identity(row, key_field):
+    return row.get(key_field) or json.dumps({k: v for k, v in row.items() if k not in STAMPED_FIELDS},
+                                             sort_keys=True, ensure_ascii=False)
+
+
+def changed_rows(previous, current, key_field, fields):
+    """Use a private temporary index for baseline rows, pairing repeated keys in input order."""
+    import sqlite3
+    index = sqlite3.connect("")
+    try:
+        index.execute("CREATE TABLE baseline(k TEXT, data TEXT)")
+        index.executemany("INSERT INTO baseline VALUES (?, ?)",
+                          ((identity(row, key_field), json.dumps(row)) for row in previous))
+        index.execute("CREATE INDEX by_key ON baseline(k)")
+        for row in current:
+            match = index.execute("SELECT rowid,data FROM baseline WHERE k=? ORDER BY rowid LIMIT 1",
+                                  (identity(row, key_field),)).fetchone()
+            if match:
+                index.execute("DELETE FROM baseline WHERE rowid=?", (match[0],))
+                old = json.loads(match[1])
+                if any(old.get(name, "") != row.get(name, "") for name in fields):
+                    yield row
+    finally:
+        index.close()
+
+
 def _keyed(rows: list[dict], key_field: str) -> dict:
     seen: Counter[str] = Counter()
     result = {}
     for row in rows:
-        stable = {k: v for k, v in row.items() if k not in STAMPED_FIELDS}
-        key = row.get(key_field) or json.dumps(stable, sort_keys=True, ensure_ascii=False)
+        key = identity(row, key_field)
         seen[key] += 1
         result[(key, seen[key])] = row  # the counter separates rows sharing a key
     return result

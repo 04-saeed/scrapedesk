@@ -64,7 +64,16 @@ null and use 15 to 43,200 minutes. Zero minutes and null disable scheduling.
 | GET /runs/{id}/items | Search with q and zero-based offset. Limit defaults to 50 and cannot exceed 500. Returns total, columns and rows |
 | GET /runs/{id}/changes | Compare to the previous completed run. Returns counts and up to 200 added, removed and changed entries each. Null previous_run means comparison unavailable |
 | GET /runs/{id}/log | Redacted log tail of up to 20,000 characters |
-| GET /runs/{id}/export | Download all saved rows using format=csv, xlsx or json |
+| GET /runs/{id}/export | Download all saved rows or use q for search and repeat column for an ordered subset |
+| GET /runs/{id}/changes/export | Current versions of modified records, with the same baseline and field options as changes |
+| GET /runs/{id}/failures | Distinct recorded request failures with sanitized URL and reason |
+| GET /runs/{id}/configuration | Sanitized JSON template of extraction rules for this run |
+
+Row, change and failure downloads accept format values csv (default),
+xlsx, json, jsonl, xml or sqlite. SQLite files contain records(id, data)
+with JSON objects and columns(position, name) in display order. XML uses
+record elements with named field children. A private temporary file is
+written before transfer and removed when the response closes.
 
 For historical comparisons use `GET /runs/42/changes?baseline=15&field=price&field=stock`.
 The baseline must be an earlier completed run of the same scraper.

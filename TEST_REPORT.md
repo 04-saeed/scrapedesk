@@ -1,5 +1,18 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Advanced exports after d91e539
+
+81 targeted tests passed in 26.43 seconds on Windows. These covered
+the six formats, spreadsheet safety, a reduced sheet limit for rollover,
+XML escaping, SQLite integrity, saved API authentication, failure capture,
+comparison filtering and Chromium download of a selected field.
+
+A synthetic writer-only benchmark generated 100,000 JSON Lines rows
+with three fields (item, title and amount). Output was 5,467,780 bytes
+in 1.46 seconds with 159,250 bytes of peak traced Python allocations.
+Every output line was parsed and checked for consecutive item IDs.
+This excludes database reads, redaction, HTTP transfer and process RSS.
+
 ## Regression at 6c79870
 
 Full Windows pytest with -q --tb=short -rs completed in 995.27 seconds.

@@ -6,7 +6,7 @@
 | Access | Permitted manual verification only. Cookie profiles cover one HTTPS origin. Cross-site sign-in and local storage tokens are unsupported |
 | Recovery | Sequential HTTP listings and APIs can checkpoint pages. Browser and detail jobs replay with exact-row deduplication. Changed rows can recur |
 | Selection | Visual samples omit active content. Dynamic layout changes can invalidate rules. Detail extraction follows one path up to three levels |
-| Scale | Current comparison and export paths load complete runs into memory. The dashboard limits displayed differences. Large dataset benchmarks remain pending |
+| Scale | Interactive comparison loads complete runs into memory. Exports use iterators and temporary disk space. A writer benchmark is in TEST_REPORT. End-to-end benchmarks remain pending |
 | Import | The reported Claude file importer and Data file interface remain unverified and absent in this checkout. Recovery is pending |
 | Integrations | Optional compatible AI suggestions and proxy configuration exist. Provider-specific integrations, usage and cost controls require further work |
 | Release | Development build. No final acceptance, production security certification or release tag |

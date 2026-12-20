@@ -19,9 +19,26 @@
 6. Search the Data tab and open the Changes tab after a second successful
    run. Prefer a stable link or product ID as the comparison key. A changed
    title used as a key may appear as a removal and an addition.
-7. Download CSV, JSON or Excel. Downloads include the entire saved result,
-   even when the table shows a filtered subset. Check the final status and
-   row count before sharing a file.
+7. The top CSV, JSON and Excel links download the entire saved result.
+   For a subset, search the Data tab first. Expand **Export matching rows
+   and choose columns** after the worker stops. Pick fields and a format.
+   This includes all matching pages. A new search resets field choices.
+
+## More downloads
+
+- JSON Lines writes one object per line. XML and SQLite support other
+  tools. Excel uses text cells and repeats headers on additional sheets.
+  Choose JSON for long text because Excel cells here use at most 32,000
+  characters. Allow free local disk space for the temporary download.
+- **Download changed rows** on Changes includes current values of modified
+  records for the applied comparison, including those beyond the display
+  limit. New and removed records are excluded.
+- **Failed URLs** exports recorded HTTP and request failures. Query strings
+  and fragments are removed. Signed-in addresses show only the origin.
+  Earlier jobs without failure tracking can return a header alone.
+- **Export rules** downloads a reusable extraction template. It excludes
+  authentication, query strings, workflow inputs, request bodies and
+  schedules. Review paths, selectors and collected fields before sharing.
 
 ## Compare prices or other fields
 

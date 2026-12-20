@@ -12,7 +12,7 @@ from scrapy.exceptions import CannotResolveHostError, DownloadCancelledError, Do
 from scrapy.spidermiddlewares.httperror import HttpError
 from scrapy_playwright.page import PageMethod
 
-from app import config, db, netguard, processes, profiles, tls, vault
+from app import config, db, netguard, processes, profiles, redact, tls, vault
 from app.engine.browsercap import check_session
 from app.engine import button_pages, details, guard, proxy, workflow
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
@@ -89,6 +89,7 @@ class Outcome:
     persist_pages: bool = False
     resume: dict | None = None
     waiting: str = ""
+    collect_failures: bool = False
 
     def verdict(self) -> tuple[str, str]:
         if self.blocked:
@@ -120,8 +121,20 @@ class BaseSpider(scrapy.Spider):
         self.fetch_only = fetch_only
         self.visited: set[str] = set()
 
+    def record_failure(self, url, reason):
+        if not self.outcome.collect_failures or not url:
+            return
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return
+        host = parts.netloc.rsplit("@", 1)[-1]
+        path = "/" if self.source.profile_id else parts.path
+        db.record_failure(self.outcome.run_id, redact.redact(f"{parts.scheme}://{host}{path}"), reason)
+
     def parse(self, response):
         """For sequential runs persist records before scheduling the next request."""
+        if response.status >= 400:
+            self.record_failure(response.url, f"HTTP {response.status}")
         if not self.outcome.persist_pages:
             yield from self.parse_page(response)
             return
@@ -174,6 +187,7 @@ class BaseSpider(scrapy.Spider):
         return netguard.explain_block(guard.url_host(request.url)) if request is not None else ""
 
     def on_error(self, failure):
+        self.record_failure(getattr(getattr(failure, "request", None), "url", None), type(failure.value).__name__)
         proxy_message = proxy.explain_failure(failure.value, bool(self.source.use_proxy and config.PROXY_URL))
         description = str(failure.value)
         if failure.check(workflow.WorkflowError):
@@ -329,6 +343,7 @@ class ListingSpider(BaseSpider):
                 and response.status == 200 and looks_like_challenge(response.text)):
             self.outcome.blocked = True
             self.outcome.waiting = "waiting_verification"
+            self.record_failure(response.url, "Verification required")
             self.outcome.blocked_message = "Verification required. Complete it manually if permitted, or stop this job."
             return
         content_type = response.headers.get("Content-Type", b"").decode("latin-1", "replace")
@@ -412,6 +427,7 @@ class ListingSpider(BaseSpider):
         if (not hasattr(response, "text") or response.status >= 400 or looks_like_challenge(response.text)
                 or not details.permitted(response.url, self.source.start_url, self.detail_origins)):
             # The detail page didn't load, but the listing already had something -
+            self.record_failure(response.url, f"HTTP {response.status}" if response.status >= 400 else "Detail unavailable")
             # keep that rather than losing the record entirely.
             finished = self.emit_row(listing_row, listing_url)
             if finished:
@@ -432,6 +448,7 @@ class ListingSpider(BaseSpider):
         whole run - fall back to the listing's own data for that one record."""
         self.pending_rows = max(0, self.pending_rows - 1)
         self.logger.warning("Detail page failed (%s). Keeping collected fields.", type(failure.value).__name__)
+        self.record_failure(getattr(failure.request, "url", None), type(failure.value).__name__)
         listing_row, listing_url = failure.request.meta["listing_row"], failure.request.meta["listing_url"]
         finished = self.emit_row(listing_row, listing_url)
         if finished:

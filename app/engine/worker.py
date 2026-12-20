@@ -118,7 +118,7 @@ def run(run_id: int) -> None:
     if source is None:
         db.finish_run(run_id, "failed", MISSING_KEYS)
         return
-    outcome = Outcome(run_id=run_id)
+    outcome = Outcome(run_id=run_id, collect_failures=True)
     if source.mode in ("http", "api") and not source.detail_depth and source.max_pages > 1:
         token = db.meta_get(f"checkpoint:{run_id}")
         outcome.persist_pages = vault.store_name() != "none"

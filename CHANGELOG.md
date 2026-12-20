@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Advanced exports
+- Added filtered and selected downloads, JSON Lines, XML, SQLite, Excel
+  rollover, changed records, sanitized rules and failed request reports.
+  Row downloads use temporary files and single-pass writers.
+
 ### History
 - Select a previous completed run and watch changes in prices or other fields.
   Keep additions and removals visible when filtering changed fields.

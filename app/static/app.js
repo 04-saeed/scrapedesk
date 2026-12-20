@@ -1154,6 +1154,8 @@ async function runPage(id, runId) {
         h('div', { class: 'actions' }, waiting && h('a', { class: 'btn', href: '#/sessions', text: 'Browser sessions' }),
           chooseSession && waiting && profile, isActive(run.status) || resumable ? [pause, stop] : again,
           h('a', { class: 'btn', href: `#/edit/${run.scraper_id}`, text: 'Edit scraper' }),
+          h('a', { class: 'btn', href: `/api/runs/${runId}/configuration`, download: '', text: 'Export rules' }),
+          !isActive(run.status) && h('a', { class: 'btn', href: `/api/runs/${runId}/failures`, download: '', text: 'Failed URLs' }),
           run.items > 0 && [['xlsx', 'Download Excel'], ['csv', 'CSV'], ['json', 'JSON']].map(([format, text]) => h('a', {
             class: format === 'xlsx' ? 'btn primary' : 'btn', href: `/api/runs/${runId}/export?format=${format}`,
             download: '', text,
@@ -1188,7 +1190,22 @@ async function runPage(id, runId) {
       return;
     }
     const move = step => { state.offset += step; renderData().catch(e => toast(e.message, 'error')); };
+    const format = h('select', { 'aria-label': 'Download format' },
+      ['csv', 'xlsx', 'json', 'jsonl', 'xml', 'sqlite'].map(value => h('option', { value, text: value.toUpperCase() })));
+    const picks = data.columns.map(value => h('input', { type: 'checkbox', value, checked: true }));
+    const download = h('a', { class: 'btn', download: '', text: 'Download matching rows' });
+    const update = () => {
+      const params = new URLSearchParams({ format: format.value, q: state.search });
+      picks.filter(c => c.checked).forEach(c => params.append('column', c.value));
+      download.hidden = !params.has('column');
+      download.href = `/api/runs/${runId}/export?${params}`;
+    };
+    update();
     results.replaceChildren(
+      !isActive(run.status) && h('details', { class: 'sheet', onchange: update },
+        h('summary', { text: 'Export matching rows and choose columns' }),
+        h('div', { class: 'toolbar' }, format, download),
+        h('div', { class: 'grid' }, picks.map(c => h('label', { class: 'check' }, c, c.value)))),
       dataTable(data.columns, data.rows, run.config.fields),
       h('div', { class: 'toolbar' },
         h('span', { class: 'hint', text: `Rows ${state.offset + 1} to ${state.offset + data.rows.length} of ${number(data.total)}` }),
@@ -1224,7 +1241,9 @@ async function runPage(id, runId) {
     panel.replaceChildren(
       h('div', { class: 'toolbar' }, h('label', { class: 'labeled' }, 'Earlier run', history),
         h('fieldset', {}, h('legend', { text: 'Watch columns (none selected means all)' }),
-          checks.map(c => h('label', { class: 'check' }, c, c.value))), compareButton),
+          checks.map(c => h('label', { class: 'check' }, c, c.value))), compareButton,
+        data.counts.changed > 0 && h('a', { class: 'btn', download: '', text: 'Download changed rows',
+          href: `/api/runs/${runId}/changes/export?${query}` })),
       Object.values(data.counts).some(count => count > 200) &&
         h('p', { class: 'hint', text: 'Showing the first 200 entries in each group. Counts include all rows.' }),
       h('p', {}, 'Compared with ', h('a', { href: `#/run/${data.previous_run}`, text: `run #${data.previous_run}` }), ` by the column “${data.key_field}”.`),

@@ -7,15 +7,15 @@ so a slow page test never freezes the rest of the dashboard.
 import json
 import logging
 import re
+import tempfile
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -495,9 +495,8 @@ def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int
     return {"total": total, "columns": output_columns(run["config"]), "rows": rows}
 
 
-@app.get("/api/runs/{run_id}/changes")
-def run_changes(run_id: int, baseline: int | None = None, field: list[str] | None = Query(None, max_length=80)):
-    run = require_run(run_id)
+def comparison_source(run, baseline, field):
+    run_id = run["id"]
     if baseline is not None:
         previous = db.get_run(baseline)
         if (not previous or previous["scraper_id"] != run["scraper_id"] or
@@ -506,11 +505,21 @@ def run_changes(run_id: int, baseline: int | None = None, field: list[str] | Non
     else:
         previous = db.previous_completed_run(run["scraper_id"], run_id)
     if run["status"] != "completed" or not previous:
-        return {"previous_run": None}
+        return None
     key = run["config"]["key_field"] or compare.default_key(run["config"]["fields"] or run["config"].get("api_fields", []))
     columns = list(dict.fromkeys(output_columns(run["config"])[:-2] + output_columns(previous["config"])[:-2]))
     if field and set(field) - set(columns):
         raise HTTPException(422, "Choose a column from the runs being compared.")
+    return previous, key, columns
+
+
+@app.get("/api/runs/{run_id}/changes")
+def run_changes(run_id: int, baseline: int | None = None, field: list[str] | None = Query(None, max_length=80)):
+    run = require_run(run_id)
+    source = comparison_source(run, baseline, field)
+    if not source:
+        return {"previous_run": None}
+    previous, key, columns = source
     result = compare.compare(db.all_items(previous["id"]), db.all_items(run_id), key, set(field or []))
     return {"previous_run": previous["id"], "key_field": key,
             "history": db.comparison_history(run["scraper_id"], run_id), "columns": columns,
@@ -527,20 +536,66 @@ def run_log(run_id: int):
     return {"log": text[-20_000:]}
 
 
-@app.get("/api/runs/{run_id}/export")
-def export_run(run_id: int, format: Literal["csv", "xlsx", "json"] = "csv"):
+@app.get("/api/runs/{run_id}/configuration")
+def configuration_export(run_id: int):
     run = require_run(run_id)
-    rows = db.all_items(run_id)
+    rules = export.configuration(run["config"])
+    return JSONResponse(redact.redact_data(rules, extra=vault.values_for(run["scraper_id"])),
+                        headers={"Content-Disposition": f'attachment; filename="rules-{run_id}.json"',
+                                 "Cache-Control": "no-store"})
+
+
+@app.get("/api/runs/{run_id}/failures")
+def failure_export(run_id: int, format: export.Format = "csv"):
+    return download(require_run(run_id), db.failed_urls(run_id), ["url", "reason"], format, "failures")
+
+
+@app.get("/api/runs/{run_id}/changes/export")
+def change_export(run_id: int, format: export.Format = "csv", baseline: int | None = None,
+                  field: list[str] | None = Query(None, max_length=80)):
+    run = require_run(run_id)
+    source = comparison_source(run, baseline, field)
+    if not source:
+        raise HTTPException(422, "Two completed runs are required.")
+    previous, key, columns = source
+    rows = compare.changed_rows(db.iter_items(previous["id"]), db.iter_items(run_id), key, field or columns)
+    return download(run, rows, output_columns(run["config"]), format, "changes")
+
+
+@app.get("/api/runs/{run_id}/export")
+def export_run(run_id: int, format: export.Format = "csv", column: list[str] | None = Query(None, max_length=100),
+               q: str = Query("", max_length=500)):
+    run = require_run(run_id)
     columns = output_columns(run["config"])
-    content, media_type = {
-        "csv": lambda: (export.to_csv(rows, columns), "text/csv"),
-        "xlsx": lambda: (export.to_xlsx(rows, columns),
-                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-        "json": lambda: (export.to_json(rows), "application/json"),
-    }[format]()
+    if column:
+        if set(column) - set(columns) or len(set(column)) != len(column):
+            raise HTTPException(422, "Choose distinct columns from this run.")
+        columns = column
+    return download(run, db.iter_items(run_id, q), columns, format)
+
+
+def download(run, rows, columns, kind, suffix=""):
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", run["config"]["name"]).strip("-") or "scraper"
-    return Response(content, media_type=media_type,
-                    headers={"Content-Disposition": f'attachment; filename="{name}-run{run_id}.{format}"'})
+    if suffix:
+        name += "-" + suffix
+    directory = tempfile.TemporaryDirectory(prefix="scrapedesk-export-")
+
+    class Download(FileResponse):
+        async def __call__(self, scope, receive, send):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                directory.cleanup()
+
+    try:
+        path = Path(directory.name) / f"data.{kind}"
+        secrets = vault.values_for(run["scraper_id"])
+        export.write_file(path, (redact.redact_data(row, extra=secrets) for row in rows), columns, kind)
+        return Download(path, filename=f"{name}-run{run['id']}.{kind}", media_type=export.MEDIA[kind],
+                        headers={"Cache-Control": "no-store"})
+    except BaseException:
+        directory.cleanup()
+        raise
 
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

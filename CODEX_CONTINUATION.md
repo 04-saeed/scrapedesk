@@ -13,7 +13,9 @@ Keep start.bat, localhost defaults and a free core. Verify official docs
 before implementing integrations. Paid APIs are optional and subscriptions
 do not imply credits. No purchases, publication, push, merge to main,
 visibility changes, destructive Git operations or unrelated overwrites.
-Prepare a local release commit and tag only after mandatory acceptance.
+Latest instruction supersedes the original tag request. Never push, merge
+or create release tags. Stop cleanly on a blocker, failing test or usage
+limit and report it briefly. Continue local commits for passing milestones.
 
 Protect data, credentials, sessions and configurations. Never log, export
 or commit secrets or private datasets. Respect authorization, site terms,
