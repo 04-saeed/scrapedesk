@@ -24,6 +24,24 @@
    and choose columns** after the worker stops. Pick fields and a format.
    This includes all matching pages. A new search resets field choices.
 
+## Clean a copy
+
+Open **Clean** on a paused or finished run. Expand each output column to
+change its name, choose a transformation or supply a missing-value default.
+Select the same source twice with different part numbers to split a column.
+Merge combines two original values. Keep phone region blank for international
+numbers or enter the appropriate two-letter region. Use ISO dates or
+YYYY/MM/DD. Number conversion expects a decimal point and optional comma
+grouping. Currency formatting preserves the unit and does no conversion.
+
+Choose whether to drop empty rows before defaults and remove duplicates
+after transformation. Search and filter apply to output values. Identical
+rows retain the first source URL and timestamp. Preview shows up to 25 rows
+and counts unconvertible inputs. Check these before downloading. Email
+validation checks syntax only. Original values remain on conversion errors.
+Edits require a new preview. Leaving the run discards the recipe. The
+database keeps the original run intact.
+
 ## More downloads
 
 - JSON Lines writes one object per line. XML and SQLite support other

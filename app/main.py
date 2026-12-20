@@ -7,8 +7,9 @@ so a slow page test never freezes the rest of the dashboard.
 import json
 import logging
 import re
+import sqlite3
 import tempfile
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
 
 import httpx
@@ -21,7 +22,7 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import __version__, compare, config, db, export, profiles, redact, vault
+from app import __version__, clean, compare, config, db, export, profiles, redact, vault
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, details, picker, smart
@@ -534,6 +535,23 @@ def run_log(run_id: int):
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     text = redact.redact(text, extra=vault.values_for(run["scraper_id"]))  # again, though the worker hid them already
     return {"log": text[-20_000:]}
+
+
+@app.post("/api/runs/{run_id}/clean")
+def clean_rows(run_id: int, recipe: clean.Recipe, format: export.Format | None = None,
+               offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
+    run = require_run(run_id)
+    if run["status"] in ("running", "queued"):
+        raise HTTPException(409, "Pause or finish the run before cleaning.")
+    try:
+        columns = recipe.validate_sources(output_columns(run["config"]))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    with closing(sqlite3.connect("")) as workspace:
+        report = clean.prepare(workspace, db.iter_items(run_id), recipe, vault.values_for(run["scraper_id"]))
+        if format:
+            return download(run, clean.results(workspace, recipe), columns, format, "clean")
+        return {**report, "columns": columns, "rows": list(clean.results(workspace, recipe, limit, offset))}
 
 
 @app.get("/api/runs/{run_id}/configuration")

@@ -181,7 +181,12 @@ table.mini th { color: var(--ink-soft); font-weight: 600; }
 .progress { height: 4px; border-radius: 2px; background: #dde4fb; overflow: hidden; }
 .progress::after { content: ""; display: block; width: 30%; height: 100%; background: var(--signal); animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.clean-rule { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--sheet); }
+.clean-rule .grid { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
+.clean-rule summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.clean-rule[open] summary { margin-bottom: 12px; }
+.clean-rule select, .clean-rule input { min-width: 0; max-width: 100%; }
 .tabs button { font: inherit; font-weight: 600; color: var(--ink-soft); background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; cursor: pointer; }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--mark); }
 .tab-panel { display: flex; flex-direction: column; gap: 14px; }

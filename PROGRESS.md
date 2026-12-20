@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4A | Cleaning run results after a85a929
+
+New app/clean.py, static/clean.js and tests/test_clean.py. Updated main,
+static app, styles and index, USER_GUIDE and API_DOCUMENTATION. Transform
+and map fields, validate, deduplicate, filter and sort copies with temporary
+SQLite storage. Preview counts and download in six formats. 32 tests passed
+including Chromium at 390px, source preservation, export and recovery.
+No migration. Draft rules last for the run view. Conservative email syntax,
+ISO dates and explicit phone region. Browser clean downloads buffer a Blob.
+Next 4B and 4C authorized workspaces on run data. Claude 2F still deferred.
+
 ## Phase 4F | Advanced exports after d91e539
 
 Finished app/export.py, db, compare, main, static/app.js, engine spider

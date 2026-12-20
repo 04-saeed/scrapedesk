@@ -122,7 +122,8 @@ async function startRun(scraperId) {
 /* ---------------------------------------------------------------- shared tables */
 
 function cell(value, type) {
-  if (!value) return h('span', { class: 'empty-cell', text: '–' });
+  if (value === '' || value == null) return h('span', { class: 'empty-cell', text: '–' });
+  value = String(value);
   const isAddress = /^https?:\/\//i.test(value);
   const linkProps = { href: value, target: '_blank', rel: 'noopener noreferrer' };
   if (isAddress && type === 'image') {
@@ -1267,16 +1268,24 @@ async function runPage(id, runId) {
     box.scrollTop = box.scrollHeight;
   }
 
+  let cleaning;
   async function renderTab() {
     if (state.tab === 'data') {
       panel.replaceChildren(h('div', { class: 'toolbar' }, search), results);
       await renderData();
+    } else if (state.tab === 'clean') {
+      if (isActive(run.status)) {
+        panel.replaceChildren(h('p', { class: 'hint', text: 'Pause or finish this run to clean saved records.' }));
+      } else {
+        cleaning ??= cleanPanel(run);
+        panel.replaceChildren(cleaning);
+      }
     } else if (state.tab === 'changes') await renderChanges();
     else await renderLog();
   }
 
   const tabs = h('div', { class: 'tabs', role: 'tablist' },
-    [['data', 'Data'], ['changes', 'Changes'], ['log', 'Log']].map(([key, label]) => {
+    [['data', 'Data'], ['clean', 'Clean'], ['changes', 'Changes'], ['log', 'Log']].map(([key, label]) => {
       const button = h('button', { type: 'button', role: 'tab', 'aria-selected': String(key === state.tab), text: label });
       button.addEventListener('click', () => {
         state.tab = key;

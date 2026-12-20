@@ -81,6 +81,26 @@ Omit field to compare all non-metadata columns. The response includes
 columns and up to 500 earlier history entries. Added and removed counts
 are independent of the selected fields.
 
+## Cleaning a copy
+
+POST /runs/{id}/clean accepts a recipe for paused or finished runs. For example
+
+```json
+{
+  "columns": [
+    {"source":"title","name":"Product","operation":"normalize"},
+    {"source":"price","name":"Amount","operation":"currency"}
+  ],
+  "filters":[{"name":"Amount","test":"present"}],
+  "sort":"Product", "distinct":true, "skip_empty":true
+}
+```
+
+Preview returns columns, rows, counts and invalid conversion counts. Use
+offset and limit (1–100) to page through it. Supplying format downloads
+all matching rows. The source URL and timestamp are always included.
+See app/clean.py for validated operations and options.
+
 ## Manual sessions
 
 GET /profiles returns profile metadata. POST /profiles/login accepts a

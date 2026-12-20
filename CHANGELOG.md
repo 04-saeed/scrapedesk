@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Data cleaning
+- Preview and download cleaned copies of run data with column mapping,
+  validation, formatting, deduplication, filtering and sorting.
+
 ### Advanced exports
 - Added filtered and selected downloads, JSON Lines, XML, SQLite, Excel
   rollover, changed records, sanitized rules and failed request reports.
