@@ -42,6 +42,15 @@ rules. See [source examples](README.md) for details.
 | Partial or failed | Inspect the message and saved rows before deciding whether to retry |
 | Stopped | Saved records remain available. A new run starts separately |
 
+## Schedule a collection
+
+Under Repeat select a preset, a custom interval of 15 to 43,200 minutes,
+or a single future local time. Use **Save** to wait for that time. **Save
+and run** also starts a manual job immediately. One-time schedules are
+stored in UTC and clear when queued. Recurring intervals count from each
+enqueue, so a delayed start can shift the next run. A missed interval
+queues once when the app next becomes available.
+
 Leave the server running for schedules. Paused runs can defer scheduled
 work for the same scraper. Deleting a scraper also deletes its historical
 results. Export anything you need to retain first.

@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4E | Scheduling after ddc3051
+
+Added UTC one-shot and custom interval editing in models, main and static/app.js.
+db.queue_due and jobs now claim and advance schedules atomically. No migration.
+Updated USER_GUIDE and API_DOCUMENTATION. tests/test_schedules.py covers
+competing claims, forced rollback, paused deferral, validation and Tokyo time
+in Chromium. 36 passed and one ambiguous test locator failed. After narrowing
+to the Repeat combobox all four schedule tests passed. Server must stay open.
+Preserved separate 2d03b92 including _smoke_check.py. Next historical field
+and price comparison. Other phases and 2F recovery remain open.
+
 ## Phase 7A and 7E | Regression and documentation at 6c79870
 
 Full Windows suite 727 passed, 2 platform skips, zero failures (995.27s).

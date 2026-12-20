@@ -198,6 +198,29 @@ def due_scrapers() -> list[dict]:
         return [_row(r) for r in rows]
 
 
+def queue_due(scraper_id: int) -> int | None:
+    """Claim the current schedule under the same write lock as the job insert."""
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        stamp = now()
+        row = db.execute(
+            "SELECT config FROM scrapers WHERE id=? AND next_run_at<=? "
+            "AND NOT EXISTS (SELECT 1 FROM runs WHERE scraper_id=? AND status IN "
+            "('queued','running','paused','interrupted','waiting_auth','waiting_verification'))",
+            (scraper_id, stamp, scraper_id)).fetchone()
+        if not row:
+            return None
+        settings = json.loads(row["config"])
+        refuse_plaintext_secrets(settings)
+        job = db.execute("INSERT INTO runs(scraper_id, config, source, status, created_at) "
+                         "VALUES (?, ?, 'schedule', 'queued', ?)", (scraper_id, row["config"], stamp))
+        interval = settings.get("schedule_minutes", 0)
+        settings["schedule_once"] = None
+        db.execute("UPDATE scrapers SET config=?, next_run_at=? WHERE id=?",
+                   (json.dumps(settings, ensure_ascii=False), now(interval) if interval else None, scraper_id))
+        return job.lastrowid
+
+
 def set_next_run(scraper_id: int, next_run_at: str | None) -> None:
     with connect() as db:
         db.execute("UPDATE scrapers SET next_run_at = ? WHERE id = ?", (next_run_at, scraper_id))

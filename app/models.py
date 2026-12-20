@@ -1,6 +1,7 @@
 """Validated shapes of the data the API accepts."""
 
 import re
+from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
@@ -203,6 +204,20 @@ class ScraperConfig(PageSource):
     max_runtime_seconds: int = Field(default=0, ge=0, le=604800)
     delay: float = Field(default=1.0, ge=0, le=60)
     schedule_minutes: int = Field(default=0, ge=0, le=60 * 24 * 30)
+    schedule_once: str | None = Field(default=None, max_length=40)
+
+    @field_validator("schedule_once")
+    @classmethod
+    def normalize_schedule(cls, value):
+        if value is None:
+            return None
+        try:
+            moment = datetime.fromisoformat(value)
+            if moment.tzinfo is not None:
+                return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+        except (ValueError, OverflowError):
+            pass
+        raise ValueError("Choose a date and time including a UTC offset")
     key_field: str = Field(default="", max_length=60)
     # Deep scraping: follow each item's own link to a detail page and merge its fields in.
     detail_link_selector: str = Field(default="", max_length=500)
@@ -281,6 +296,8 @@ class ScraperConfig(PageSource):
             raise ValueError("The key field must be one of the fields")
         if 0 < self.schedule_minutes < 15:
             raise ValueError("Scheduled runs must be at least 15 minutes apart")
+        if self.schedule_once and self.schedule_minutes:
+            raise ValueError("Choose either one time or a recurring interval")
         if self.detail_depth and not self.detail_link_selector:
             raise ValueError("Set a detail-page link selector, or turn crawl depth back to 0")
         if self.detail_depth > 1 and not self.detail_next_selector:

@@ -48,6 +48,10 @@ with relative selectors. API fields use names and JSON paths. Use the
 dashboard's credential controls for authenticated sources. Treat previews
 and workflow tests as real requests to the source.
 
+For one execution, set schedule_once to a future ISO timestamp with a UTC
+offset and schedule_minutes to zero. For recurring jobs leave schedule_once
+null and use 15 to 43,200 minutes. Zero minutes and null disable scheduling.
+
 ## Monitor and recover
 
 | Method and path | Purpose |

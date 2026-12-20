@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Scheduling
+- Choose one future local time or a custom interval. Claim scheduled jobs
+  atomically and defer while the scraper has a resumable run.
+
 ### Windows regression and guides
 - Recorded 727 passes and two platform skips. Documented installation,
   services, recovery, local endpoints, database constraints and limitations.

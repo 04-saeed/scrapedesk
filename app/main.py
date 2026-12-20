@@ -160,6 +160,10 @@ def smart_fetch(source) -> tuple[dict, smart.SmartDecision | None]:
 
 
 def next_run_time(settings: ScraperConfig) -> str | None:
+    if settings.schedule_once:
+        if settings.schedule_once <= db.now():
+            raise HTTPException(422, "Choose a future time for the scheduled run.")
+        return settings.schedule_once
     return db.now(settings.schedule_minutes) if settings.schedule_minutes else None
 
 

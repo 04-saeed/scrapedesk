@@ -281,7 +281,8 @@ async function scrapersPage(id) {
     return h('tr', {},
       h('td', {}, h('strong', { dir: 'auto', text: scraper.config.name }), h('span', { class: 'sub', text: scraper.config.start_url })),
       h('td', { text: { browser: 'Browser', api: 'JSON/API', http: 'Fast' }[scraper.config.mode] }),
-      h('td', { text: scraper.config.schedule_minutes ? scheduleName(scraper.config.schedule_minutes) : '–' }),
+      h('td', { text: scraper.config.schedule_once ? 'Once ' + when(scraper.next_run_at) :
+        scraper.config.schedule_minutes ? scheduleName(scraper.config.schedule_minutes) : '–' }),
       h('td', {}, run ? h('a', { href: `#/run/${run.id}` }, badge(run.status), h('span', { class: 'sub', text: `${number(run.items)} rows, ${when(run.created_at)}` })) : 'Never run'),
       h('td', {}, h('div', { class: 'actions' }, runButton,
         h('a', { class: 'btn small', href: `#/edit/${scraper.id}`, text: 'Edit' }),
@@ -477,6 +478,7 @@ async function builderPage(id, scraperId, duplicate = false) {
     scraperId = null;
     draft.name = ('Copy of ' + draft.name).slice(0, 100);
     draft.schedule_minutes = 0;
+    draft.schedule_once = null;
     draft.profile_id = null;
     draft.workflow_authorized = false;
     draft.api_headers = {};
@@ -1045,6 +1047,13 @@ async function builderPage(id, scraperId, duplicate = false) {
   }
 
   const save = (button, andRun) => ready() && busy(button, 'Saving…', async () => {
+    if (schedule.value === 'once') {
+      const instant = new Date(once.value);
+      if (!(instant.getTime() > Date.now())) throw new Error('Choose a future local time.');
+      draft.schedule_once = instant.toISOString();
+    }
+    if (schedule.value === 'custom' && (!custom.value || !custom.checkValidity()))
+      throw new Error('Choose a whole interval between 15 and 43200 minutes.');
     // Smart Mode resolves to a concrete engine when "Find data" runs; if it never
     // did (selectors typed by hand), fall back to Fast rather than saving "auto".
     if (draft.mode === 'auto') draft.mode = 'http';
@@ -1056,8 +1065,24 @@ async function builderPage(id, scraperId, duplicate = false) {
   });
   const saveRunButton = h('button', { class: 'btn primary', type: 'button', text: 'Save and run', onclick: () => save(saveRunButton, true) });
   const saveButton = h('button', { class: 'btn', type: 'button', text: 'Save', onclick: () => save(saveButton, false) });
-  const schedule = h('select', { value: String(draft.schedule_minutes), onchange: () => { draft.schedule_minutes = Number(schedule.value); } },
-    SCHEDULES.map(([value, text]) => h('option', { value, text })));
+  const preset = SCHEDULES.some(([minutes]) => minutes === draft.schedule_minutes);
+  const initial = draft.schedule_once ? new Date(draft.schedule_once) : null;
+  const once = h('input', { type: 'datetime-local', step: 1, value: initial ?
+    new Date(initial.getTime() - initial.getTimezoneOffset() * 60000).toISOString().slice(0, 19) : '' });
+  const custom = h('input', { type: 'number', min: 15, max: 43200, step: 1,
+    value: preset ? 90 : draft.schedule_minutes, oninput: () => { draft.schedule_minutes = Number(custom.value); } });
+  const dateBox = labeled('Run once at', once, 'Local time on this computer');
+  const intervalBox = labeled('Interval in minutes', custom, '15 minutes to 30 days');
+  const schedule = h('select', { value: initial ? 'once' : preset ? String(draft.schedule_minutes) : 'custom',
+    onchange: scheduleChanged }, [...SCHEDULES, ['once', 'Once at a chosen time'], ['custom', 'Custom interval']]
+    .map(([value, text]) => h('option', { value, text })));
+  function scheduleChanged() {
+    dateBox.hidden = schedule.value !== 'once';
+    intervalBox.hidden = schedule.value !== 'custom';
+    if (dateBox.hidden) draft.schedule_once = null;
+    draft.schedule_minutes = !dateBox.hidden ? 0 : Number(intervalBox.hidden ? schedule.value : custom.value);
+  }
+  scheduleChanged();
 
   const runStep = h('section', { class: 'step' },
     h('div', { class: 'step-number', text: '3' }),
@@ -1070,7 +1095,7 @@ async function builderPage(id, scraperId, duplicate = false) {
         labeled('Time limit in seconds', input('max_runtime_seconds', { type: 'number', min: 0, max: 604800 }),
           '0 means no time limit. Stopping keeps rows already saved.'),
         labeled('Seconds between requests', input('delay', { type: 'number', min: 0, max: 60, step: 0.5 }), 'Slower is kinder to the site'),
-        labeled('Repeat', schedule, 'Runs only while ScrapeDesk is open'),
+        labeled('Repeat', schedule, 'Runs only while ScrapeDesk is open'), dateBox, intervalBox,
         labeled('Compare runs by', keySelect, 'The column that identifies one item'),
         labeled('“Next page” selector', input('next_selector', { class: 'mono', placeholder: 'leave empty to find it' })),
         pageParameter, loadMore, nextButton),

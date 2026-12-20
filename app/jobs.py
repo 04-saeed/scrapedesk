@@ -213,10 +213,7 @@ class Dispatcher:
 
     def _queue_scheduled(self) -> None:
         for scraper in db.due_scrapers():
-            if db.active_run(scraper["id"]):
-                continue  # still running: try again next tick, don't push the schedule forward
-            db.create_run(scraper["id"], scraper["config"], "schedule")
-            db.set_next_run(scraper["id"], db.now(scraper["config"]["schedule_minutes"]))
+            db.queue_due(scraper["id"])
 
     def _start_queued(self) -> None:
         free = config.MAX_CONCURRENT_RUNS - len(self.workers)
