@@ -394,6 +394,13 @@ def all_items(run_id: int) -> list[dict]:
         return [json.loads(r["data"]) for r in rows]
 
 
+def comparison_history(scraper_id: int, before_id: int) -> list[dict]:
+    with connect() as db:
+        return [dict(row) for row in db.execute(
+            "SELECT id, finished_at, items FROM runs WHERE scraper_id=? AND id<? AND status='completed' "
+            "ORDER BY id DESC LIMIT 500", (scraper_id, before_id))]
+
+
 def previous_completed_run(scraper_id: int, before_id: int) -> dict | None:
     with connect() as db:
         return _row(db.execute(

@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### History
+- Select a previous completed run and watch changes in prices or other fields.
+  Keep additions and removals visible when filtering changed fields.
+
 ### Scheduling
 - Choose one future local time or a custom interval. Claim scheduled jobs
   atomically and defer while the scraper has a resumable run.

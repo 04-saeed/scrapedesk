@@ -496,14 +496,24 @@ def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int
 
 
 @app.get("/api/runs/{run_id}/changes")
-def run_changes(run_id: int):
+def run_changes(run_id: int, baseline: int | None = None, field: list[str] | None = Query(None, max_length=80)):
     run = require_run(run_id)
-    previous = db.previous_completed_run(run["scraper_id"], run_id)
+    if baseline is not None:
+        previous = db.get_run(baseline)
+        if (not previous or previous["scraper_id"] != run["scraper_id"] or
+                previous["status"] != "completed" or baseline >= run_id):
+            raise HTTPException(422, "Choose an earlier completed run of this scraper.")
+    else:
+        previous = db.previous_completed_run(run["scraper_id"], run_id)
     if run["status"] != "completed" or not previous:
         return {"previous_run": None}
     key = run["config"]["key_field"] or compare.default_key(run["config"]["fields"] or run["config"].get("api_fields", []))
-    result = compare.compare(db.all_items(previous["id"]), db.all_items(run_id), key)
+    columns = list(dict.fromkeys(output_columns(run["config"])[:-2] + output_columns(previous["config"])[:-2]))
+    if field and set(field) - set(columns):
+        raise HTTPException(422, "Choose a column from the runs being compared.")
+    result = compare.compare(db.all_items(previous["id"]), db.all_items(run_id), key, set(field or []))
     return {"previous_run": previous["id"], "key_field": key,
+            "history": db.comparison_history(run["scraper_id"], run_id), "columns": columns,
             "counts": {name: len(rows) for name, rows in result.items()},
             **{name: rows[:200] for name, rows in result.items()}}
 

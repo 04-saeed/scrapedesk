@@ -27,14 +27,14 @@ def default_key(field_rules: list[dict]) -> str:
     return link or field_rules[0]["name"]
 
 
-def compare(previous: list[dict], current: list[dict], key_field: str) -> dict:
+def compare(previous: list[dict], current: list[dict], key_field: str, fields: set[str] | None = None) -> dict:
     before, after = _keyed(previous, key_field), _keyed(current, key_field)
     changed = []
     for key in before.keys() & after.keys():
         old, new = before[key], after[key]
         differences = {name: {"old": old.get(name, ""), "new": new.get(name, "")}
-                       for name in (old.keys() | new.keys()) - STAMPED_FIELDS
-                       if old.get(name, "") != new.get(name, "")}
+                       for name in sorted((old.keys() | new.keys()) - STAMPED_FIELDS)
+                       if (not fields or name in fields) and old.get(name, "") != new.get(name, "")}
         if differences:
             changed.append({"key": key[0], "row": new, "changes": differences})
     return {

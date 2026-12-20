@@ -1197,18 +1197,36 @@ async function runPage(id, runId) {
           h('button', { class: 'btn small', type: 'button', text: 'Next', disabled: state.offset + PAGE_SIZE >= data.total, onclick: () => move(PAGE_SIZE) }))));
   }
 
-  async function renderChanges() {
-    const data = await api(`/runs/${runId}/changes`);
-    if (state.tab !== 'changes') return;
+  let comparisonRequest = 0;
+  async function renderChanges(baseline = '', selected = []) {
+    const request = ++comparisonRequest;
+    const query = new URLSearchParams();
+    if (baseline) query.set('baseline', baseline);
+    selected.forEach(name => query.append('field', name));
+    const data = await api(`/runs/${runId}/changes` + (query.size ? '?' + query : ''));
+    if (state.tab !== 'changes' || request !== comparisonRequest) return;
     if (!data.previous_run) {
       panel.replaceChildren(h('div', { class: 'sheet empty-state', text: 'Nothing to compare yet. Changes appear once this scraper has finished successfully twice.' }));
       return;
     }
-    const ownFields = run.config.fields.length ? run.config.fields : (run.config.api_fields ?? []);
-    const columns = ownFields.map(f => f.name);
+    const ownFields = [...(run.config.fields.length ? run.config.fields : (run.config.api_fields ?? [])),
+      ...(run.config.detail_fields ?? [])];
+    const columns = data.columns;
+    const history = h('select', { value: data.previous_run, 'aria-label': 'Earlier run',
+      onchange: () => renderChanges(history.value).catch(e => toast(e.message, 'error')) },
+      data.history.map(r => h('option', { value: r.id, text: `#${r.id} · ${when(r.finished_at)} · ${r.items} rows` })));
+    const checks = columns.map(name => h('input', { type: 'checkbox', value: name, checked: selected.includes(name) }));
+    const compareButton = h('button', { class: 'btn', type: 'button', text: 'Compare fields',
+      onclick: () => busy(compareButton, 'Comparing…', () =>
+        renderChanges(history.value, checks.filter(c => c.checked).map(c => c.value))) });
     const section = (title, content) => h('section', {}, h('h2', { text: title }), content);
     const none = h('p', { class: 'hint', text: 'None.' });
     panel.replaceChildren(
+      h('div', { class: 'toolbar' }, h('label', { class: 'labeled' }, 'Earlier run', history),
+        h('fieldset', {}, h('legend', { text: 'Watch columns (none selected means all)' }),
+          checks.map(c => h('label', { class: 'check' }, c, c.value))), compareButton),
+      Object.values(data.counts).some(count => count > 200) &&
+        h('p', { class: 'hint', text: 'Showing the first 200 entries in each group. Counts include all rows.' }),
       h('p', {}, 'Compared with ', h('a', { href: `#/run/${data.previous_run}`, text: `run #${data.previous_run}` }), ` by the column “${data.key_field}”.`),
       section(`Changed (${data.counts.changed})`, data.changed.length ? h('div', { class: 'table-wrap' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Item', 'Column', 'Before', 'Now'].map(t => h('th', { scope: 'col', text: t })))),

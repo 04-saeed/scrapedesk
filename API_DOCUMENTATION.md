@@ -66,6 +66,12 @@ null and use 15 to 43,200 minutes. Zero minutes and null disable scheduling.
 | GET /runs/{id}/log | Redacted log tail of up to 20,000 characters |
 | GET /runs/{id}/export | Download all saved rows using format=csv, xlsx or json |
 
+For historical comparisons use `GET /runs/42/changes?baseline=15&field=price&field=stock`.
+The baseline must be an earlier completed run of the same scraper.
+Omit field to compare all non-metadata columns. The response includes
+columns and up to 500 earlier history entries. Added and removed counts
+are independent of the selected fields.
+
 ## Manual sessions
 
 GET /profiles returns profile metadata. POST /profiles/login accepts a

@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4E | Historical comparisons after 96c28e5
+
+Updated compare, db, main, static/app.js, API_DOCUMENTATION and USER_GUIDE.
+New tests/test_history.py. Compare earlier completed snapshots of one
+scraper, select multiple fields including price, display counts and cap
+warnings. 32 passed including Chromium and real worker price changes.
+Raw price comparisons include formatting differences. Full runs are loaded
+in memory and the menu shows up to 500 snapshots. No migration.
+Next independent 4A non-destructive transforms on run rows. Keep Claude
+file importer and its dashboard on hold. Other phases remain open.
+
 ## Phase 4E | Scheduling after ddc3051
 
 Added UTC one-shot and custom interval editing in models, main and static/app.js.

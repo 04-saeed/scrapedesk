@@ -23,6 +23,16 @@
    even when the table shows a filtered subset. Check the final status and
    row count before sharing a file.
 
+## Compare prices or other fields
+
+Open a completed run, select Changes and choose an earlier successful run
+of the same scraper. The menu lists up to 500 earlier runs. Select price
+or any combination of columns and press **Compare fields**. Clear all
+checkboxes to compare everything. Choosing another baseline resets the
+selection. Added and removed records remain visible. Price differences
+use the collected values, so formatting changes count too. Check that
+both snapshots use the same stable key and currency before drawing conclusions.
+
 ## Choose a source
 
 Use Smart Mode when unsure. A regular listing can use HTTP. Choose Browser
