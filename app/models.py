@@ -311,7 +311,7 @@ class ScraperConfig(PageSource):
 
 
 class DetectRequest(PageSource):
-    pass
+    wanted: str = Field(default="", max_length=500)
 
 
 class PickerRequest(PageSource):

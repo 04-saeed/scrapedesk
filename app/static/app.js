@@ -603,13 +603,15 @@ async function builderPage(id, scraperId, duplicate = false) {
   }
 
   const findButton = h('button', { class: 'btn primary', type: 'submit', text: 'Find data' });
-  const findData = () => {
+  const advice = h('div', { 'aria-live': 'polite' });
+  const findData = (description = '') => {
+    advice.replaceChildren();
     if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return; }
     busy(findButton, 'Looking…', async () => {
       suggestions.replaceChildren();
       preview.replaceChildren();
       apiResponse.replaceChildren();
-      const result = await api(forThisScraper('/detect'), { method: 'POST', body: pageSettings() });
+      const result = await api(forThisScraper('/detect'), { method: 'POST', body: { ...pageSettings(), wanted: description } });
       if (!draft.name) {
         draft.name = new URL(draft.start_url).hostname.replace(/^www\./, '');
         controls.name.value = draft.name;
@@ -643,6 +645,21 @@ async function builderPage(id, scraperId, duplicate = false) {
       showEngineNote(result.engine);
       if (draft.mode === 'api') showApiAnswer(result);
       showSuggestions(result.suggestions, result.engine);
+      if (result.advice) {
+        const candidate = result.suggestions[0]?.detail_candidate;
+        const selector = result.suggestions[0]?.item_selector;
+        advice.replaceChildren(h('div', { class: 'sheet' },
+          h('h3', { text: 'Suggested steps' }), h('ol', {}, result.advice.map(text => h('li', { text }))),
+          candidate && h('button', { type: 'button', class: 'btn', text: 'Use suggested detail link',
+            onclick: () => {
+              if (draft.item_selector !== selector || draft.mode === 'api')
+                return toast('Select the first suggestion again before applying its link.', 'error');
+              draft.detail_link_selector = detailLinkInput.value = candidate;
+              detailEnabled.checked = true;
+              detailEnabled.dispatchEvent(new Event('change'));
+              detailLinkInput.focus();
+            } })));
+      }
     });
   };
 
@@ -915,10 +932,19 @@ async function builderPage(id, scraperId, duplicate = false) {
       suggestions));
 
   // Step 2: the data
-  const wanted = h('input', { placeholder: 'For example: product name, price and link', 'aria-label': 'Describe the data you want' });
+  const wanted = h('input', { maxlength: 500, placeholder: 'For example: product name, price and link', 'aria-label': 'Describe the data you want' });
+  const localButton = h('button', { class: 'btn', type: 'button', text: 'Suggest locally',
+    onclick: () => wanted.value.trim() ? findData(wanted.value.trim()) : wanted.focus() });
   const aiButton = h('button', {
     class: 'btn', type: 'button', text: 'Suggest with AI', onclick: () => busy(aiButton, 'Asking…', async () => {
+      if (!confirm('Send your description and a simplified page structure to the configured AI service? Remove sensitive details first. API charges may apply.')) return;
       const result = await api(forThisScraper('/ai-suggest'), { method: 'POST', body: { ...pageSettings(), wanted: wanted.value } });
+      if (draft.mode === 'auto') {
+        draft.mode = result.mode;
+        controls[`mode_${draft.mode}`].checked = true;
+        showModeOptions();
+      }
+      advice.replaceChildren();
       showSuggestions(result.suggestions);
     }),
   });
@@ -1021,7 +1047,9 @@ async function builderPage(id, scraperId, duplicate = false) {
     h('div', { class: 'step-number', text: '2' }),
     h('div', { class: 'step-body' },
       h('h2', { text: 'What to collect' }),
-      meta.ai_enabled && draft.mode !== 'api' && h('div', { class: 'ask-ai' }, wanted, aiButton),
+      h('div', { class: 'ask-ai' }, wanted, localButton, meta.ai_enabled && aiButton),
+      h('p', { class: 'hint', text: 'Local suggestions use the source and your description without contacting an AI provider.' }),
+      advice,
       htmlFieldsSection,
       apiFieldsSection,
       testButton,

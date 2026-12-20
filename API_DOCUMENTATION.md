@@ -30,7 +30,7 @@ Invoke-RestMethod -Method Post -Uri "$root/api/preview" -Headers @{"X-ScrapeDesk
 |---|---|
 | GET /meta | Version, optional service availability and credential store type |
 | GET /stats | Database statistics |
-| POST /detect | Find candidate records from a source. Mode auto allows engine selection |
+| POST /detect | Find candidate records. Mode auto allows engine selection. Optional wanted text requests local ranking, advice and possible detail selectors |
 | POST /pick | Return inert HTML field samples for a source and item selector |
 | POST /workflow/test | Run the submitted browser steps and return completed step count, HTTP status and match count |
 | POST /preview | Extract sample rows from a complete configuration |

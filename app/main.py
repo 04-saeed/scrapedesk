@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import __version__, clean, compare, config, db, export, profiles, redact, vault, workspace
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
-from app.engine import ai, api_extract, details, picker, smart
+from app.engine import ai, api_extract, assistant, details, picker, smart
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
 from app.jobs import Dispatcher, FetchError, fetch_page
@@ -339,7 +339,9 @@ def pick_columns(source: PickerRequest):
 def detect_fields(source: DetectRequest, scraper_id: int | None = None):
     source = with_saved_keys(source, scraper_id)
     if source.mode == "api":
-        return json_answer(source, load(source))
+        page = load(source)
+        answer = json_answer(source, page)
+        return assistant.advise(answer, source.wanted, page, "api") if source.wanted.strip() else answer
 
     page, decision = smart_fetch(source)
     has_page = not decision or decision.classification in ("table", "list", "js_rendered")
@@ -358,6 +360,8 @@ def detect_fields(source: DetectRequest, scraper_id: int | None = None):
             response["api_embedded_selector"] = decision.script
         response["engine"] = {"mode": decision.mode, "reason": decision.reason,
                               "classification": decision.classification, "scroll_times": decision.scroll_times}
+    if source.wanted.strip():
+        return assistant.advise(response, source.wanted, page, decision.mode if decision else source.mode)
     return response
 
 
@@ -416,9 +420,13 @@ def ai_suggest(source: AIRequest, scraper_id: int | None = None):
     if not ai.available():
         raise HTTPException(409, "AI is not set up. Add AI_BASE_URL and AI_MODEL to the .env file.")
     source = with_saved_keys(source, scraper_id)
+    if source.api_headers or source.api_params or source.api_body or source.workflow or source.mode == "api":
+        raise HTTPException(422, "Use local suggestions for authenticated, workflow and API sources.")
     page, decision = smart_fetch(source)
     if decision and decision.mode not in ("http", "browser"):
         raise HTTPException(409, decision.reason)
+    if looks_like_challenge(page["html"]):
+        raise HTTPException(422, "Verification required. AI suggestions are unavailable.")
     try:
         suggestion = ai.suggest(page["html"], source.wanted)
     except httpx.HTTPStatusError as error:
@@ -428,7 +436,9 @@ def ai_suggest(source: AIRequest, scraper_id: int | None = None):
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise HTTPException(502, "The AI answer was not usable. Try describing the data differently.") from error
     rows = extract_rows(page["html"], page["url"], suggestion.item_selector, suggestion.fields)
-    return {"suggestions": [{
+    if not rows:
+        raise HTTPException(422, "These suggestions matched no rows. Try local detection.")
+    return {"mode": decision.mode if decision else source.mode, "suggestions": [{
         "kind": "ai", "item_selector": suggestion.item_selector, "count": len(rows), "rows": rows[:5],
         "fields": [field.model_dump() for field in suggestion.fields]}]}
 

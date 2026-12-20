@@ -97,6 +97,21 @@ selection. Added and removed records remain visible. Price differences
 use the collected values, so formatting changes count too. Check that
 both snapshots use the same stable key and currency before drawing conclusions.
 
+## Describe fields
+
+In New scraper, enter the page address and a short description such as
+“business names, emails and addresses”. Choose **Suggest locally**. The
+app reads the source, matches English field names and common synonyms,
+and suggests steps using the structures it actually detects. Unmatched
+fields may need a detail page or manual selection. A suggested link is a
+candidate only. Check permission and preview the detail selectors.
+
+**Suggest with AI** is optional. It sends a cleaned description and page
+structure including simple class names to your configured service. Avoid
+private data. Suggestions accept a restricted set of CSS selectors and
+cannot supply executable steps. Use local mode for signed-in pages, API
+sources and workflows.
+
 ## Choose a source
 
 Use Smart Mode when unsure. A regular listing can use HTTP. Choose Browser

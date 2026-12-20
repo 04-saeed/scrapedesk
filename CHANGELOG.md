@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Extraction assistant
+- Describe fields locally, review unmatched columns and apply a suggested
+  detail link. Restricted provider input and output to reduce data exposure.
+
 ### Authorized run workspaces
 - Map and combine business or property snapshots, filter and export with
   attribution. Business tools support contact checks and suppression lists.

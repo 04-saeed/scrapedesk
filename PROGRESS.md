@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5A | Local suggestions after b661a8c
+
+Added engine/assistant.py and tests/test_assistant.py. Updated main,
+models, engine/ai, static/app.js, USER_GUIDE and API_DOCUMENTATION.
+English field matching, observed navigation and same-origin detail advice,
+explicit application, sanitized provider markup and restricted CSS replies.
+48 passed including Chromium local suggestions, mock provider success and
+refusal, validation and network routing checks. No live account calls.
+Local matching is heuristic. Remote suggestions cannot create arbitrary
+workflow actions. Next 5B request controls, usage and provider adapters.
+Remaining phases and Claude file intake remain open.
+
 ## Phases 4B and 4C | Run workspaces after 1373ea4
 
 Added app/workspace.py, static/workspace.js and tests/test_workspaces.py.
