@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import __version__, clean, compare, config, db, export, profiles, redact, vault, workspace
+from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, assistant, details, picker, proxy, smart
@@ -681,6 +681,12 @@ def change_export(run_id: int, format: export.Format = "csv", baseline: int | No
     previous, key, columns = source
     rows = compare.changed_rows(db.iter_items(previous["id"]), db.iter_items(run_id), key, field or columns)
     return download(run, rows, output_columns(run["config"]), format, "changes")
+
+
+@app.post("/api/runs/{run_id}/deliver")
+def deliver_rows(run_id: int, transfer: delivery.Transfer):
+    run = require_run(run_id)
+    return delivery.deliver(run, transfer, output_columns(run["config"]))
 
 
 @app.get("/api/runs/{run_id}/export")

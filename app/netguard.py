@@ -35,6 +35,8 @@ downloads (these are what the file importer of milestone 2F must use).
 from __future__ import annotations
 
 import ipaddress
+import http.client
+import ssl
 import os
 import re
 import socket
@@ -47,7 +49,35 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
-from app import config
+from app import config, tls
+
+
+def deliver_once(url: str, method: str, token: str, body: bytes | None) -> int:
+    """Public HTTPS only. Never retry a write, follow redirects or read recipient data."""
+    policy = Policy()
+    target = check_url(url, policy)
+    if target.scheme != "https" or target.port != 443 or method not in {"HEAD", "GET", "POST"}:
+        raise BlockedDestination("delivery", "Choose HTTPS on port 443.")
+    addresses = vet(target.host, 443, resolve(target.host, 443), policy)
+    headers = {"Connection": "close", "Host": target.host_header, "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    path = target.request_path + ("?" + target.query if target.query else "")
+    context = ssl.create_default_context(cafile=tls.bundle_file())
+    try:
+        with socket.create_connection((addresses[0], 443), timeout=10) as raw:
+            with context.wrap_socket(raw, server_hostname=target.host) as secure:
+                conn = http.client.HTTPSConnection(target.host, timeout=10, context=context)
+                conn.sock = secure
+                conn.auto_open = False
+                try:
+                    conn.request(method, path, body, headers)
+                    with conn.getresponse() as response:
+                        return response.status
+                finally:
+                    conn.close()
+    except http.client.HTTPException:
+        raise OSError("Invalid recipient response") from None
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 

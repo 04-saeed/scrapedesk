@@ -1,5 +1,22 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5F after fcaa778
+Completed one-time external delivery in the files listed below. Added API
+and service documentation and updated TEST_REPORT. Replaced ambiguous
+test sentinel and verified complete payload structures. 165 targeted passes.
+Live accounts untested. No remaining fixture failure. Next dashboard
+theme, navigation and database-backed analytics.
+
+## Phase 5F in progress after fcaa778
+Uncommitted app/delivery.py, main.py, netguard.py and static delivery.js,
+index.html and app.js add confirmed external transfers and connection tests.
+tests/test_delivery.py and tests/test_advanced_exports.py cover the new flow.
+Stopped at first failure per user instruction. Six passes and one assertion
+failure at test_delivery.py:71 in 1.88s. The private fixture value hidden
+also matches the expected [hidden] redaction marker. Next use a distinct
+private sentinel, check exact output structure and rerun the selection in
+TEST_REPORT.md. Browser and remaining regressions pending. No live sends.
+
 ## Phase 5E provider evaluation after 4c4561f
 SERVICE_SETUP.md compares Bright Data and Places with free options,
 covering cost drivers, credentials, licensing and export constraints.

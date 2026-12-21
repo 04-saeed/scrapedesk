@@ -1,5 +1,22 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 5F corrected fixture
+
+All 165 targeted tests passed in 29.52 seconds using the same four files
+below. The private column now has an unambiguous sentinel. Exact payload
+assertions cover all three formats. Chromium checked filtered selection
+and rejection of a private destination. A local TLS server verified the
+POST and redirect behavior. No external delivery or live OAuth test.
+
+## Phase 5F development run after fcaa778
+
+Ran pytest -x on tests/test_delivery.py, tests/test_advanced_exports.py,
+tests/test_single_door.py and tests/test_netguard.py. Six passed and one
+failed in 1.88 seconds. TLS pinning, certificate failure, non-followed
+redirect and private destination cases passed. The Sheets payload test
+at test_delivery.py:71 matched the text hidden inside the redaction
+marker. Remaining tests did not run. No external recipient contacted.
+
 ## Phase 5C after d9c25a7
 
 183 passed in 90.85 seconds across proxy settings, worker proxy cases,

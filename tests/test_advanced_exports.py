@@ -108,5 +108,16 @@ def test_filtered_download_in_chromium(server):
                 page.get_by_role("link", name="Download matching rows").click()
             assert event.value.suggested_filename.endswith(".jsonl")
             assert json.loads(event.value.path().read_text(encoding="utf8")) == {"title": "Wireless Mouse"}
+            page.get_by_text("Send to an external service", exact=True).click()
+            page.get_by_label("HTTPS destination").fill("https://127.0.0.1/blocked")
+            page.get_by_label("Bearer token").fill("dummy-token")
+            page.on("dialog", lambda dialog: dialog.accept())
+            with page.expect_response(lambda r: r.url.endswith("/deliver")) as result:
+                page.get_by_text("Review and send", exact=True).click()
+            assert result.value.status == 422
+            assert "dummy-token" not in result.value.text()
+            payload = result.value.request.post_data_json
+            assert payload["q"] == "Wireless" and payload["columns"] == ["title"]
+            assert payload["expected_rows"] == 1 and page.get_by_label("Bearer token").input_value() == ""
         finally:
             browser.close()

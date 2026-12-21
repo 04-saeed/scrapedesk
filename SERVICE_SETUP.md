@@ -1,5 +1,28 @@
 # Optional services
 
+## Sending selected rows
+
+In a completed run, search and choose columns under **Export matching rows
+and choose columns**. Open **Send to an external service**. Confirm the
+recipient and your right to share those rows. The app accepts a one-time
+bearer token and clears the token field on submission. Re-enter it after
+a test. Keep webhook URLs private. Tests disclose the destination path
+and supplied authorization to the service.
+
+For Google Sheets, enable the Sheets API in your own project and obtain
+a short-lived OAuth access token with permission to edit the target.
+Enter the spreadsheet ID from its URL. [Testing reads metadata](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get).
+The [append request](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/append)
+adds a header and text rows to the table at A1 on the first visible tab.
+Use a dedicated blank sheet. Every submission includes headers. Check the
+destination before retrying an uncertain delivery to avoid duplicates.
+
+For a webhook or REST receiver, use a public HTTPS URL on port 443.
+Testing uses HEAD. Some recipients reject HEAD even when POST works.
+Verify support for the JSON format in [the API guide](API_DOCUMENTATION.md).
+For a CRM that requires a file, use the local CSV export and map fields
+in the CRM import wizard.
+
 Start with the [offline practice workflow](USER_GUIDE.md). It needs no
 service keys. Chat subscriptions do not supply application credentials.
 Do not assume that an API request or proxy transfer is free.

@@ -1,5 +1,18 @@
 # Dashboard API
 
+POST /api/runs/{run_id}/deliver requires X-ScrapeDesk: 1 and JSON with
+kind (rest, webhook or sheets), action (test or send), destination,
+optional token and confirmed=true. Sheets requires an OAuth token.
+For send, include columns, search string q and expected_rows matching
+the completed run. Limits are 1,000 rows and 1,000,000 encoded bytes.
+REST receives an array of objects. Webhooks receive
+`{"event":"export","rows":[...]}`. Sheets receives a RAW values matrix.
+Treat incoming strings as untrusted text in downstream applications.
+The response reports recipient HTTP status and submitted data row count.
+Acceptance does not establish downstream processing. No automatic retry.
+HTTP 409 indicates missing confirmation, locked credentials or stale count,
+422 invalid selection or blocked destination and 502 recipient or transport failure.
+
 GET /api/proxy/settings returns sanitized settings and last test status.
 PUT replaces the profile with mode environment, direct, custom or dataimpulse.
 Custom routes require a public host and authorization. Plain HTTP logins

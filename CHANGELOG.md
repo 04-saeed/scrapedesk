@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### External delivery
+- Added confirmed, filtered transfers to Sheets, webhooks and REST with one-time credentials and strict public HTTPS checks.
+
 ### Optional services
 - Documented provider licensing, retention and billing decisions.
 
