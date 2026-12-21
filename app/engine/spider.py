@@ -510,6 +510,7 @@ def crawl_settings(source, fetch_only: bool, browser_guard=None) -> dict:
         "RETRY_TIMES": 2,
         "TELNETCONSOLE_ENABLED": False,
         "LOG_LEVEL": "INFO",
+        "EXTENSIONS": {} if fetch_only else {"app.engine.meter.RunMeter": 500},
         "ITEM_PIPELINES": {} if fetch_only else {"app.engine.spider.StorePipeline": 100},
     }
     # The network guard: address checks, redirect limit, size limits, request timeout.

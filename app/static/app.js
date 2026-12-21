@@ -1252,6 +1252,10 @@ async function runPage(id, runId, initialTab = 'data') {
   const PAGE_SIZE = 50;
 
   function renderHeader() {
+    const meter = run.meter;
+    const rate = meter?.seconds > 0 ? meter.requests / meter.seconds : null;
+    const estimate = meter && run.status === 'running' && run.pages >= 2 && run.pages < run.config.max_pages
+      ? Math.ceil(meter.seconds * (run.config.max_pages - run.pages) / run.pages) : null;
     const seconds = run.started_at ? Math.max(0, Math.round((new Date(run.finished_at ?? Date.now()) - new Date(run.started_at)) / 1000)) : null;
     const fact = (name, content) => h('div', {}, h('dt', { text: name }), h('dd', {}, content));
     const again = h('button', { class: 'btn', type: 'button', text: run.status === 'failed' ? 'Retry' : 'Run again', onclick: () => busy(again, 'Starting…', () => startRun(run.scraper_id)) });
@@ -1284,6 +1288,15 @@ async function runPage(id, runId, initialTab = 'data') {
           })))),
       h('dl', { class: 'facts' },
         fact('Status', badge(run.status)), fact('Rows', number(run.items)), fact('Pages', String(run.pages)),
+        fact('Engine', { api: 'JSON/API', http: 'Fast', browser: 'Browser' }[run.config.mode] || run.config.mode),
+        meter && meter.origin && fact('Last request origin', meter.origin),
+        meter && run.status === 'running' && fact('Stage', meter.stage),
+        meter && fact('HTTP successes', number(meter.success)),
+        meter && fact('Request failures', number(meter.failed)),
+        meter && fact('Duplicate rows', number(meter.duplicates)),
+        meter && fact('Received', formatSize(meter.bytes)),
+        meter && fact('Requests/sec', rate === null ? '–' : rate.toFixed(2)),
+        run.status === 'running' && fact('Time to page limit', estimate === null ? 'Unknown' : '≈ ' + estimate + ' s'),
         run.proxy_usage && fact('Proxy received', number(run.proxy_usage.bytes) + ' bytes'),
         run.proxy_usage && fact('Proxy estimate', run.proxy_usage.estimated_usd == null ? 'Rate unknown' :
           '$' + run.proxy_usage.estimated_usd.toFixed(6)),
@@ -1293,6 +1306,8 @@ async function runPage(id, runId, initialTab = 'data') {
         run.resources && fact('CPU time', `${run.resources.cpu_seconds} s`),
         fact('Page', h('a', { href: run.config.start_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open' }))),
       isActive(run.status) && h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Scraping' }),
+      run.recent?.length && h('section', { class: 'sheet' }, h('h2', { text: 'Latest rows' }),
+        dataTable(Object.keys(run.recent[0]), run.recent, [])),
       run.message && h('p', { class: `notice ${run.status === 'failed' ? 'bad' : ''}`, text: run.message }),
     ].filter(Boolean));
   }

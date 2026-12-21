@@ -157,6 +157,9 @@ def list_scrapers() -> list[dict]:
 
 def delete_scraper(scraper_id: int) -> None:
     with connect(secure=True) as db:  # its saved keys go too (ON DELETE CASCADE), overwritten
+        for prefix in ("meter:", "duplicates:"):
+            db.execute("DELETE FROM meta WHERE key IN (SELECT ? || id FROM runs WHERE scraper_id=?)",
+                       (prefix, scraper_id))
         db.execute("DELETE FROM meta WHERE key IN (SELECT 'proxy-usage:' || id FROM runs WHERE scraper_id=?)",
                    (scraper_id,))
         db.execute("DELETE FROM meta WHERE key GLOB 'failure:*' AND "
@@ -365,6 +368,35 @@ def _item_values(row: dict):
     return data, digest
 
 
+def count_duplicates(db, run_id, count):
+    if count:
+        db.execute("INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) "
+                   "DO UPDATE SET value=value+excluded.value", (f"duplicates:{run_id}", str(count)))
+
+
+def save_meter(run_id, snapshot):
+    with connect() as db:
+        db.execute("PRAGMA busy_timeout=100")
+        db.execute("INSERT OR REPLACE INTO meta(key,value) SELECT ?,? FROM runs WHERE id=? AND status='running'",
+                   (f"meter:{run_id}", json.dumps(snapshot), run_id))
+
+
+def latest_rows(run_id):
+    with connect() as db:
+        return [json.loads(row[0]) for row in db.execute(
+            "SELECT data FROM items WHERE run_id=? ORDER BY id DESC LIMIT 3", (run_id,))]
+
+
+def read_meter(run_id):
+    with connect() as db:
+        entries = dict(db.execute("SELECT key,value FROM meta WHERE key IN (?,?)",
+                                  (f"meter:{run_id}", f"duplicates:{run_id}")))
+    snapshot = json.loads(entries.get(f"meter:{run_id}", "null"))
+    if snapshot:
+        snapshot["duplicates"] = int(entries.get(f"duplicates:{run_id}", 0))
+    return snapshot
+
+
 def save_page(run_id: int, rows: list, pages: int, token: str) -> bool:
     """Commit this page and the encrypted continuation together, or neither."""
     with connect() as db:
@@ -374,6 +406,7 @@ def save_page(run_id: int, rows: list, pages: int, token: str) -> bool:
         count = db.executemany(
             "INSERT INTO items (run_id, data, hash) VALUES (?, ?, ?) ON CONFLICT(run_id, hash) DO NOTHING",
             ((run_id, *_item_values(row)) for row in rows)).rowcount
+        count_duplicates(db, run_id, len(rows) - count)
         db.execute("UPDATE runs SET pages=?, items=items+? WHERE id=?", (pages, count, run_id))
         db.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                    (f"checkpoint:{run_id}", token))
@@ -394,6 +427,9 @@ def add_item(run_id: int, row: dict) -> bool:
         ).rowcount == 1
         if added:
             db.execute("UPDATE runs SET items = items + 1 WHERE id = ?", (run_id,))
+        elif db.execute("SELECT 1 FROM runs JOIN items ON items.run_id=runs.id "
+                        "WHERE runs.id=? AND status='running' AND hash=?", (run_id, digest)).fetchone():
+            count_duplicates(db, run_id, 1)
     return added
 
 

@@ -526,10 +526,16 @@ def run_index(before: int | None = Query(None, ge=1, le=2**63-1), datasets: bool
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: int):
     run = require_run(run_id)
+    run["meter"] = db.read_meter(run_id)
     if run["config"].get("use_proxy"):
         run["proxy_usage"] = proxy.usage(run_id)
     if run["status"] == "running":
         run["resources"] = dispatcher.resources(run_id)
+        if run["items"]:
+            columns = output_columns(run["config"])[:-2][:4]
+            sample = [{k: str(row.get(k, "")) for k in columns} for row in db.latest_rows(run_id)]
+            safe = redact.redact_data(sample, extra=vault.values_for(run["scraper_id"]))
+            run["recent"] = [{k: value[:160] for k, value in row.items()} for row in safe]
     return run
 
 

@@ -117,12 +117,16 @@ def test_pause_resume_real_worker(server):
 
     first = until(lambda r: r["items"] > 0 or r["status"] not in ("running", "queued"))
     assert first["status"] == "running" and first["items"] == 6, first
+    assert first["meter"]["seconds"] >= 0
+    assert len(first["recent"]) == 3 and all(set(row) == {"title"} for row in first["recent"])
     assert server.client.post(path + "/pause").json()["status"] == "paused"
     with sqlite3.connect(server.database) as conn:
         assert conn.execute("SELECT value FROM meta WHERE key=?", (f"checkpoint:{run_id}",)).fetchone()
     assert server.client.post(path + "/resume").status_code == 200
     final = until(lambda r: r["status"] not in ("queued", "running"))
     assert (final["status"], final["pages"], final["items"]) == ("completed", 3, 18), final
+    assert final["meter"]["seconds"] >= first["meter"]["seconds"]
+    assert final["meter"]["duplicates"] == 0
     assert server.client.post(path + "/resume").status_code == 409
 
 

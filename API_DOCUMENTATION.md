@@ -1,5 +1,12 @@
 # Dashboard API
 
+GET /api/runs/{id} includes nullable meter snapshots. Requests count
+Scrapy downloader attempts including retries and site rules. Success counts
+2xx responses. Failures include 4xx, 5xx and downloader exceptions. Browser
+subresources are outside these counts. Bytes use the engine download
+budget. Active runs may include recent, the latest three rows limited
+to the first four selected columns and 160 characters per value.
+
 GET /api/run-index returns rows and a more flag. Use datasets=true to
 exclude empty runs and search for a literal substring in the saved name.
 Results descend by run ID. Pass the last ID as before to fetch the next

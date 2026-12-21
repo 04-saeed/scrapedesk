@@ -1,5 +1,12 @@
 # First extraction and recovery
 
+The monitor shows the last request origin without paths or parameters.
+Request rate uses active worker time. Time to page limit projects the
+average pace after two pages. It cannot predict early stops or extra
+detail requests. Snapshots update about once a second and can miss
+traffic around a pause, forced stop or busy database. Duplicate counts
+track repeated rows rejected at storage, including replayed rows.
+
 **Datasets** lists runs with saved rows. **Logs** includes runs without
 results. Search either by scraper name and use Older or Newer to page
 through history. A log follows new entries until you scroll up.

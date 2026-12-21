@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6E monitor after 43f00cb
+Updated db, engine meter/spider, main, dashboard JS/CSS, API and user
+guides, test_meter and test_recovery. 13 targeted passes plus a successful
+worker rerun with active sample and resume assertions. Origin only for
+privacy. Snapshots can undercount around stops. Time estimate projects
+the page cap only. Next add sanitized diagnostics.
+
 ## Phase 6B history navigation after 6944209
 Added run-index in db.py/main.py, dashboard library.js and navigation
 in app.js/index.html. Updated API and user guides. tests/test_library.py
