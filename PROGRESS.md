@@ -1,5 +1,14 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5D public connectors after a30fc8c
+Added OpenStreetMap, Wikipedia, GitHub, USGS and generic REST drafts to
+static/index.html, app.js and connectors.js. Documented sources in
+SERVICE_SETUP.md. tests/test_connectors.py and test_api_ui.py passed
+19 checks in 75.89s including Chromium saves and sample field extraction.
+No known failures. Live compatibility, provider metering, licensed sources
+and authorized Meta remain open. Next evaluate external provider terms
+under 5E before paid integration decisions.
+
 ## Phase 5C after d9c25a7
 Encrypted proxy profiles, explicit tunnel test, public endpoint checks,
 worker data isolation and resumable download accounting. Changed config,

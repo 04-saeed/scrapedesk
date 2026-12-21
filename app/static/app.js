@@ -474,6 +474,11 @@ async function builderPage(id, scraperId, duplicate = false) {
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
   const draft = backfillDraft(saved ? structuredClone(saved.config) : newDraft());
+  if (!saved && connectorDraft) {
+    Object.assign(draft, connectorDraft);
+    connectorDraft = null;
+    quickStartUrl = '';
+  }
   if (duplicate) {
     if (draft.mode !== 'browser') throw new Error('Only browser workflows can be copied here.');
     scraperId = null;
@@ -1350,6 +1355,7 @@ const ROUTES = [
   [/^#\/$/, 'overview', overviewPage],
   [/^#\/scrapers$/, 'scrapers', scrapersPage],
   [/^#\/new$/, 'new', builderPage],
+  [/^#\/connectors$/, 'connectors', connectorsPage],
   [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
   [/^#\/copy\/(\d+)$/, 'scrapers', (id, source) => builderPage(id, source, true)],
   [/^#\/runs$/, 'runs', runsPage],

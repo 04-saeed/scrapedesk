@@ -16,6 +16,26 @@ The app accepts an optional fixed session ID and country code. Never use
 these to bypass restrictions. Saving replaces the encrypted dashboard
 profile, so re-enter the login and session each time.
 
+## Public API connectors
+
+Open **API connectors**, enter search inputs and select **Review in editor**.
+The editor starts a fresh draft without credentials or a schedule. All
+presets default to one page. Inspect the endpoint before entering any key.
+The initial public queries require no paid account. Check current quotas,
+attribution and redistribution terms before running or exporting data.
+
+| Source and contract | Request and limits |
+| --- | --- |
+| [OpenStreetMap Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL) | Nearby library nodes only. No automatic paging. Include [attribution and licence](https://www.openstreetmap.org/copyright) with redistributed results. |
+| [MediaWiki search](https://www.mediawiki.org/wiki/API:Search) | English Wikipedia. Set USER_AGENT with a project contact and restart. Increasing page count follows continue.sroffset. |
+| [GitHub repositories](https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user) | Public user repositories. Link header paging. Optional bearer token through Authentication. |
+| [USGS earthquakes](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) | A single rolling day of GeoJSON features. No paging. |
+| Generic REST | Bring an authorized HTTPS endpoint. Add parameters and authentication separately. Review paths, limits and costs against your provider agreement. |
+
+These are editable starting points. Changing hosts or parameters can change
+permissions, billing and response format. The run history tracks jobs and
+results. Provider account quotas and charges are not reconciled here.
+
 ## AI settings
 
 Use **AI settings** to select local suggestions only, a local Ollama
