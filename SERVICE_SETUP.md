@@ -36,6 +36,41 @@ These are editable starting points. Changing hosts or parameters can change
 permissions, billing and response format. The run history tracks jobs and
 results. Provider account quotas and charges are not reconciled here.
 
+## Optional provider assessment
+
+### Bright Data datasets
+
+Consider a licensed snapshot when an authorized business directory or
+property inventory needs more coverage than a public API offers. Request
+a sample and compare field coverage, geographic scope and freshness with
+the relevant government open-data portal or OpenStreetMap first. Neither
+alternative guarantees equivalent coverage or rights.
+
+Before approval, obtain the [dataset price](https://brightdata.com/pricing/datasets)
+for the record count and delivery frequency. Budget for each refresh.
+Automated access requires a provider account and a protected
+[bearer token](https://docs.brightdata.com/api-reference/authentication).
+Check the [acceptable use policy](https://brightdata.com/acceptable-use-policy)
+and obtain explicit rights for the intended storage period, derivative
+datasets, exports and recipients. Exclude personal contact details and
+honor suppression requests. Decline datasets without a clear license.
+
+### Google Places
+
+An official option for interactive place lookup when open map coverage
+is insufficient. A project with billing enabled and a restricted API key
+would be needed. Estimate costs by requested fields, SKU and expected
+volume using the [billing guide](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing).
+The [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies)
+restrict caching and require attribution. The place ID exception does
+not grant general permission to save or export other fields. ScrapeDesk
+persists rows and run history, so avoid routing Places results through
+the generic editor. Any integration needs a separate review of display,
+retention, attribution and export controls.
+
+Neither option is enabled or required. Approve terms, scope and budget
+before implementation. No account or subscription is created by setup.
+
 ## AI settings
 
 Use **AI settings** to select local suggestions only, a local Ollama

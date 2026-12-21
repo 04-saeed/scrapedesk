@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Optional services
+- Documented provider licensing, retention and billing decisions.
+
 ### Public API connectors
 - Added five editable API starting points with one-page defaults and sample mapping tests.
 

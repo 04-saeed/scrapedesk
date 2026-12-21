@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5E provider evaluation after 4c4561f
+SERVICE_SETUP.md compares Bright Data and Places with free options,
+covering cost drivers, credentials, licensing and export constraints.
+Reviewed five provider documents, checked 22 link formats/local paths
+and git diff whitespace. Documentation only. No purchases or live tests.
+Paid implementation requires approval. Next 5F authorized exports.
+
 ## Phase 5D public connectors after a30fc8c
 Added OpenStreetMap, Wikipedia, GitHub, USGS and generic REST drafts to
 static/index.html, app.js and connectors.js. Documented sources in
