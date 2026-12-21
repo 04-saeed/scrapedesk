@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Review package
+- Documented architecture, operating boundaries, installation options and
+  independent verification steps. Expanded local data exclusions.
+
 ### Browser response limits
 - Stop oversized transfers before closing their pages. Track cleanup
   through context shutdown and prevent deliberate closures from triggering

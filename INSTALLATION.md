@@ -27,3 +27,49 @@ For manual setup see [README](README.md). Keep the project in a writable
 private folder and exclude local data and settings from version control.
 For a clean installation test use a separate working copy with its own data
 directory and no copied credentials.
+
+## Linux and macOS
+
+Install Python 3.11 or newer with venv support. From the checkout run
+`bash start.sh`. The script chooses python3 or python, checks the
+interpreter and invokes launch.py. Manual installation uses
+`python3 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt`,
+`.venv/bin/python -m playwright install chromium` and
+`.venv/bin/python run.py`. On Linux install missing Chromium system
+dependencies through the operating system's approved package process.
+Visible login needs a graphical desktop. If the OS credential service
+is unavailable, review SECRET_STORE and folder permissions before use.
+These platform instructions have not been validated on Linux or macOS.
+
+## Dependencies, backup and restore
+
+Runtime and test pins are in requirements.txt and requirements-dev.txt.
+The launcher records successful setup in .venv/installed-requirements.txt.
+Compare that stamp when diagnosing setup repeated on every start. Use
+`.venv\Scripts\python.exe -m pip check` to diagnose conflicting requirements.
+Run the test suite in a disposable checkout before accepting upgrades.
+
+Check the database version before starting a different checkout. The
+current migration in app/migrations.py handles user_version 1, moving
+legacy API values into the vault. Never open a newer schema in an older
+checkout. The original migration does not create a plaintext backup.
+Before first launch on existing data, make a private, access-controlled
+snapshot using [SQLite backup guidance](DATABASE_SCHEMA.md). Legacy
+snapshots can contain readable keys. Keep them encrypted at rest.
+
+To rehearse restoration, stop all instances, preserve the current folder
+and restore the selected snapshot into a fresh private folder under the
+name scrapedesk.db. Do not mix journal, WAL or shared memory files from
+different snapshots. Restore the matching credential store through its
+protected recovery method. Confirm integrity and foreign keys before
+launch. Use DATA_DIR to select the restored folder and the same application
+version. Check saved configurations, run counts and credential access
+without launching a scheduled job against a real site. Keep the existing
+installation available until the rehearsal succeeds.
+
+## Containers
+
+No supported container image is shipped. Desktop sessions, OS credential
+storage and localhost access are platform dependencies. Container deployment
+would need a separate test of those boundaries, persistent storage and
+process cleanup. Do not expose the local API on a public interface.

@@ -63,3 +63,22 @@ Use the API editor's authentication fields for an authorized data source.
 Never put a secret in a source URL, workflow, prompt or exported dataset.
 The local .env is separate from the encrypted saved scraper values.
 See TEST_REPORT for the latest verification scope.
+
+## Optional managed datasets
+
+Bright Data offers curated collections and recurring deliveries through its
+[dataset marketplace](https://brightdata.com/pricing/datasets). This can
+reduce maintenance when a licensed dataset already covers a source whose
+layout changes frequently. Evaluate [sample coverage](https://brightdata.com/products/datasets/samples),
+freshness, required fields and permitted retention before considering a
+purchase. Compare the publisher's official REST endpoint and government
+open data first. For example, a municipal open-data table can provide
+licensed building records without maintaining a page selector.
+
+Full datasets and refresh plans can require payment. Request a quote
+for the intended volume and delivery schedule. Programmatic access uses
+an [API credential](https://docs.brightdata.com/api-reference/authentication).
+Check the [license agreement](https://brightdata.com/license) and specific
+order for authorized users, redistribution and retention before using any
+records. Exclude private contacts. No order, account provisioning, API
+call or paid connector implementation was performed for this evaluation.

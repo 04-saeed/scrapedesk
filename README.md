@@ -5,6 +5,11 @@ list or table on it, run it, and download the data as Excel, CSV or JSON.
 
 Built with Scrapy, Playwright, FastAPI, SQLite and plain JavaScript.
 
+See the [user guide](USER_GUIDE.md), [installation instructions](INSTALLATION.md),
+[security review](SECURITY.md), [graduation report](GRADUATION_REPORT.md) and
+[independent review guide](REVIEW_GUIDE.md). This is a development build.
+Check [limitations](LIMITATIONS.md) and [test evidence](TEST_REPORT.md) before use.
+
 ## Start it
 
 You need **Python 3.11 or newer** (from python.org; on Windows tick "Add Python to PATH").

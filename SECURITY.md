@@ -1,0 +1,78 @@
+# ScrapeDesk security and privacy
+
+## Operating boundary
+
+Use the desktop application on a trusted, single-user computer. Keep HOST
+at 127.0.0.1 and retain the local host allowlist. The dashboard has no
+user accounts. Anyone able to reach the server with a local client can
+read results and request actions. Do not forward the port, publish a
+tunnel or attach an untrusted reverse proxy. Close the server when finished.
+
+Use sources you have permission to process. Review robots rules, account
+terms, source licenses and retention obligations. Do not extract private
+contact information. Stop on denial. Use an official API or authorized
+dataset where appropriate. Manual session access does not establish
+permission to collect or redistribute records.
+
+## Boundaries to verify
+
+| Boundary | Controls in the current code | Review evidence |
+|---|---|---|
+| Other browser origins | Trusted host middleware, custom write header, dashboard content policy, DOM text rendering | app/main.py, app/static/app.js, test_end_to_end |
+| Source addresses | HTTP(S) validation, address checks, guarded direct resolution and redirects, limited demo exceptions | netguard.py, engine/guard.py, test_netguard, test_network_engine |
+| Browser requests | Local guard proxy, response and run budgets, resource controls, restricted signed-in origin | engine/browserguard.py, browsercap.py, test_browser_guard, test_browser_cap |
+| Transport | HTTPS certificate checking and explicit additional CA trust | tls.py, test_tls |
+| API secrets | Encrypted slots, marker substitution, redaction and cross-origin controls | vault.py, redact.py, test_secret_flow, test_secrets_api |
+| Manual login | Separate Chromium process, origin-bound encrypted cookies and explicit renewal | login.py, profiles.py, test_profiles |
+| SQL and jobs | Bound values, fixed sort expressions, job-state guards, atomic page commits | db.py, clean.py, test_run_integrity, test_recovery |
+| Files leaving the app | Escaped CSV cells, text-only Excel cells, XML escaping, fixed SQLite output schema | export.py, test_advanced_exports |
+| AI | Local path available, structural page summary, validated selector schema, bounded reply, no model-supplied actions | engine/ai.py, test_assistant, test_ai_settings |
+| Resource limits | Bounded page count, download budgets, timeouts, worker retirement and process cleanup | test_runtime_limit, test_process_cleanup, test_ratelimit |
+
+The table identifies review and test locations. It is not an independent
+audit or a guarantee that hostile inputs cannot cause damage.
+
+## Credentials and local files
+
+- Prefer the OS vault. The file fallback stores a key beside the database.
+  Protect the entire folder with user-only permissions. Do not copy keys
+  into reports. Losing the master key can prevent session or checkpoint
+  recovery. See [database guidance](DATABASE_SCHEMA.md).
+- The database, run rows, logs, downloads, browser memory and temporary
+  files can contain sensitive data. Ordinary rows are readable. Encryption
+  covers specific secrets. Redaction cannot recognize every identifier.
+  Never enter passwords into URLs, selectors, workflow steps or prompts.
+- Put private files in an ignored folder such as private/ or datasets/.
+  Inspect staged files before every commit. An ignore rule cannot protect
+  already tracked files or an arbitrary JSON file elsewhere.
+- Suppression lists only affect the business workspace request using them.
+  Check the resulting file before external use. Remove stale copies under
+  the applicable retention policy.
+- A provider may receive page structure and user descriptions. Class names
+  can be identifying. Use local suggestions when disclosure is inappropriate.
+  Usage limits operate per installation. They do not control provider billing.
+
+## Findings and pending review
+
+1. Proxy routing adds another trust boundary. The upstream can resolve a
+   hostname independently. A local DNS check cannot prove its final target.
+   Review provider policy and upstream transport before sending any data.
+   Never set SCRAPEDESK_TEST_ALLOW_LOCAL during normal use.
+2. Interactive comparison still materializes two runs. Large inputs and
+   simultaneous previews can exhaust memory or temporary storage.
+3. Prior to the Phase 5B fixture change, tests supplying a mock service
+   address could inherit AI credentials. The fixture explicitly selects
+   the local compatible service and supplies an empty credential now.
+   No actual disclosure has been established.
+4. ZIP extraction, uploaded XML and file parsing require a separate review
+   once the missing importer is recovered. Current XML export tests do not
+   cover input handling. Dependency advisory review and live authenticated
+   workflows are also outstanding.
+
+## If you suspect exposure
+
+Stop the affected job and server. Revoke affected provider credentials or
+sessions through their official controls. Preserve sanitized timestamps,
+run IDs, version and reproduction steps. Contact the maintainer privately.
+Do not attach environment files, databases, session material, private
+records, copied request headers or unreviewed logs to public issues.

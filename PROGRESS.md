@@ -1,5 +1,14 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7D–G and 5E | Review package after e0d27d4
+
+Reviewed the pending SECURITY, GRADUATION_REPORT, REVIEW_GUIDE, INSTALLATION,
+SERVICE_SETUP and ignore patterns. Linked guides in README. All 31 local
+Markdown file links resolved and nine sensitive path examples were ignored.
+No code changes or migration. Independent review, clean installations,
+dependency advisories and live checks remain open. Next 5C proxy settings.
+Defer 2F pending recovery while independent work remains.
+
 ## Phases 3E and 7A | Browser teardown after 4262b4a
 
 Full Windows regression finished with 777 passed, 2 platform skips and
