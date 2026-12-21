@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6B history navigation after 6944209
+Added run-index in db.py/main.py, dashboard library.js and navigation
+in app.js/index.html. Updated API and user guides. tests/test_library.py
+and companion suites passed 10 checks including Chromium. Logs refresh
+while active. Full live telemetry, documentation navigation, settings
+and remaining data tools still open. Next inspect worker metrics.
+
 ## Phase 6D web and API setup after 7a8037e
 Added guided stages in static index.html, app.js and styles.css, documented
 in USER_GUIDE and tested via tests/test_guided.py. 22 targeted passes

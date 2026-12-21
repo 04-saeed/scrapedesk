@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Run navigation
+- Added searchable, paginated Datasets and Logs and an upcoming Schedules view.
+
 ### Guided web and API setup
 - Added a guided path from description and detection through verified preview and run launch.
 

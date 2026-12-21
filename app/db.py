@@ -255,6 +255,23 @@ def list_runs(scraper_id: int | None = None, limit: int = 100) -> list[dict]:
         return [_row(r) for r in db.execute(query, values)]
 
 
+def run_index(before: int | None, datasets: bool, search: str, limit: int) -> list[dict]:
+    """Small keyset pages without full scraper configurations."""
+    clauses = ["items > 0"] if datasets else []
+    values = []
+    if before is not None:
+        clauses.append("id < ?")
+        values.append(before)
+    if search:
+        clauses.append("instr(lower(json_extract(config, '$.name')), lower(?)) > 0")
+        values.append(search)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with connect() as db:
+        return [dict(r) for r in db.execute(
+            "SELECT id, status, items, created_at, json_extract(config, '$.name') AS name FROM runs"
+            + where + " ORDER BY id DESC LIMIT ?", [*values, limit])]
+
+
 def active_run(scraper_id: int) -> dict | None:
     with connect() as db:
         return _row(db.execute(

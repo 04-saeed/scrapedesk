@@ -1237,7 +1237,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
 
 /* ---------------------------------------------------------------- one run */
 
-async function runPage(id, runId) {
+async function runPage(id, runId, initialTab = 'data') {
   let run = await api(`/runs/${runId}`);
   const chooseSession = run.status === 'waiting_verification' && !run.config.profile_id;
   const sessions = chooseSession ? await api('/profiles') : [];
@@ -1248,7 +1248,7 @@ async function runPage(id, runId) {
   if (id !== pageId) return;
   const header = h('div', { class: 'step-body' });
   const panel = h('div', { class: 'tab-panel', role: 'tabpanel' });
-  const state = { tab: 'data', search: '', offset: 0, request: 0 };
+  const state = { tab: initialTab, search: '', offset: 0, request: 0 };
   const PAGE_SIZE = 50;
 
   function renderHeader() {
@@ -1388,9 +1388,13 @@ async function runPage(id, runId) {
   async function renderLog() {
     const { log } = await api(`/runs/${runId}/log`);
     if (state.tab !== 'log') return;
-    const box = h('pre', { class: 'log', tabindex: 0, text: log || 'The log is empty.' });
-    panel.replaceChildren(box);
-    box.scrollTop = box.scrollHeight;
+    const existing = panel.querySelector('pre.log');
+    const box = existing || h('pre', { class: 'log', tabindex: 0 });
+    const follow = !existing || box.scrollHeight - box.clientHeight - box.scrollTop <= 4;
+    const content = log || 'The log is empty.';
+    if (box.textContent !== content) box.textContent = content;
+    if (!existing) panel.replaceChildren(box);
+    if (follow) box.scrollTop = box.scrollHeight;
   }
 
   let cleaning;
@@ -1428,7 +1432,7 @@ async function runPage(id, runId) {
     }
     renderHeader();
     if (state.tab === 'data') await renderData();
-    else if (!isActive(run.status)) await renderTab();
+    else if (state.tab === 'log' || !isActive(run.status)) await renderTab();
     if (isActive(run.status)) refreshLater(id, 1000, poll);
   }
 
@@ -1441,6 +1445,10 @@ async function runPage(id, runId) {
 /* ---------------------------------------------------------------- routing */
 
 const ROUTES = [
+  [/^#\/schedules$/, 'schedules', schedulesPage],
+  [/^#\/datasets$/, 'datasets', id => indexPage(id, true)],
+  [/^#\/logs$/, 'logs', id => indexPage(id, false)],
+  [/^#\/logs\/(\d+)$/, 'logs', (id, runId) => runPage(id, runId, 'log')],
   [/^#\/$/, 'overview', overviewPage],
   [/^#\/scrapers$/, 'scrapers', scrapersPage],
   [/^#\/new$/, 'new', builderPage],

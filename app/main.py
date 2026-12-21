@@ -516,6 +516,13 @@ def list_runs(scraper_id: int | None = None, limit: int = Query(100, ge=1, le=50
     return db.list_runs(scraper_id, limit)
 
 
+@app.get("/api/run-index")
+def run_index(before: int | None = Query(None, ge=1, le=2**63-1), datasets: bool = False,
+              search: str = Query("", max_length=100)):
+    rows = db.run_index(before, datasets, search.strip(), 51)
+    return {"rows": rows[:50], "more": len(rows) > 50}
+
+
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: int):
     run = require_run(run_id)

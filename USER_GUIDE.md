@@ -1,5 +1,11 @@
 # First extraction and recovery
 
+**Datasets** lists runs with saved rows. **Logs** includes runs without
+results. Search either by scraper name and use Older or Newer to page
+through history. A log follows new entries until you scroll up.
+**Schedules** lists upcoming runs in local time. Select Edit schedule,
+change Repeat, then Save to update a schedule without launching a run.
+
 ## Guided setup
 
 1. Choose **Guided setup**. Describe the columns you need, then choose

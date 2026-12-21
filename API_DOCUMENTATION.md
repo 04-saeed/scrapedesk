@@ -1,5 +1,10 @@
 # Dashboard API
 
+GET /api/run-index returns rows and a more flag. Use datasets=true to
+exclude empty runs and search for a literal substring in the saved name.
+Results descend by run ID. Pass the last ID as before to fetch the next
+50 entries. Entries omit scraper settings and row contents.
+
 GET /api/stats uses a single SQLite read transaction. by_status counts
 all retained runs. engines counts started runs and stored page counters
 by configured mode. API pages exclude previews and are not billable
