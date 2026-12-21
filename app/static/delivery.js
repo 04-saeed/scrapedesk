@@ -1,6 +1,6 @@
 'use strict';
 
-function deliveryPanel(runId, q, total, picks) {
+function deliveryPanel(runId, q, total, picks, selection) {
   const kind = h('select', {}, h('option', { value: 'webhook', text: 'Webhook' }),
     h('option', { value: 'rest', text: 'REST endpoint' }), h('option', { value: 'sheets', text: 'Google Sheets' }));
   const destination = h('input', { type: 'password', autocomplete: 'off', maxlength: 2048 });
@@ -25,12 +25,14 @@ function deliveryPanel(runId, q, total, picks) {
     const target = destination.value.trim();
     const sheets = kind.value === 'sheets';
     const sending = action === 'send';
+    const view = selection();
+    const count = view.selected.length || total;
     status.textContent = '';
     if (!target || (sheets && !token.value)) {
       status.textContent = 'Enter the destination and any required token.';
       return;
     }
-    if (sending && (!columns.length || total > 1000)) {
+    if (sending && (!columns.length || count > 1000)) {
       status.textContent = 'Select columns and filter to 1–1,000 matching rows.';
       return;
     }
@@ -38,10 +40,10 @@ function deliveryPanel(runId, q, total, picks) {
     try {
       recipient = sheets ? 'Google Sheets · ' + target : new URL(target).origin;
     } catch { status.textContent = 'Enter a valid HTTPS destination.'; return; }
-    const summary = sending ? 'Send ' + total + ' rows with columns ' + columns.join(', ') : 'Send a connection test without rows';
+    const summary = sending ? 'Send ' + count + ' rows with columns ' + columns.join(', ') : 'Send a connection test without rows';
     if (!confirm(summary + ' to ' + recipient + '? Any supplied token will be sent. Confirm you have permission.')) return;
     const body = { kind: kind.value, destination: target, token: token.value, action, confirmed: true,
-      columns, q, expected_rows: total };
+      columns, q, view, expected_rows: count };
     token.value = '';
     const other = sending ? test : send;
     other.disabled = kind.disabled = destination.disabled = true;

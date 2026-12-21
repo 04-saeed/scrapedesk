@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
@@ -23,7 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
-from app import diagnostics
+from app import diagnostics, explorer
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, assistant, details, picker, proxy, smart
@@ -583,10 +583,10 @@ def stop_run(run_id: int):
 
 
 @app.get("/api/runs/{run_id}/items")
-def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
+def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500),
+              view: explorer.View = Depends(explorer.options)):
     run = require_run(run_id)
-    total, rows = db.get_items(run_id, q, offset, limit)
-    return {"total": total, "columns": output_columns(run["config"]), "rows": rows}
+    return view.page(run_id, q, output_columns(run["config"]), offset, limit)
 
 
 def comparison_source(run, baseline, field):
@@ -713,14 +713,15 @@ def deliver_rows(run_id: int, transfer: delivery.Transfer):
 
 @app.get("/api/runs/{run_id}/export")
 def export_run(run_id: int, format: export.Format = "csv", column: list[str] | None = Query(None, max_length=100),
-               q: str = Query("", max_length=500)):
+               q: str = Query("", max_length=500), view: explorer.View = Depends(explorer.options)):
     run = require_run(run_id)
     columns = output_columns(run["config"])
+    rows = view.stream(run_id, q, columns)
     if column:
         if set(column) - set(columns) or len(set(column)) != len(column):
             raise HTTPException(422, "Choose distinct columns from this run.")
         columns = column
-    return download(run, db.iter_items(run_id, q), columns, format)
+    return download(run, rows, columns, format)
 
 
 def download(run, rows, columns, kind, suffix=""):

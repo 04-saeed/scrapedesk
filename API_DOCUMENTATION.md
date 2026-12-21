@@ -1,5 +1,13 @@
 # Dashboard API
 
+GET /api/runs/{id}/items returns ids in row order alongside rows, columns
+and total. Both items and export accept field, match (contains, equals,
+empty, present), value, sort, direction (asc or desc), and up to 100
+repeated selected record IDs. Filters combine with q. Comparisons use
+SQLite text ordering with ASCII case folding and stable ID tie breaking.
+The deliver endpoint accepts the same options in a nested view object
+with selected as an array. All IDs are scoped to the requested run.
+
 GET /api/runs/{id}/diagnostics downloads a no-store JSON report.
 diagnosis is null or a three-part list of issue, explanation and next
 action. Reports exclude raw messages, URLs, logs, row content and

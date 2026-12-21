@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6G explorer after 5216ad7
+Added explorer.py and explorer.js, updated main, delivery backend and UI,
+static app/index/styles, API and user guides, TEST_REPORT and explorer tests.
+36 targeted passes. Selection capped at 100. Sorting is textual, case
+folding ASCII only. Next run full regression and audit outstanding work.
+
 ## Phase 6F run diagnostics after c083757
 Added app/diagnostics.py, routes and run UI in main.py and static/app.js,
 tests/test_diagnostics.py and API/user guide entries. 11 passes including

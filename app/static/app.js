@@ -1317,28 +1317,39 @@ async function runPage(id, runId, initialTab = 'data') {
 
   const results = h('div', { class: 'tab-panel' });
   const search = h('input', { type: 'search', placeholder: 'Search these rows', 'aria-label': 'Search these rows' });
+  const explorer = datasetExplorer(() => {
+    state.offset = 0;
+    results.replaceChildren(h('p', { role: 'status', text: 'Loading rows…' }));
+    renderData().catch(e => toast(e.message, 'error'));
+  });
   let searchTimer;
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { state.search = search.value; state.offset = 0; renderData().catch(e => toast(e.message, 'error')); }, 250);
+    searchTimer = setTimeout(() => { state.search = search.value; explorer.refresh(); }, 250);
   });
 
   async function renderData() {
     const request = ++state.request;
-    const query = new URLSearchParams({ q: state.search, offset: state.offset, limit: PAGE_SIZE });
+    const query = new URLSearchParams({ q: state.search, offset: state.offset, limit: PAGE_SIZE, ...explorer.options });
     const data = await api(`/runs/${runId}/items?${query}`);
     if (request !== state.request || id !== pageId) return;  // a newer search won
+    explorer.init(data.columns);
     if (!data.total) {
-      results.replaceChildren(h('div', { class: 'sheet empty-state', text: state.search ? 'No rows match your search.' : isActive(run.status) ? 'Waiting for the first rows…' : 'This run collected no rows.' }));
+      results.replaceChildren(h('div', { class: 'sheet empty-state', text: state.search || explorer.options.field ? 'No rows match your search.' : isActive(run.status) ? 'Waiting for the first rows…' : 'This run collected no rows.' }));
       return;
     }
     const move = step => { state.offset += step; renderData().catch(e => toast(e.message, 'error')); };
     const format = h('select', { 'aria-label': 'Download format' },
       ['csv', 'xlsx', 'json', 'jsonl', 'xml', 'sqlite'].map(value => h('option', { value, text: value.toUpperCase() })));
-    const picks = data.columns.map(value => h('input', { type: 'checkbox', value, checked: true }));
+    format.value = explorer.format;
+    const picks = data.columns.map(value => h('input', { type: 'checkbox', value, checked: !explorer.omit.has(value) }));
     const download = h('a', { class: 'btn', download: '', text: 'Download matching rows' });
     const update = () => {
-      const params = new URLSearchParams({ format: format.value, q: state.search });
+      explorer.format = format.value;
+      explorer.omit = new Set(picks.filter(c => !c.checked).map(c => c.value));
+      const params = new URLSearchParams({ format: format.value, q: state.search, ...explorer.options });
+      explorer.selected.forEach(key => params.append('selected', key));
+      download.textContent = explorer.selected.size ? 'Download selected rows (' + explorer.selected.size + ')' : 'Download matching rows';
       picks.filter(c => c.checked).forEach(c => params.append('column', c.value));
       download.hidden = !params.has('column');
       download.href = `/api/runs/${runId}/export?${params}`;
@@ -1349,8 +1360,9 @@ async function runPage(id, runId, initialTab = 'data') {
         h('summary', { text: 'Export matching rows and choose columns' }),
         h('div', { class: 'toolbar' }, format, download),
         h('div', { class: 'grid' }, picks.map(c => h('label', { class: 'check' }, c, c.value))),
-        run.status === 'completed' && deliveryPanel(runId, state.search, data.total, picks)),
-      dataTable(data.columns, data.rows, run.config.fields),
+        run.status === 'completed' && deliveryPanel(runId, state.search, data.total, picks,
+          () => ({ ...explorer.options, selected: [...explorer.selected] }))),
+      explorer.table(data, run.config.fields, update, !isActive(run.status)),
       h('div', { class: 'toolbar' },
         h('span', { class: 'hint', text: `Rows ${state.offset + 1} to ${state.offset + data.rows.length} of ${number(data.total)}` }),
         data.total > PAGE_SIZE && h('div', { class: 'actions' },
@@ -1418,7 +1430,7 @@ async function runPage(id, runId, initialTab = 'data') {
   let cleaning;
   async function renderTab() {
     if (state.tab === 'data') {
-      panel.replaceChildren(h('div', { class: 'toolbar' }, search), results);
+      panel.replaceChildren(h('div', { class: 'toolbar' }, search), explorer.panel, results);
       await renderData();
     } else if (state.tab === 'clean') {
       if (isActive(run.status)) {

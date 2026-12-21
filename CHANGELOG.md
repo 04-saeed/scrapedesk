@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Dataset explorer
+- Added column filters, stable text sorting, width and visibility controls, completeness indicators and cross-page selections for download and delivery.
+
 ### Diagnostics
 - Added actionable run guidance and downloadable reports excluding raw run content.
 

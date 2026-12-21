@@ -107,6 +107,9 @@ details[open] > summary { margin-bottom: 10px; }
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; }
 table { width: 100%; border-collapse: collapse; }
+.explorer-table { table-layout: fixed; min-width: 100%; }
+.explorer-table :is(td, th) { overflow: hidden; text-overflow: ellipsis; }
+.explorer-table .clamp { max-width: 100%; overflow-wrap: anywhere; }
 th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .85rem; font-weight: 600; color: var(--ink-soft); background: #f9fafc; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }

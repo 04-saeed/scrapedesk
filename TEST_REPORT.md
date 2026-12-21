@@ -1,5 +1,12 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 6G dataset views
+
+36 passed in 46.53 seconds across explorer, advanced exports, delivery,
+cleaning, library and guided setup. Chromium verified cross-page selection
+and exact JSON order. SQLite tests covered literal wildcard characters,
+quoted keys, deterministic sorting and isolation across runs.
+
 ## Phase 6A label correction
 
 21 passed in 13.21 seconds across appearance, cleaning, connectors and

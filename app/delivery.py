@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import db, netguard, redact, vault
+from app import db, explorer, netguard, redact, vault
 
 
 class Transfer(BaseModel):
@@ -18,6 +18,7 @@ class Transfer(BaseModel):
     columns: list[str] = Field(default_factory=list, max_length=100)
     q: str = Field(default="", max_length=500)
     expected_rows: int = Field(default=0, ge=0)
+    view: explorer.View = Field(default_factory=explorer.View)
     confirmed: bool = False
 
 
@@ -45,7 +46,7 @@ def payload(run, request, available):
         secrets.extend(redact.secret_parts(vault.decrypt(encrypted)))
     rows = []
     size = 0
-    for row in db.iter_items(run["id"], request.q):
+    for row in request.view.stream(run["id"], request.q, available):
         selected = redact.redact_data({key: row.get(key, "") for key in columns}, extra=secrets)
         size += len(json.dumps(selected).encode())
         if size > 1_000_000 or len(rows) >= 1000:

@@ -1,5 +1,20 @@
 # First extraction and recovery
 
+## Explore a dataset
+
+Open **Datasets**, choose **Explore rows**, then **Filter, sort and display**.
+Search covers all columns. A column filter narrows that search. **Apply
+view** runs the filter and alphabetical sort across the dataset. Equal
+values stay in collection order. Numbers sort as text. **Filled** counts
+nonblank extracted fields, excluding source URL and collection time.
+It does not check accuracy.
+
+Adjust widths and visibility for reading. Export columns are independent.
+After a run stops, select up to 100 records across pages. A selection
+limits downloads and external transfers to those records. Clear selection
+to include all matches. Applying filters or changing search clears the
+selection. **Clean** and **Changes** operate separately on the run.
+
 If a job stops, open its run to see a likely cause and a suggested
 next step. **Download diagnostics** creates a JSON report containing
 the local run number, app version, engine, status, counters and fixed
