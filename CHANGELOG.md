@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Dashboard appearance
+- Added system, light and dark themes and responsive collapsible navigation.
+
 ### External delivery
 - Added confirmed, filtered transfers to Sheets, webhooks and REST with one-time credentials and strict public HTTPS checks.
 

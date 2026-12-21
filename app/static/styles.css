@@ -254,3 +254,41 @@ pre.log { margin: 0; max-height: 440px; overflow: auto; padding: 14px; border-ra
 @media (prefers-reduced-motion: reduce) {
   .progress::after { animation: none; width: 100%; opacity: .5; }
 }
+
+body { background: var(--paper); }
+body.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
+.rail { background: #14213d; gap: 18px; }
+.rail :focus-visible { outline-color: var(--mark); }
+.nav-group { padding: 14px 12px 4px; text-transform: uppercase; letter-spacing: .12em;
+             font-size: .7rem; font-weight: 600; color: #a0b1d2; }
+.desk { min-width: 0; }
+.desk-tools { display: flex; align-items: center; justify-content: space-between;
+              padding: 10px clamp(16px,4vw,44px); background: var(--sheet); border-bottom: 1px solid var(--line); }
+.theme-choice, #toggle-nav { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: .88rem; }
+#toggle-nav { border: 0; background: transparent; cursor: pointer; padding: 9px 6px; font-family: inherit; }
+#toggle-nav:hover { color: var(--signal-deep); }
+#theme { width: auto; font-size: .88rem; padding: 6px 10px; }
+@media (max-width: 820px) {
+  .nav-group { display: none; }
+  .rail { gap: 8px; }
+  .rail nav a { padding: 8px; }
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --ink: #edf2fc; --ink-soft: #b2c0da; --paper: #0e1626; --sheet: #182439;
+  --line: #32425b; --edge: #586b88; --signal: #88adff; --signal-deep: #a6c4ff;
+  --good: #5fd39a; --critical: #ff928c;
+}
+[data-theme=dark] .rail { background: #101b30; border-right: 1px solid var(--line); }
+[data-theme=dark] .btn.primary { background: #3156cb; border-color: #6489ef; color: white; }
+[data-theme=dark] .btn.primary:hover { background: #2445b4; }
+[data-theme=dark] :is(th, pre.log, .tooltip, #toast:not(.error)) { background: #101a2e; }
+[data-theme=dark] .badge.blocked i { color: #14213d; }
+[data-theme=dark] :is(tbody tr:hover td, .btn.on, .progress) { background: #263959; }
+[data-theme=dark] :is(.chip.good, .tree-value.string) { color: #7ce4aa; }
+[data-theme=dark] :is(.chip.bad, .btn.danger, del, .bad) { color: #ffafa9; }
+[data-theme=dark] .tree-value.number { color: #ffd296; }
+[data-theme=dark] .notice { background: #42341b; border-color: #9b793e; }
+[data-theme=dark] .notice.bad { background: #45252f; border-color: #985468; }
+[data-theme=dark] mark.hl { background: #685523; }
+[data-theme=dark] .chart .gridline { stroke: var(--line); }

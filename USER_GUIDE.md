@@ -1,5 +1,10 @@
 # First extraction and recovery
 
+Use **Menu** to expand or collapse navigation. Escape closes the menu
+when focus is inside. On small screens the menu starts closed. **Theme**
+follows your system unless you choose Light or Dark. This browser remembers
+the theme and desktop menu preference when local storage is available.
+
 Use **Proxy settings** only for authorized jobs. After saving, the optional
 test asks the proxy for a tunnel to example.org on port 443. Acceptance
 does not verify the destination or geographic location. Enable proxy use

@@ -1,5 +1,19 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6A appearance after 762bf50
+Fixed the exact Theme label in index.html. Committed appearance.js,
+styles.css, the browser test and user/test guides. 21 targeted passes.
+No known remaining theme test failure. Next expand Overview metrics and
+navigation destinations.
+
+## Phase 6A in progress after 762bf50
+Uncommitted app/static/index.html, appearance.js, styles.css and
+tests/test_appearance.py add system/light/dark modes and responsive
+keyboard-controlled navigation. System changes passed in Chromium.
+Stopped at first failure in 34.97s. Theme exact label lookup timed out.
+Next separate label text from select options with for="theme" and rerun
+the tests in TEST_REPORT. Manual theme persistence and navigation pending.
+
 ## Phase 5F after fcaa778
 Completed one-time external delivery in the files listed below. Added API
 and service documentation and updated TEST_REPORT. Replaced ambiguous

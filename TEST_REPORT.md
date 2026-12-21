@@ -1,5 +1,19 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 6A label correction
+
+21 passed in 13.21 seconds across appearance, cleaning, connectors and
+schedules. The original exact-label check passed with an explicit label.
+Chromium verified system changes, manual overrides, persistence, keyboard
+focus and mobile navigation at 390 pixels.
+
+## Phase 6A initial browser run
+
+pytest -x tests/test_appearance.py tests/test_clean.py tests/test_connectors.py
+tests/test_schedules.py stopped with one failure in 34.97 seconds.
+System dark and light transitions passed. Chromium timed out after 30s
+on get_by_label("Theme", exact=True). Later checks did not execute.
+
 ## Phase 5F corrected fixture
 
 All 165 targeted tests passed in 29.52 seconds using the same four files
