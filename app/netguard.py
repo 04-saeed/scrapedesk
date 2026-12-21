@@ -260,7 +260,7 @@ def _parse_host_port(entry: str) -> tuple[str, int] | None:
 
 
 def _configured_proxy() -> frozenset[tuple[str, int]]:
-    if not config.PROXY_URL:
+    if not config.PROXY_URL or config.PROXY_FROM_DASHBOARD:
         return frozenset()
     parts = urlsplit(config.PROXY_URL)
     try:

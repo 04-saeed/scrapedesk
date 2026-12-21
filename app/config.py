@@ -79,6 +79,7 @@ TRUST_SYSTEM_CERTIFICATES = os.getenv("TRUST_SYSTEM_CERTIFICATES", "").strip().l
 
 # Optional: a proxy such as DataImpulse, written as http://user:password@host:port
 PROXY_URL = os.getenv("PROXY_URL", "").strip()
+PROXY_FROM_DASHBOARD = False
 
 # Optional: any OpenAI-compatible chat API (a local Ollama server works too)
 AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip().rstrip("/")

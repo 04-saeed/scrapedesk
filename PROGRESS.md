@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5C after d9c25a7
+Encrypted proxy profiles, explicit tunnel test, public endpoint checks,
+worker data isolation and resumable download accounting. Changed config,
+db, netguard, jobs, main, engine guards/proxy/worker, static dashboard,
+proxy and end-to-end tests, service/API/user guides and TEST_REPORT.
+184 targeted passes including Chromium. No known failing checks. Provider
+billing and live geography unverified. Estimates can miss interrupted
+writes. Next verify official connector contracts for 5D. Import work
+still deferred pending Claude recovery.
+
 ## Phase 7D–G and 5E | Review package after e0d27d4
 
 Reviewed the pending SECURITY, GRADUATION_REPORT, REVIEW_GUIDE, INSTALLATION,

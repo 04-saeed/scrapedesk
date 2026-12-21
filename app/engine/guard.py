@@ -122,6 +122,10 @@ class RunBudget:
     def __init__(self, limit: int):
         self.limit = limit
         self.used = 0
+        self.proxy_used = 0
+        self.proxy_limit = None
+        self.proxy_record = None
+        self.proxy_saved = 0
         self.exceeded = False
         self.on_exceeded = None  # called once, with the message, when the limit is passed
         self.local_guard = None  # worker-local Chromium proxy, set only for Browser mode
@@ -131,11 +135,17 @@ class RunBudget:
         self.oversize = ""  # why the browser was stopped when ONE response was bigger than MAX_RESPONSE_MB
         self._lock = threading.Lock()
 
-    def add(self, size: int) -> bool:
+    def add(self, size: int, *, proxied=False) -> bool:
         """Count downloaded bytes. Returns False once the limit has been passed."""
         with self._lock:
             self.used += size
-            just_now = self.used > self.limit and not self.exceeded
+            if proxied:
+                self.proxy_used += size
+                if self.proxy_record and self.proxy_used - self.proxy_saved >= 262144:
+                    self.proxy_record(self.proxy_used)
+                    self.proxy_saved = self.proxy_used
+            over_proxy = self.proxy_limit is not None and self.proxy_used > self.proxy_limit
+            just_now = (self.used > self.limit or over_proxy) and not self.exceeded
             if just_now:
                 self.exceeded = True
         if just_now:
@@ -152,6 +162,8 @@ class RunBudget:
             log.warning("%s", message)
 
     def message(self) -> str:
+        if self.proxy_limit is not None and self.proxy_used > self.proxy_limit:
+            return "Proxy bandwidth budget exceeded. The job stopped to limit further traffic."
         return (f"The run downloaded more than its limit of {netguard.megabytes(self.limit)} "
                 "(MAX_RUN_MB in the .env file).")
 
@@ -227,11 +239,12 @@ class NetGuardMiddleware:
     # --- responses
     def process_response(self, request, response):
         size = len(response.body)
+        if not request.meta.get("playwright"):
+            if not self.budget.add(size, proxied=bool(request.meta.get("proxy"))):
+                raise BlockedRequest(self.budget.message())
         if size > config.MAX_RESPONSE_BYTES:  # a rendered browser page; HTTP bodies are cut off while streaming
             raise BlockedRequest(f"The page is larger than the limit of {netguard.megabytes(config.MAX_RESPONSE_BYTES)} "
                                  "(MAX_RESPONSE_MB in the .env file).")
-        if not request.meta.get("playwright"):  # a browser's traffic is counted by the browser guard
-            self.budget.add(size)
         return response
 
 

@@ -1,5 +1,14 @@
 # First extraction and recovery
 
+Use **Proxy settings** only for authorized jobs. After saving, the optional
+test asks the proxy for a tunnel to example.org on port 443. Acceptance
+does not verify the destination or geographic location. Enable proxy use
+in the scraper. A missing route stops that job. Run details estimate
+incoming bytes and optional cost per decimal GB. The MiB limit can overshoot
+by a response or chunk. Browser tunnels include overhead. Uploads, checks
+and previews are outside job totals. Abrupt termination can lose the most
+recent count. Consult the provider for actual charges.
+
 ## Practice without an external account
 
 1. [Start the app](INSTALLATION.md). Open the practice shop by adding

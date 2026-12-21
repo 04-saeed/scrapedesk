@@ -157,6 +157,8 @@ def list_scrapers() -> list[dict]:
 
 def delete_scraper(scraper_id: int) -> None:
     with connect(secure=True) as db:  # its saved keys go too (ON DELETE CASCADE), overwritten
+        db.execute("DELETE FROM meta WHERE key IN (SELECT 'proxy-usage:' || id FROM runs WHERE scraper_id=?)",
+                   (scraper_id,))
         db.execute("DELETE FROM meta WHERE key GLOB 'failure:*' AND "
                    "substr(key,9,instr(substr(key,9),':')-1) IN "
                    "(SELECT CAST(id AS TEXT) FROM runs WHERE scraper_id=?)", (scraper_id,))

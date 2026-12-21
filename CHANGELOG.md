@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Optional proxy profiles
+- Added encrypted settings, tunnel checks and per-run bandwidth budgets and cost estimates.
+
 ### Review package
 - Documented architecture, operating boundaries, installation options and
   independent verification steps. Expanded local data exclusions.

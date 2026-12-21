@@ -21,13 +21,21 @@ from app.models import PageSource, ScraperConfig
 
 
 def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = "") -> None:
-    use_proxy = bool(source.use_proxy and config.PROXY_URL)
+    budget = guard.new_budget()
+    use_proxy = source.use_proxy
+    if use_proxy:
+        try:
+            route = proxy.current()
+            proxy.activate(route)
+            proxy.monitor(route, outcome.run_id, budget)
+        except (ValueError, vault.VaultError):
+            outcome.error = "Proxy unavailable or bandwidth budget exhausted. Check Proxy settings."
+            return
     if source.mode == "browser" and use_proxy:
         outcome.error = proxy.check_login(source.start_url)
         if outcome.error:
             return
     tls.apply_to_environment()  # which certificate authorities Fast mode trusts (before any connection)
-    budget = guard.new_budget()
     if source.profile_id:
         try:
             token, cookies = profiles.for_run(source.profile_id, source.start_url)
@@ -60,6 +68,11 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
     finally:
         if browser_guard:
             browser_guard.stop()
+        if budget.proxy_record:
+            budget.proxy_record(budget.proxy_used)
+    if budget.exceeded:
+        outcome.page = None
+        outcome.error = budget.message()
     if source.profile_id:
         if budget.session_status:
             if budget.session_status == "expired":

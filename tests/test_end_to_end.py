@@ -373,6 +373,8 @@ def test_requests_go_through_the_proxy(server, mode):
     assert (run["status"], run["items"]) == ("completed", 3), run
     assert "http://shop.example.test/list" in FakeServices.proxied
     assert "http://shop.example.test/robots.txt" in FakeServices.proxied
+    assert run["proxy_usage"]["bytes"] > 0
+    assert run["proxy_usage"]["estimated_usd"] is None
     assert "secret-pass" not in server.client.get(f"/api/runs/{run['id']}/log").json()["log"]
 
 

@@ -1,5 +1,12 @@
 # Dashboard API
 
+GET /api/proxy/settings returns sanitized settings and last test status.
+PUT replaces the profile with mode environment, direct, custom or dataimpulse.
+Custom routes require a public host and authorization. Plain HTTP logins
+require allow_plain_http. POST /api/proxy/test?confirmed=true performs a
+potentially billable CONNECT check. GET /api/runs/{id} includes proxy_usage
+for proxy jobs, with bytes, budget_mb and nullable estimated_usd when measured.
+
 Use the loopback address printed by the launcher. The routes below are relative
 to `/api`. Include `X-ScrapeDesk: 1` for every write and send JSON bodies
 with `Content-Type: application/json`. The header protects against ordinary

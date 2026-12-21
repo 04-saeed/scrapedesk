@@ -37,7 +37,7 @@ def worker_command(*arguments: str) -> list[str]:
 
 
 def worker_environment() -> dict:
-    return {**os.environ, "PYTHONUTF8": "1"}  # avoids encoding crashes on Windows
+    return {**os.environ, "PYTHONUTF8": "1", "DATA_DIR": str(config.DATA_DIR.resolve())}
 
 
 def fetch_page(source, wait_for: str = "") -> dict:

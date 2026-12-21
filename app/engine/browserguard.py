@@ -33,7 +33,7 @@ import threading
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
-from app import config, netguard
+from app import config, netguard, tls
 
 log = logging.getLogger(__name__)
 
@@ -261,7 +261,8 @@ class GuardProxy:
         assert self.upstream is not None
         reader, writer = await self._connect(self.upstream.host, self.upstream.port)
         if self.upstream.tls:
-            await writer.start_tls(ssl.create_default_context(), server_hostname=self.upstream.host)
+            await writer.start_tls(ssl.create_default_context(cafile=tls.bundle_file()), server_hostname=self.upstream.host,
+                                   ssl_handshake_timeout=config.REQUEST_TIMEOUT)
         return reader, writer
 
     # ------------------------------------------------------------ HTTPS (and WebSocket-over-TLS): a tunnel
@@ -285,16 +286,16 @@ class GuardProxy:
                 raise Refused(f"The proxy service did not open a connection to {host} ({status_line}).", host)
         writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
         await writer.drain()
-        await self._pipe_both(reader, writer, up_reader, up_writer)
+        await self._pipe_both(reader, writer, up_reader, up_writer, not self._goes_direct(host, port))
         return up_writer
 
-    async def _pipe(self, source, sink, *, count: bool) -> None:
+    async def _pipe(self, source, sink, *, count: bool, proxied=False) -> None:
         try:
             while True:
                 data = await asyncio.wait_for(source.read(CHUNK), IDLE_SECONDS)
                 if not data:
                     break
-                if count and not self.budget.add(len(data)):
+                if count and not self.budget.add(len(data), proxied=proxied):
                     break
                 sink.write(data)
                 await sink.drain()
@@ -303,9 +304,9 @@ class GuardProxy:
         finally:
             sink.close()
 
-    async def _pipe_both(self, client_reader, client_writer, up_reader, up_writer) -> None:
+    async def _pipe_both(self, client_reader, client_writer, up_reader, up_writer, proxied) -> None:
         await asyncio.gather(self._pipe(client_reader, up_writer, count=False),
-                             self._pipe(up_reader, client_writer, count=True), return_exceptions=True)
+                             self._pipe(up_reader, client_writer, count=True, proxied=proxied), return_exceptions=True)
 
     # ------------------------------------------------------------ plain http://
     async def _forward(self, reader, writer, method: str, target: str, headers: list[tuple[str, str]]):
@@ -341,17 +342,17 @@ class GuardProxy:
         up_writer.write(("\r\n".join([request_line, *(f"{n}: {v}" for n, v in passed)]) + "\r\n\r\n").encode("latin-1"))
         await up_writer.drain()
         if wants_upgrade:
-            await self._pipe_both(reader, writer, up_reader, up_writer)
+            await self._pipe_both(reader, writer, up_reader, up_writer, not self._goes_direct(host, port))
             return up_writer
         # The request body (if any) is passed along while the response comes back.
         upload = asyncio.ensure_future(self._pipe(reader, up_writer, count=False))
         try:
-            await self._relay_response(up_reader, writer, host)
+            await self._relay_response(up_reader, writer, host, not self._goes_direct(host, port))
         finally:
             upload.cancel()
         return up_writer
 
-    async def _relay_response(self, up_reader, writer, host: str) -> None:
+    async def _relay_response(self, up_reader, writer, host: str, proxied) -> None:
         raw = await asyncio.wait_for(up_reader.readuntil(b"\r\n\r\n"), config.REQUEST_TIMEOUT)
         _, response_headers = parse_head(raw)
         declared = next((value for name, value in response_headers if name.lower() == "content-length"), "")
@@ -369,7 +370,7 @@ class GuardProxy:
             if sent > limit:
                 raise Refused(f"A response from {host} is larger than the limit of {netguard.megabytes(limit)} "
                               "(MAX_RESPONSE_MB in the .env file). The download was stopped.", host)
-            if not self.budget.add(len(data)):
+            if not self.budget.add(len(data), proxied=proxied):
                 raise Refused(self.budget.message(), host)
             writer.write(data)
             await writer.drain()

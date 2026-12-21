@@ -1,5 +1,12 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 5C after d9c25a7
+
+183 passed in 90.85 seconds across proxy settings, worker proxy cases,
+browser guard, netguard and single-door tests. A separate Chromium save
+and connection test passed in 5.21 seconds. Local test services only.
+The full regression below predates these changes.
+
 ## Browser teardown fix and full Windows regression after 4262b4a
 
 Ran `.venv\Scripts\python.exe -m pytest -q --tb=line -rs` with code and

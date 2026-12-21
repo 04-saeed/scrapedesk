@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import __version__, clean, compare, config, db, export, profiles, redact, vault, workspace
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
-from app.engine import ai, api_extract, assistant, details, picker, smart
+from app.engine import ai, api_extract, assistant, details, picker, proxy, smart
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
 from app.jobs import Dispatcher, FetchError, fetch_page
@@ -181,7 +181,11 @@ def output_columns(cfg: dict) -> list[str]:
 
 @app.get("/api/meta")
 def meta():
-    return {"version": __version__, "ai_enabled": ai.available(), "proxy_configured": bool(config.PROXY_URL),
+    try:
+        configured = bool(proxy.current().url())
+    except (ValueError, vault.VaultError):
+        configured = False
+    return {"version": __version__, "ai_enabled": ai.available(), "proxy_configured": configured,
             "secret_store": vault.store_name()}  # where saved API keys are protected: os, file or none
 
 
@@ -413,6 +417,33 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
             "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0}
 
 
+@app.get("/api/proxy/settings")
+def proxy_settings():
+    try:
+        return proxy.public()
+    except (ValueError, vault.VaultError) as error:
+        raise HTTPException(409, "Cannot unlock proxy settings. Restore the original key.") from error
+
+
+@app.put("/api/proxy/settings")
+def save_proxy(route: proxy.Route):
+    try:
+        proxy.save(route)
+    except vault.VaultError as error:
+        raise HTTPException(409, "Could not secure the proxy settings.") from error
+    return proxy_settings()
+
+
+@app.post("/api/proxy/test")
+def test_proxy(confirmed: bool = False):
+    if not confirmed:
+        raise HTTPException(409, "Confirm the connection test first.")
+    try:
+        return proxy.check_connection()
+    except (ValueError, vault.VaultError) as error:
+        raise HTTPException(422, "Check the saved proxy settings.") from error
+
+
 @app.get("/api/ai/settings")
 def ai_settings():
     try:
@@ -488,6 +519,8 @@ def list_runs(scraper_id: int | None = None, limit: int = Query(100, ge=1, le=50
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: int):
     run = require_run(run_id)
+    if run["config"].get("use_proxy"):
+        run["proxy_usage"] = proxy.usage(run_id)
     if run["status"] == "running":
         run["resources"] = dispatcher.resources(run_id)
     return run

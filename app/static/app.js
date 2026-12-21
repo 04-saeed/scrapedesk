@@ -927,7 +927,7 @@ async function builderPage(id, scraperId, duplicate = false) {
           labeled('Scroll to the bottom this many times', input('scroll_times', { type: 'number', min: 0, max: 50 }), 'Browser mode, for endless lists'),
           h('div', { class: 'step-body' },
             checkbox('obey_robots', 'Follow the site’s robots.txt rules'),
-            checkbox('use_proxy', meta.proxy_configured ? 'Send requests through the proxy' : 'Use a proxy (add PROXY_URL to .env first)', { disabled: !meta.proxy_configured })))),
+            checkbox('use_proxy', meta.proxy_configured ? 'Send requests through the proxy' : 'Use a proxy (configure Proxy settings first)', { disabled: !meta.proxy_configured && !draft.use_proxy })))),
       engineNote,
       suggestions));
 
@@ -1191,6 +1191,9 @@ async function runPage(id, runId) {
           })))),
       h('dl', { class: 'facts' },
         fact('Status', badge(run.status)), fact('Rows', number(run.items)), fact('Pages', String(run.pages)),
+        run.proxy_usage && fact('Proxy received', number(run.proxy_usage.bytes) + ' bytes'),
+        run.proxy_usage && fact('Proxy estimate', run.proxy_usage.estimated_usd == null ? 'Rate unknown' :
+          '$' + run.proxy_usage.estimated_usd.toFixed(6)),
         fact('Started', when(run.started_at)), fact('Took', seconds === null ? '–' : `${seconds} s`),
         run.resources && fact('Worker processes', String(run.resources.processes)),
         run.resources && fact('Memory (RSS)', `${(run.resources.rss_bytes / 1048576).toFixed(1)} MiB`),
@@ -1354,6 +1357,7 @@ const ROUTES = [
   [/^#\/property$/, 'property', id => workspacePage(id, 'property')],
   [/^#\/sessions$/, 'sessions', sessionsPage],
   [/^#\/ai$/, 'ai', aiSettingsPage],
+  [/^#\/proxy$/, 'proxy', proxySettingsPage],
   [/^#\/run\/(\d+)$/, 'runs', runPage],
 ];
 

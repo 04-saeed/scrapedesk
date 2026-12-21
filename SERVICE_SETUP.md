@@ -4,6 +4,18 @@ Start with the [offline practice workflow](USER_GUIDE.md). It needs no
 service keys. Chat subscriptions do not supply application credentials.
 Do not assume that an API request or proxy transfer is free.
 
+## Proxy settings
+
+Choose the existing environment route, direct only, a public HTTP or HTTPS
+proxy, or DataImpulse. Use only authorized routes. Prefer HTTPS. Plain HTTP
+can expose proxy credentials. DataImpulse uses its documented HTTP gateway
+and requires explicit acknowledgement. See [protocols](https://docs.dataimpulse.com/proxies/protocols),
+[country targeting](https://docs.dataimpulse.com/proxies/targeting) and
+[session IDs](https://docs.dataimpulse.com/proxies/parameters/session-id).
+The app accepts an optional fixed session ID and country code. Never use
+these to bypass restrictions. Saving replaces the encrypted dashboard
+profile, so re-enter the login and session each time.
+
 ## AI settings
 
 Use **AI settings** to select local suggestions only, a local Ollama
