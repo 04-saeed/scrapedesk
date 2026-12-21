@@ -1,5 +1,10 @@
 # First extraction and recovery
 
+If a job stops, open its run to see a likely cause and a suggested
+next step. **Download diagnostics** creates a JSON report containing
+the local run number, app version, engine, status, counters and fixed
+guidance. Review before sharing. Keep raw logs and configuration private.
+
 The monitor shows the last request origin without paths or parameters.
 Request rate uses active worker time. Time to page limit projects the
 average pace after two pages. It cannot predict early stops or extra

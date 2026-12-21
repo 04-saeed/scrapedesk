@@ -1280,6 +1280,7 @@ async function runPage(id, runId, initialTab = 'data') {
         h('div', { class: 'actions' }, waiting && h('a', { class: 'btn', href: '#/sessions', text: 'Browser sessions' }),
           chooseSession && waiting && profile, isActive(run.status) || resumable ? [pause, stop] : again,
           h('a', { class: 'btn', href: `#/edit/${run.scraper_id}`, text: 'Edit scraper' }),
+          h('a', { class: 'btn', href: `/api/runs/${runId}/diagnostics`, download: '', text: 'Download diagnostics' }),
           h('a', { class: 'btn', href: `/api/runs/${runId}/configuration`, download: '', text: 'Export rules' }),
           !isActive(run.status) && h('a', { class: 'btn', href: `/api/runs/${runId}/failures`, download: '', text: 'Failed URLs' }),
           run.items > 0 && [['xlsx', 'Download Excel'], ['csv', 'CSV'], ['json', 'JSON']].map(([format, text]) => h('a', {
@@ -1308,6 +1309,8 @@ async function runPage(id, runId, initialTab = 'data') {
       isActive(run.status) && h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Scraping' }),
       run.recent?.length && h('section', { class: 'sheet' }, h('h2', { text: 'Latest rows' }),
         dataTable(Object.keys(run.recent[0]), run.recent, [])),
+      run.diagnosis && h('section', { class: 'sheet' }, h('h2', { text: run.diagnosis[0] }),
+        h('p', { text: run.diagnosis[1] }), h('p', { text: run.diagnosis[2] })),
       run.message && h('p', { class: `notice ${run.status === 'failed' ? 'bad' : ''}`, text: run.message }),
     ].filter(Boolean));
   }

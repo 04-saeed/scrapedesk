@@ -1,5 +1,10 @@
 # Dashboard API
 
+GET /api/runs/{id}/diagnostics downloads a no-store JSON report.
+diagnosis is null or a three-part list of issue, explanation and next
+action. Reports exclude raw messages, URLs, logs, row content and
+configuration. Only known engine and status values are included.
+
 GET /api/runs/{id} includes nullable meter snapshots. Requests count
 Scrapy downloader attempts including retries and site rules. Success counts
 2xx responses. Failures include 4xx, 5xx and downloader exceptions. Browser

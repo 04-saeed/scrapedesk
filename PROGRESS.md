@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6F run diagnostics after c083757
+Added app/diagnostics.py, routes and run UI in main.py and static/app.js,
+tests/test_diagnostics.py and API/user guide entries. 11 passes including
+Chromium download and robots refusal. Classification uses known messages
+and statuses with a generic fallback. Source-specific navigation and
+dataset hints remain open. Next 6G dataset exploration.
+
 ## Phase 6E monitor after 43f00cb
 Updated db, engine meter/spider, main, dashboard JS/CSS, API and user
 guides, test_meter and test_recovery. 13 targeted passes plus a successful

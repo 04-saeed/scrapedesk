@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
+from app import diagnostics
 from app.login import LoginWindow
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, assistant, details, picker, proxy, smart
@@ -527,6 +528,7 @@ def run_index(before: int | None = Query(None, ge=1, le=2**63-1), datasets: bool
 def get_run(run_id: int):
     run = require_run(run_id)
     run["meter"] = db.read_meter(run_id)
+    run["diagnosis"] = diagnostics.guidance(run)
     if run["config"].get("use_proxy"):
         run["proxy_usage"] = proxy.usage(run_id)
     if run["status"] == "running":
@@ -668,6 +670,13 @@ def clean_rows(run_id: int, recipe: clean.Recipe, format: export.Format | None =
         if format:
             return download(run, clean.results(workspace, recipe), columns, format, "clean")
         return {**report, "columns": columns, "rows": list(clean.results(workspace, recipe, limit, offset))}
+
+
+@app.get("/api/runs/{run_id}/diagnostics")
+def run_diagnostics(run_id: int):
+    report = diagnostics.report(require_run(run_id), db.read_meter(run_id))
+    return JSONResponse(report, headers={"Cache-Control": "no-store",
+                        "Content-Disposition": f'attachment; filename="diagnostics-{run_id}.json"'})
 
 
 @app.get("/api/runs/{run_id}/configuration")

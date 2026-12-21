@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Diagnostics
+- Added actionable run guidance and downloadable reports excluding raw run content.
+
 ### Live run monitor
 - Added active request statistics, download estimates, transactional duplicate counts and recent rows.
 
