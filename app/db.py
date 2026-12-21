@@ -442,10 +442,29 @@ def previous_completed_run(scraper_id: int, before_id: int) -> dict | None:
 
 def stats() -> dict:
     with connect() as db:
+        db.execute("BEGIN")
         by_status = {r["status"]: r["n"] for r in
                      db.execute("SELECT status, COUNT(*) AS n FROM runs GROUP BY status")}
         judged = sum(by_status.get(s, 0) for s in ("completed", "partial", "failed", "blocked"))
+        engines = [dict(row) for row in db.execute("""
+            SELECT CASE json_extract(config, '$.mode')
+                     WHEN 'api' THEN 'API' WHEN 'browser' THEN 'Browser'
+                     WHEN 'http' THEN 'Static HTML' ELSE 'Other' END AS engine,
+                   COUNT(*) AS runs, SUM(pages) AS pages
+            FROM runs WHERE started_at IS NOT NULL GROUP BY engine ORDER BY runs DESC, engine
+        """)]
+        average = db.execute("""
+            SELECT ROUND(AVG(strftime('%s', finished_at) - strftime('%s', started_at)), 1)
+            FROM runs WHERE finished_at >= started_at
+        """).fetchone()[0]
+        usage = dict(db.execute("""
+            SELECT COALESCE(SUM(CASE WHEN key GLOB 'proxy-usage:*' THEN json_extract(value,'$.bytes') END),0) AS proxy_bytes,
+                   COALESCE(SUM(CASE WHEN key GLOB 'ai-usage:*' THEN json_extract(value,'$.requests') END),0) AS ai_requests,
+                   SUM(json_extract(value,'$.estimated_usd')) AS priced_usd
+            FROM meta WHERE (key GLOB 'proxy-usage:*' OR key GLOB 'ai-usage:*') AND json_valid(value)
+        """).fetchone())
         return {
+            "by_status": by_status, "engines": engines, "average_seconds": average, "usage": usage,
             "scrapers": db.execute("SELECT COUNT(*) FROM scrapers").fetchone()[0],
             "runs": sum(by_status.values()),
             "items": db.execute("SELECT COUNT(*) FROM items").fetchone()[0],

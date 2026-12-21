@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Overview
+- Added run outcomes and duration, engine and page counts, proxy bytes, AI requests and priced cost estimates.
+
 ### Dashboard appearance
 - Added system, light and dark themes and responsive collapsible navigation.
 

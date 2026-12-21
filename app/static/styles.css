@@ -292,3 +292,10 @@ body.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
 [data-theme=dark] .notice.bad { background: #45252f; border-color: #985468; }
 [data-theme=dark] mark.hl { background: #685523; }
 [data-theme=dark] .chart .gridline { stroke: var(--line); }
+.overview-pair { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit,minmax(min(360px,100%),1fr)); }
+.overview-pair section { min-width: 0; overflow-x: auto; }
+.run-facts { display: flex; flex-wrap: wrap; gap: 12px 24px; border-top: 1px solid var(--line); padding-top: 14px; }
+.run-facts div { flex: 1 1 100px; min-width: 0; }
+.run-facts dt { color: var(--ink-soft); font-size: .86rem; }
+.run-facts dd { margin: 3px 0 0; font-weight: 600; font-size: 1.1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat { min-width: 0; overflow-wrap: anywhere; }

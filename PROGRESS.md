@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6C overview after f403736
+Updated db.stats and static app.js/styles.css, tests/test_overview.py
+and API_DOCUMENTATION.md. 16 targeted passes including Chromium at 390px.
+Costs include priced observations only. API pages are not billed request
+counts. No known test failure. Continue 6B navigation and 6D guided setup.
+
 ## Phase 6A appearance after 762bf50
 Fixed the exact Theme label in index.html. Committed appearance.js,
 styles.css, the browser test and user/test guides. 21 targeted passes.

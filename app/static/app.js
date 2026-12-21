@@ -246,14 +246,35 @@ async function overviewPage(id) {
     const [stats, runs] = await Promise.all([api('/stats'), api('/runs?limit=8')]);
     if (id !== pageId) return;
     const stat = (value, name) => h('div', { class: 'stat' }, h('strong', { text: value }), h('span', { text: name }));
+    const counts = stats.by_status;
+    const active = (counts.running || 0) + (counts.queued || 0);
+    const usage = stats.usage;
+    const cost = usage.priced_usd === null ? 'Unpriced' :
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }).format(usage.priced_usd);
+    const fact = (label, value) => h('div', {}, h('dt', { text: label }), h('dd', { text: value }));
     summary.replaceChildren(
       h('div', { class: 'stats' },
         stat(number(stats.scrapers), 'Scrapers'), stat(number(stats.runs), 'Runs'),
         stat(number(stats.items), 'Rows stored'),
         stat(stats.success_rate === null ? '–' : `${stats.success_rate}%`, 'Runs that succeeded')),
-      h('section', { class: 'sheet' }, h('h2', { text: 'Rows collected in the last 14 days' }), activityChart(stats.activity)),
+      h('section', { class: 'sheet' }, h('h2', { text: 'Rows collected in the last 14 days' }), activityChart(stats.activity),
+        h('dl', { class: 'run-facts' }, fact('Queued or running', number(active)),
+          fact('Completed', number(counts.completed || 0)), fact('Failed', number(counts.failed || 0)),
+          fact('Average duration', stats.average_seconds === null ? '–' : stats.average_seconds + ' s')),
+        h('p', { class: 'hint', text: 'Run totals and average duration cover all saved history.' })),
+      h('div', { class: 'overview-pair' },
+        h('section', { class: 'sheet' }, h('h2', { text: 'Engine usage' }),
+          stats.engines.length ? h('table', {},
+            h('thead', {}, h('tr', {}, ['Engine', 'Starts', 'Pages'].map(text => h('th', { text })))),
+            h('tbody', {}, stats.engines.map(row => h('tr', {}, h('td', { text: row.engine }),
+              h('td', { text: number(row.runs) }), h('td', { text: number(row.pages) }))))) :
+            h('p', { class: 'hint', text: 'Start a run to see engine usage.' })),
+        h('section', { class: 'sheet' }, h('h2', { text: 'Recorded service usage' }),
+          h('dl', { class: 'run-facts' }, fact('Proxy downloads', formatSize(usage.proxy_bytes)),
+            fact('AI requests', number(usage.ai_requests)), fact('Estimated cost', cost)),
+          h('p', { class: 'hint', text: 'Only recorded AI and proxy usage with configured prices contributes to cost. Provider bills may differ.' }))),
       h('section', {}, h('h2', { text: 'Recent runs' }), runsTable(runs)));
-    if (runs.some(r => isActive(r.status))) refreshLater(id, 2000, load);
+    if (active) refreshLater(id, 2000, load);
   }
 
   await load();
