@@ -33,6 +33,80 @@ from app import config, netguard
 from app.engine import guard
 
 log = logging.getLogger(__name__)
+CLOSE_TIMEOUT = 2.0
+
+
+def track(context, coroutine):
+    """Own cleanup and popup tasks until completion on the context's Playwright loop."""
+    tasks = getattr(context, "_scrapedesk_tasks", None)
+    if tasks is None:
+        tasks = context._scrapedesk_tasks = set()
+    task = asyncio.create_task(coroutine)
+    tasks.add(task)
+
+    def completed(done):
+        tasks.discard(done)
+        if not done.cancelled() and done.exception() is not None:
+            log.warning("Browser cleanup task failed (%s)", type(done.exception()).__name__)
+
+    task.add_done_callback(completed)
+    return task
+
+
+async def drain(context):
+    """Finish pending guard work before the browser owner disconnects Playwright."""
+    tasks = set(getattr(context, "_scrapedesk_tasks", ()))
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=3 * CLOSE_TIMEOUT + 0.5)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def close_guarded(page, session=None):
+    """Preserve sibling tabs normally. Escalate only when a blocked tab cannot be closed."""
+    context = page.context
+    closed = asyncio.Event()
+
+    def confirmed(*_):
+        closed.set()
+
+    page.on("close", confirmed)
+    try:
+        if session is not None and not page.is_closed():
+            # Interrupt streaming HTML parsing before asking the renderer to
+            # close. A busy renderer can otherwise defer closure for seconds.
+            try:
+                async with asyncio.timeout(0.3):
+                    await session.send("Page.stopLoading")
+            except Exception:
+                pass  # detached or unresponsive target; close it below
+        await _close_targets(page, context, closed)
+    finally:
+        page.remove_listener("close", confirmed)
+
+
+async def _close_targets(page, context, closed):
+    for target in (page, context, context.browser):
+        if page.is_closed() or closed.is_set():
+            return
+        if target is None:
+            continue
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT):
+                if target is page:
+                    await page.close(run_before_unload=False)
+                else:
+                    await target.close()
+                # The protocol acknowledgement can precede delivery of the close
+                # event. Do not tear down healthy pages during that interval.
+                if not page.is_closed():
+                    await closed.wait()
+        except Exception as error:
+            log.warning("Guard shutdown of %s failed (%s)", type(target).__name__, type(error).__name__)
+    if not page.is_closed():
+        log.warning("Browser guard could not confirm page closure. Worker cleanup required.")
 
 
 def too_big_message(host: str) -> str:
@@ -44,8 +118,9 @@ def too_big_message(host: str) -> str:
 class ResponseCap:
     """Watches one page. `report` is told the reason once, then the page is closed."""
 
-    def __init__(self, page, limit: int, report):
+    def __init__(self, page, limit: int, report, session=None):
         self.page = page
+        self.session = session
         self.limit = limit
         self.report = report
         self.urls: dict[str, str] = {}
@@ -83,27 +158,21 @@ class ResponseCap:
             return
         self.tripped = True
         host = guard.url_host(url)
+        track(self.page.context, close_guarded(self.page, self.session))
         self.report(too_big_message(host))
-        asyncio.ensure_future(self.close())
-
-    async def close(self) -> None:
-        try:
-            await self.page.close(run_before_unload=False)
-        except Exception as problem:  # already closed, or the browser is gone
-            log.debug("Closing the page after an oversize response: %s", problem)
 
 
 async def watch(page, report) -> None:
     """Start watching `page` (and any window it opens)."""
-    cap = ResponseCap(page, config.MAX_RESPONSE_BYTES, report)
     session = await page.context.new_cdp_session(page)
-    # Do not let this second watcher keep copies of response bodies: it only needs the sizes.
-    await session.send("Network.enable", {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0})
+    cap = ResponseCap(page, config.MAX_RESPONSE_BYTES, report, session)
     session.on("Network.requestWillBeSent", cap.started)
     session.on("Network.responseReceived", cap.headers)
     session.on("Network.dataReceived", cap.data)
     session.on("Network.loadingFinished", cap.finished)
     session.on("Network.loadingFailed", cap.finished)
+    # Install listeners first, especially for popups already navigating.
+    await session.send("Network.enable", {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0})
 
 
 def watch_new_windows(context, report) -> None:
@@ -120,10 +189,11 @@ def watch_new_windows(context, report) -> None:
                     return
                 await watch(popup, report)
             except Exception as problem:
-                log.warning("A new browser window could not be watched, so it was closed: %s", problem)
-                await popup.close(run_before_unload=False)
+                if not popup.is_closed():
+                    log.warning("Closing unmonitored popup (%s)", type(problem).__name__)
+                    await close_guarded(popup)
 
-        asyncio.ensure_future(start())
+        track(context, start())
 
     context.on("page", opened)
 
@@ -144,7 +214,7 @@ async def restrict_documents(page, origin) -> None:
             await session.send("Fetch.continueRequest" if allowed else "Fetch.failRequest", params)
         except Exception:
             if not page.is_closed():
-                await page.close(run_before_unload=False)
+                await close_guarded(page)
 
     # Intercepting documents also takes over Chromium's proxy challenge.
     # Only the worker's ephemeral local proxy may receive that login.
@@ -185,8 +255,13 @@ async def attach(page, request=None) -> None:
     (scrapy-playwright itself would only log a warning and carry on).
     """
     budget = guard.BUDGET
+    def refuse(message):
+        if request is not None:
+            request.meta["_scrapedesk_cap_error"] = message
+        budget.note_oversize(message)
+
     try:
-        await watch(page, budget.note_oversize)
+        await watch(page, refuse)
         if budget.session_cookies:
             if not getattr(page.context, "_profile_loaded", False):
                 await page.context.add_cookies(budget.session_cookies)
@@ -206,7 +281,7 @@ async def attach(page, request=None) -> None:
             await restrict_documents(page, request.meta["detail_origin"])
         watch_new_windows(page.context, budget.note_oversize)
     except Exception as problem:
-        budget.note_oversize("The browser's download monitor could not be started, so the page was not loaded "
-                             f"({str(problem).splitlines()[0][:150]}).")
-        await page.close(run_before_unload=False)
+        refuse("The browser's download monitor could not be started, so the page was not loaded "
+               f"({type(problem).__name__}).")
+        await close_guarded(page)
         raise

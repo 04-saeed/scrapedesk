@@ -1,5 +1,37 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 3E and 7A | Browser teardown after 4262b4a
+
+Full Windows regression finished with 777 passed, 2 platform skips and
+0 failures in 1063.73 seconds. All 12 browser-cap tests passed in suite
+order. Four additional concurrent Chromium runs passed. The verification
+hold below is cleared for this issue. See TEST_REPORT for evidence.
+
+Changed app/engine/browsercap.py, app/engine/spider.py, app/login.py,
+tests/test_browser_cap.py and added app/engine/browser_handler.py.
+Track popup and close tasks, interrupt loading, bound page/context/browser
+escalation, drain before shutdown and prevent retries of capped requests.
+Updated CHANGELOG and TEST_REPORT. No migration. Review private handler
+hooks when upgrading scrapy-playwright. Next project work remains Phase
+5C and 5D, pending documentation review and independent verification.
+Keep the Claude importer recovery hold. No push, merge or release tags.
+
+## Phase 7A | Stop on first failure at 4262b4a
+
+Full Windows pytest -q --tb=line -x -rs stopped at tests/test_browser_cap.py
+line 89. 159 passed, 1 failed in 148.95s. Guard logged oversized localhost
+response at the 2 MB cap. Result was loaded, closed false, 3.764 seconds.
+Cause unknown. No retry or test modification. User requested a clean stop
+on failure. Next investigate response-cap enforcement and browser closure
+before further milestones. Do not assume a timing issue or weaken the test.
+
+Pending uncommitted review work during the run includes .gitignore,
+SECURITY.md, REVIEW_GUIDE.md, GRADUATION_REPORT.md, INSTALLATION.md and
+SERVICE_SETUP.md. Nine representative ignored paths verified and pip check
+found no broken requirements. Documentation review remains incomplete.
+No release tag, push or merge. All tested implementation milestones through
+AI usage controls are committed. Phases 2–7 still have outstanding work.
+
 ## Phase 5B | AI provider controls after 2cc2f02
 
 Updated config, engine/ai, main, static app/index, .env.example and

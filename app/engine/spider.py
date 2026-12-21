@@ -519,7 +519,7 @@ def crawl_settings(source, fetch_only: bool, browser_guard=None) -> dict:
     if source.mode == "browser":
         if browser_guard is None:  # never run Chromium without its guard
             raise RuntimeError("Browser mode must run behind the browser guard.")
-        handler = "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler"
+        handler = "app.engine.browser_handler.GuardedHandler"
         browser = source.browser
         blocked = tuple(kind for kind, skip in (("image", browser.block_images), ("media", browser.block_media),
                                                 ("font", browser.block_fonts)) if skip)

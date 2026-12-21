@@ -7,14 +7,16 @@ so the HTTPS tests open their own browser page that accepts the test certificate
 """
 
 import asyncio
+import secrets
 import time
+from types import SimpleNamespace
 
 import pytest
 from certs import self_signed
 from netsupport import Site, probe, reply, streaming
 from playwright.async_api import async_playwright
 
-from app import config
+from app import config, processes
 from app.engine import browsercap, guard
 
 LIMIT_MB = 2
@@ -153,7 +155,96 @@ def test_the_watcher_fails_closed(monkeypatch, https_site):
 
 def test_the_engine_reports_an_oversize_page_in_browser_mode(http_site):
     """The whole path: the spider opens the page, the watcher closes it, the person is told why."""
+    attempts = []
+    original = http_site.routes["/declared"]
+
+    def counted(handler):
+        attempts.append(1)
+        original(handler)
+
+    http_site.routes["/declared"] = counted
     result = probe({"start_url": http_site.url + "/declared", "mode": "browser"}, allow=[http_site.allow],
                    env={"MAX_RESPONSE_MB": str(LIMIT_MB)}, timeout=120)
     assert result["page"] is None
     assert "larger than the limit" in result["error"], result["error"]
+    assert len(attempts) == 1
+
+
+def test_stalled_page_close_escalates_once_and_drains(monkeypatch):
+    monkeypatch.setattr(browsercap, "CLOSE_TIMEOUT", 0.05)
+
+    async def main():
+        events = []
+
+        async def stalled(**kwargs):
+            assert kwargs == {"run_before_unload": False}
+            events.append("page")
+            await asyncio.Event().wait()
+
+        async def broken_context():
+            events.append("context")
+            raise RuntimeError("disconnected")
+
+        async def close_browser():
+            events.append("browser")
+
+        context = SimpleNamespace(close=broken_context, browser=SimpleNamespace(close=close_browser))
+        page = SimpleNamespace(context=context, close=stalled, is_closed=lambda: "browser" in events,
+                               on=lambda *_: None, remove_listener=lambda *_: None)
+        reports = []
+        cap = browsercap.ResponseCap(page, 10, reports.append)
+        for _ in range(50):
+            cap.data({"requestId": "a", "dataLength": 12})
+        await browsercap.drain(context)
+        assert events == ["page", "context", "browser"]
+        assert len(reports) == 1 and not context._scrapedesk_tasks
+
+    asyncio.run(main())
+
+
+def test_concurrent_oversize_teardown_preserves_sibling_and_reaps_chromium(http_site):
+    token = secrets.token_hex(16)
+
+    async def main():
+        async with async_playwright() as pw:
+            env = processes.browser_environment()
+            env[processes.TOKEN_ENV] = token
+            browser = await pw.chromium.launch(headless=True, env=env)
+            try:
+                context = await browser.new_context()
+                try:
+                    sibling = await context.new_page()
+                    await browsercap.attach(sibling)
+                    await sibling.goto(http_site.url + "/small")
+
+                    async def load(path):
+                        from playwright.async_api import Error
+                        page = await context.new_page()
+                        await browsercap.attach(page)
+                        closed = asyncio.Event()
+                        page.once("close", lambda *_: closed.set())
+                        try:
+                            await page.goto(http_site.url + path, wait_until="commit", timeout=20000)
+                        except Error:
+                            pass  # deliberate close can interrupt navigation itself
+                        await asyncio.wait_for(closed.wait(), timeout=5)
+                        assert page.is_closed()
+
+                    await asyncio.gather(load("/big"), load("/declared"))
+                    await browsercap.drain(context)
+                    assert not context._scrapedesk_tasks
+                    assert await sibling.locator("p").inner_text() == "small"
+                    assert guard.BUDGET.oversize
+                finally:
+                    await context.close()
+            finally:
+                await browser.close()
+
+    try:
+        asyncio.run(main())
+        deadline = time.monotonic() + 5
+        while processes.carrying(token) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not processes.carrying(token)
+    finally:
+        processes.clean_up_after(token)

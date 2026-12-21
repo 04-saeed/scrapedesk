@@ -5,6 +5,11 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Browser response limits
+- Stop oversized transfers before closing their pages. Track cleanup
+  through context shutdown and prevent deliberate closures from triggering
+  new downloads. Windows regression passed with two platform skips.
+
 ### AI usage
 - Added optional encrypted provider settings, connection testing, daily
   request caps, token accounting, rate-based estimates and selector caching.

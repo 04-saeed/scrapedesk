@@ -82,6 +82,7 @@ async def manual(login, commands):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=False, proxy=proxy.browser_settings,
                 env=processes.browser_environment(), args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
+            context = None
             try:
                 context = await browser.new_context(accept_downloads=False, service_workers="block")
                 page = await context.new_page()
@@ -99,7 +100,13 @@ async def manual(login, commands):
                         return profiles.seal(login, await context.cookies())
                     break
             finally:
-                await browser.close()
+                try:
+                    if context is not None:
+                        await browsercap.drain(context)
+                        async with asyncio.timeout(3):
+                            await context.close()
+                finally:
+                    await browser.close()
     finally:
         proxy.stop()
 

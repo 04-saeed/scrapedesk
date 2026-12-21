@@ -1,5 +1,42 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Browser teardown fix and full Windows regression after 4262b4a
+
+Ran `.venv\Scripts\python.exe -m pytest -q --tb=line -rs` with code and
+tests unchanged throughout. **777 passed, 0 failed, 2 skipped in 1063.73
+seconds (17m 43s)**. Exit code 0. Skips were test_process_cleanup.py
+line 248 (SIGKILL) and test_vault.py line 163 (Unix key-file permissions).
+All 12 browser-cap tests passed, retaining the original closure, warning
+and transferred-byte assertions.
+
+The original 10 tests passed in isolation in 35.73 seconds. During
+hardening, a new concurrent test exposed a page-close timeout that
+triggered context shutdown and closed a healthy sibling. Waiting for
+confirmation alone still timed out. Sending CDP Page.stopLoading before
+closure resolved this reproduction. The exact cause of the earlier
+intermittent failure remains unproven.
+
+- Two simultaneous 40 MB fixture responses exercise declared and growing
+  transfers under a 2 MB cap. The test waits for both close events, checks
+  the healthy sibling, drains guard work and checks for lingering processes
+  with the test browser token before fallback cleanup.
+- Four separate post-suite executions of the concurrent test passed in
+  3.25, 2.77, 3.74 and 2.74 seconds.
+- A synthetic stalled page and failing context verified escalation to
+  browser shutdown and one report despite repeated over-limit events.
+  The engine test verified one request for the oversized resource.
+- These tests cover controlled local workloads. If a page cannot be
+  closed, the fallback can still interrupt sibling tabs to enforce the
+  cap. Cross-site frames and workers rely on the aggregate budget.
+
+## Full regression interrupted by failure at 4262b4a
+
+Windows pytest -q --tb=line -x -rs stopped after 159 passes and one failure
+in 148.95 seconds. At tests/test_browser_cap.py line 89, Chromium reported
+loaded with closed false at 3.764 seconds despite the 2 MB guard warning.
+Cause unresolved. Remaining tests did not run. Earlier full results below
+apply only to their respective revisions.
+
 ## Advanced exports after d91e539
 
 81 targeted tests passed in 26.43 seconds on Windows. These covered
