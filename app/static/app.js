@@ -491,7 +491,9 @@ function secretStoreNote(store) {
   return 'Saved values are encrypted before they are stored. Once saved they show as ******** and can’t be read back - type a new value to replace one.';
 }
 
-async function builderPage(id, scraperId, duplicate = false) {
+async function builderPage(id, scraperId, duplicate = false, entry = '') {
+  const guided = entry === 'guided';
+  let verified = null;
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
   const draft = backfillDraft(saved ? structuredClone(saved.config) : newDraft());
@@ -631,13 +633,18 @@ async function builderPage(id, scraperId, duplicate = false) {
   const findButton = h('button', { class: 'btn primary', type: 'submit', text: 'Find data' });
   const advice = h('div', { 'aria-live': 'polite' });
   const findData = (description = '') => {
+    if (guided && !description) description = wanted.value.trim();
+    if (findButton.disabled) return;
     advice.replaceChildren();
     if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return; }
     busy(findButton, 'Looking…', async () => {
       suggestions.replaceChildren();
       preview.replaceChildren();
       apiResponse.replaceChildren();
+      const snapshot = JSON.stringify(pageSettings());
       const result = await api(forThisScraper('/detect'), { method: 'POST', body: { ...pageSettings(), wanted: description } });
+      if (id !== pageId) return;
+      if (snapshot !== JSON.stringify(pageSettings())) throw new Error('Source changed. Analyze the updated source again.');
       if (!draft.name) {
         draft.name = new URL(draft.start_url).hostname.replace(/^www\./, '');
         controls.name.value = draft.name;
@@ -990,7 +997,12 @@ async function builderPage(id, scraperId, duplicate = false) {
   }
   const testButton = h('button', {
     class: 'btn', type: 'button', text: 'Test on first page', onclick: () => ready() && busy(testButton, 'Testing…', async () => {
+      const snapshot = JSON.stringify(draft);
+      verified = null;
       const result = await api(forThisScraper('/preview'), { method: 'POST', body: draft });
+      if (id !== pageId) return;
+      if (snapshot !== JSON.stringify(draft)) throw new Error('Settings changed. Test again to refresh the preview.');
+      if (result.count > 0) verified = snapshot;
       if (result.response) apiResponse.replaceChildren(responseBar(result.response));
       renderPreview(result.rows, result.count, result.detail_preview_limit);
     }),
@@ -1160,7 +1172,62 @@ async function builderPage(id, scraperId, duplicate = false) {
   showModeOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
 
-  if (!scraperId && quickStartUrl) {
+  if (guided) {
+    view.querySelector('h1').textContent = 'Guided setup';
+    const stages = [pageStep, dataStep, runStep];
+    const progress = h('ol', { class: 'guide-progress', 'aria-label': 'Setup progress' },
+      ['Source', 'Fields & preview', 'Limits & launch'].map(text => h('li', { text })));
+    view.insertBefore(progress, pageStep);
+    const action = (text, onclick) => h('button', { type: 'button', class: 'btn', text, onclick });
+    const body = section => section.querySelector('.step-body');
+    const ask = wanted.parentElement;
+    pageStep.querySelector('.modes').before(ask, ask.nextElementSibling);
+    body(pageStep).append(h('div', { class: 'actions' },
+      h('a', { href: '#/connectors', text: 'Start from an API connector' }),
+      action('Choose fields', () => {
+        if (!draft.start_url) return controls.start_url.focus();
+        if (findButton.disabled || aiButton.disabled) return toast('Wait for analysis to finish.', 'error');
+        showStage(1);
+      })));
+    const paging = h('div', { class: 'step-body' }, h('h3', { text: 'Pagination' }),
+      h('div', { class: 'grid' }, controls.next_selector.closest('label'), pageParameter, loadMore, nextButton));
+    testButton.before(paging);
+    const review = h('p', { class: 'hint', role: 'status' });
+    body(dataStep).append(review, h('div', { class: 'actions' },
+      action('Back to source', () => showStage(0)),
+      action('Review limits', () => {
+        if (testButton.disabled || verified !== JSON.stringify(draft)) {
+          review.textContent = 'Use Test on first page and check that your current settings return rows.';
+          testButton.focus();
+          return;
+        }
+        showStage(2);
+      })));
+    const recap = h('p', { class: 'hint' });
+    body(runStep).querySelector('h2').after(recap);
+    saveRunButton.before(action('Back to fields', () => showStage(1)));
+    body(runStep).append(h('p', { class: 'hint', text: 'Save and run opens the live monitor. When the run finishes, use Clean or download selected rows from Data.' }));
+    function showStage(index) {
+      paging.hidden = draft.mode === 'api';
+      if (index === 1 && draft.mode === 'api') apiFieldsSection.querySelector('details').open = true;
+      if (index === 2) {
+        const fields = draft.mode === 'api' ? draft.api_fields : draft.fields;
+        recap.textContent = (ENGINE_LABELS[draft.mode] || 'Smart') + ' · ' + fields.map(f => f.name).join(', ');
+      }
+      review.textContent = '';
+      stages.forEach((section, i) => {
+        section.hidden = i !== index;
+        if (i === index) progress.children[i].setAttribute('aria-current', 'step');
+        else progress.children[i].removeAttribute('aria-current');
+      });
+      const heading = stages[index].querySelector('h2');
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+    showStage(0);
+  }
+  if (!scraperId && !entry && quickStartUrl) {
     draft.start_url = quickStartUrl;
     controls.start_url.value = quickStartUrl;
     quickStartUrl = '';
@@ -1377,6 +1444,7 @@ const ROUTES = [
   [/^#\/$/, 'overview', overviewPage],
   [/^#\/scrapers$/, 'scrapers', scrapersPage],
   [/^#\/new$/, 'new', builderPage],
+  [/^#\/guided$/, 'guided', id => builderPage(id, null, false, 'guided')],
   [/^#\/connectors$/, 'connectors', connectorsPage],
   [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
   [/^#\/copy\/(\d+)$/, 'scrapers', (id, source) => builderPage(id, source, true)],

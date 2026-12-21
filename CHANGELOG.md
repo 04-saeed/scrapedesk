@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+### Guided web and API setup
+- Added a guided path from description and detection through verified preview and run launch.
+
 ### Overview
 - Added run outcomes and duration, engine and page counts, proxy bytes, AI requests and priced cost estimates.
 

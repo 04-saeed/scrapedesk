@@ -299,3 +299,6 @@ body.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
 .run-facts dt { color: var(--ink-soft); font-size: .86rem; }
 .run-facts dd { margin: 3px 0 0; font-weight: 600; font-size: 1.1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat { min-width: 0; overflow-wrap: anywhere; }
+.guide-progress { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; padding: 0; list-style: none; }
+.guide-progress li { border-top: 3px solid var(--edge); padding-top: 8px; color: var(--ink-soft); font-size: .9rem; }
+.guide-progress [aria-current] { border-color: var(--signal); color: var(--signal-deep); font-weight: 600; }

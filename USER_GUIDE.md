@@ -1,5 +1,22 @@
 # First extraction and recovery
 
+## Guided setup
+
+1. Choose **Guided setup**. Describe the columns you need, then choose
+   **Shop** for local practice. For an authorized URL, select a loading
+   mode and choose **Find data** or **Send request**. Review suggestions.
+2. Choose **Choose fields**. Edit columns, detail links and pagination.
+   API paging is under **Headers, parameters and pagination**. Select
+   **Test on first page** after changes. Check sample values before
+   choosing **Review limits**. A successful sample does not guarantee
+   later pages will use the same layout.
+3. Set page, row and time limits. Set a schedule if needed. **Save and run**
+   starts immediately and opens the monitor. Use **Save** to skip the
+   immediate run. Open **Clean** or select columns in **Data** for export.
+
+For manual controls on one page choose **New scraper**. Choosing an API
+connector opens a fresh manual draft. File import remains pending.
+
 Use **Menu** to expand or collapse navigation. Escape closes the menu
 when focus is inside. On small screens the menu starts closed. **Theme**
 follows your system unless you choose Light or Dark. This browser remembers

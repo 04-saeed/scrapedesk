@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6D web and API setup after 7a8037e
+Added guided stages in static index.html, app.js and styles.css, documented
+in USER_GUIDE and tested via tests/test_guided.py. 22 targeted passes
+including Chromium practice job and changed-field preview invalidation.
+File mode remains deferred for Claude recovery. Next add navigation
+destinations for stored datasets, schedules and logs.
+
 ## Phase 6C overview after f403736
 Updated db.stats and static app.js/styles.css, tests/test_overview.py
 and API_DOCUMENTATION.md. 16 targeted passes including Chromium at 390px.
