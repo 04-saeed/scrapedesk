@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7D installed dependency review after 4b389ef
+Updated scripts/check_advisories.py, SECURITY, TEST_REPORT and added
+tests/test_advisories.py. 83 active packages checked and two tests passed.
+No flagged advisories. Next audit remaining functional requirements and
+import recovery evidence.
+
 ## Phase 7D direct pins after e021522
 Added scripts/check_advisories.py, SECURITY and TEST_REPORT updates.
 19 versions checked, zero flagged. Next review transitive coverage and

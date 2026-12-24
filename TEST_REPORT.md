@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7D installed graph after 4b389ef
+The --installed PyPI release scan checked 83 packages, flagged zero and
+left zero unverified. Two graph tests passed in 0.62 s covering extras,
+cycles, markers, mismatched versions and exclusion of local installs.
+Scope excludes browser binaries and OS packages.
+
 ## Phase 7D direct dependencies after e021522
 scripts/check_advisories.py verified all 19 explicit runtime and development
 pins against PyPI release metadata. Zero flagged, zero unknown. This is a

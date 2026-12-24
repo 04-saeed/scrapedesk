@@ -26,7 +26,11 @@ Run `python scripts/check_advisories.py` to check public direct pins
 against [PyPI release metadata](https://docs.pypi.org/api/json/#get-a-release).
 It queries package names and versions from both requirements files.
 Exit 1 indicates a flagged version and exit 2 indicates incomplete coverage.
-Review transitive packages, Chromium and OS libraries separately.
+Use `python scripts/check_advisories.py --installed` in the development
+environment to include transitive dependencies active on that platform.
+It uses packaging from the test environment and checks installed versions
+against requirements before querying PyPI. Direct URL or local builds
+require separate review. Chromium and OS libraries remain outside scope.
 
 | Boundary | Controls in the current code | Review evidence |
 |---|---|---|

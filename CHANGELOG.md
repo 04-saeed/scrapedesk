@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Extended the opt-in PyPI check to installed transitive dependencies.
+
 - Added a repeatable PyPI release advisory check for direct pins.
 
 - Replaced remote thumbnails with explicit links and added API cache and origin protections.
