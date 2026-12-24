@@ -1,5 +1,11 @@
 # First extraction and recovery
 
+In **Changes**, choose an earlier completed run and optionally select
+fields such as price. Each page contains up to 200 entries per group.
+Repeated keys pair in collection order, so choose a unique identifier
+when possible. **Download changed rows** covers all changed records
+matching the comparison, including those on other pages.
+
 In Businesses or Properties, **Load older runs** extends the source list
 by up to 100 eligible datasets. Use **Next records** and **Previous
 records** to review the merge in groups of 25. Each page recomputes the

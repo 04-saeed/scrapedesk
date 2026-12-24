@@ -14,7 +14,7 @@ def identity(row, key_field):
                                              sort_keys=True, ensure_ascii=False)
 
 
-def changed_rows(previous, current, key_field, fields):
+def differences(previous, current, key_field, fields):
     """Use a private temporary index for baseline rows, pairing repeated keys in input order."""
     import sqlite3
     index = sqlite3.connect("")
@@ -29,10 +29,44 @@ def changed_rows(previous, current, key_field, fields):
             if match:
                 index.execute("DELETE FROM baseline WHERE rowid=?", (match[0],))
                 old = json.loads(match[1])
-                if any(old.get(name, "") != row.get(name, "") for name in fields):
-                    yield row
+                names = fields or ((old.keys() | row.keys()) - STAMPED_FIELDS)
+                changes = {name: {"old": old.get(name, ""), "new": row.get(name, "")}
+                           for name in sorted(names) if old.get(name, "") != row.get(name, "")}
+                if changes:
+                    yield "changed", {"key": identity(row, key_field), "row": row, "changes": changes}
+            else:
+                yield "added", row
+        for (data,) in index.execute("SELECT data FROM baseline ORDER BY rowid"):
+            yield "removed", json.loads(data)
     finally:
         index.close()
+
+
+def changed_rows(previous, current, key_field, fields):
+    for kind, entry in differences(previous, current, key_field, fields):
+        if kind == "changed":
+            yield entry["row"]
+
+
+def page(previous, current, key_field, fields, offset=0, limit=200):
+    """Bound Python memory while counting all differences and paging each group."""
+    import sqlite3
+    from contextlib import closing
+
+    groups = {"added": [], "removed": [], "changed": []}
+    counts = dict.fromkeys(groups, 0)
+    with closing(sqlite3.connect("")) as index:
+        index.execute("CREATE TABLE changed(k TEXT, data TEXT)")
+        for kind, entry in differences(previous, current, key_field, fields):
+            if kind == "changed":
+                index.execute("INSERT INTO changed VALUES (?, ?)", (entry["key"], json.dumps(entry)))
+            elif offset <= counts[kind] < offset + limit:
+                groups[kind].append(entry)
+            counts[kind] += 1
+        index.execute("CREATE INDEX ordered ON changed(k)")
+        rows = index.execute("SELECT data FROM changed ORDER BY k,rowid LIMIT ? OFFSET ?", (limit, offset))
+        groups["changed"] = [json.loads(row[0]) for row in rows]
+    return {**groups, "counts": counts}
 
 
 def _keyed(rows: list[dict], key_field: str) -> dict:

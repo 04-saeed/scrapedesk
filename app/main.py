@@ -610,7 +610,9 @@ def comparison_source(run, baseline, field):
         previous = db.previous_completed_run(run["scraper_id"], run_id)
     if run["status"] != "completed" or not previous:
         return None
-    key = run["config"]["key_field"] or compare.default_key(run["config"]["fields"] or run["config"].get("api_fields", []))
+    config = run["config"]
+    rules = config["api_fields"] if config.get("mode") == "api" else config["fields"]
+    key = config.get("key_field") or compare.default_key(rules)
     columns = list(dict.fromkeys(output_columns(run["config"])[:-2] + output_columns(previous["config"])[:-2]))
     if field and set(field) - set(columns):
         raise HTTPException(422, "Choose a column from the runs being compared.")
@@ -618,17 +620,17 @@ def comparison_source(run, baseline, field):
 
 
 @app.get("/api/runs/{run_id}/changes")
-def run_changes(run_id: int, baseline: int | None = None, field: list[str] | None = Query(None, max_length=80)):
+def run_changes(run_id: int, baseline: int | None = None, field: list[str] | None = Query(None, max_length=80),
+                offset: int = Query(0, ge=0, le=2**63-1)):
     run = require_run(run_id)
     source = comparison_source(run, baseline, field)
     if not source:
         return {"previous_run": None}
     previous, key, columns = source
-    result = compare.compare(db.all_items(previous["id"]), db.all_items(run_id), key, set(field or []))
+    result = compare.page(db.iter_items(previous["id"]), db.iter_items(run_id), key, columns if not field else field, offset)
     return {"previous_run": previous["id"], "key_field": key,
             "history": db.comparison_history(run["scraper_id"], run_id), "columns": columns,
-            "counts": {name: len(rows) for name, rows in result.items()},
-            **{name: rows[:200] for name, rows in result.items()}}
+            **result}
 
 
 @app.get("/api/runs/{run_id}/log")

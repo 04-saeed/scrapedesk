@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Added paged comparisons using disk-backed indexes and corrected automatic API key-column selection.
+
 - Enabled older source lookup and paginated business and property previews.
 
 - Enabled HTTP and API duplication with fresh authorization and schedules.

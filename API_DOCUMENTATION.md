@@ -1,5 +1,10 @@
 # Dashboard API
 
+GET /api/runs/{id}/changes accepts offset for paging the added, removed
+and changed groups together. Counts cover the entire comparison. Each
+group returns up to 200 entries. The changes/export endpoint streams
+all changed rows for the selected baseline and fields.
+
 PUT /api/runs/{run_id}/clean/recipe?format=csv replaces the scraper’s
 saved recipe with a validated cleaning request. The editor supports one
 filter. GET on the same path returns recipe and format for a compatible

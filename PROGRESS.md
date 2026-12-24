@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4E comparison scaling after dadcb73
+Updated compare.py, main.py, static/app.js, test_history, limitations,
+API and user guides. 41 passes. Temporary SQLite indexes bound memory
+but are rebuilt per page. Next assess outstanding data-source requirements
+and deferred importer recovery.
+
 ## Phase 4B and 4C preview navigation after 292d05e
 Updated main.py, workspace.js, test_workspaces and USER_GUIDE. Five passes.
 Each preview page reruns the merge. Next review remaining advanced exports

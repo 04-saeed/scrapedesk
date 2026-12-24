@@ -1400,18 +1400,20 @@ async function runPage(id, runId, initialTab = 'data') {
   }
 
   let comparisonRequest = 0;
-  async function renderChanges(baseline = '', selected = []) {
+  async function renderChanges(baseline = '', selected = [], offset = 0) {
     const request = ++comparisonRequest;
     const query = new URLSearchParams();
     if (baseline) query.set('baseline', baseline);
     selected.forEach(name => query.append('field', name));
-    const data = await api(`/runs/${runId}/changes` + (query.size ? '?' + query : ''));
+    const pageQuery = new URLSearchParams(query);
+    if (offset) pageQuery.set('offset', offset);
+    const data = await api(`/runs/${runId}/changes` + (pageQuery.size ? '?' + pageQuery : ''));
     if (state.tab !== 'changes' || request !== comparisonRequest) return;
     if (!data.previous_run) {
       panel.replaceChildren(h('div', { class: 'sheet empty-state', text: 'Nothing to compare yet. Changes appear once this scraper has finished successfully twice.' }));
       return;
     }
-    const ownFields = [...(run.config.fields.length ? run.config.fields : (run.config.api_fields ?? [])),
+    const ownFields = [...(run.config.mode === 'api' ? run.config.api_fields : run.config.fields),
       ...(run.config.detail_fields ?? [])];
     const columns = data.columns;
     const history = h('select', { value: data.previous_run, 'aria-label': 'Earlier run',
@@ -1422,15 +1424,20 @@ async function runPage(id, runId, initialTab = 'data') {
       onclick: () => busy(compareButton, 'Comparing…', () =>
         renderChanges(history.value, checks.filter(c => c.checked).map(c => c.value))) });
     const section = (title, content) => h('section', {}, h('h2', { text: title }), content);
-    const none = h('p', { class: 'hint', text: 'None.' });
+    const none = h('p', { class: 'hint', text: offset ? 'No further entries in this group.' : 'None.' });
+    const largest = Math.max(...Object.values(data.counts));
+    const move = (text, next) => h('button', { class: 'btn', type: 'button', text,
+      onclick: e => busy(e.currentTarget, 'Comparing…', () => renderChanges(data.previous_run, selected, next)) });
     panel.replaceChildren(
       h('div', { class: 'toolbar' }, h('label', { class: 'labeled' }, 'Earlier run', history),
         h('fieldset', {}, h('legend', { text: 'Watch columns (none selected means all)' }),
           checks.map(c => h('label', { class: 'check' }, c, c.value))), compareButton,
         data.counts.changed > 0 && h('a', { class: 'btn', download: '', text: 'Download changed rows',
           href: `/api/runs/${runId}/changes/export?${query}` })),
-      Object.values(data.counts).some(count => count > 200) &&
-        h('p', { class: 'hint', text: 'Showing the first 200 entries in each group. Counts include all rows.' }),
+      largest > 200 && h('div', { class: 'toolbar' },
+        offset > 0 && move('Previous changes', offset - 200),
+        h('span', { text: 'Page ' + (offset / 200 + 1) + ' of ' + Math.ceil(largest / 200) + ' · Up to 200 entries per group' }),
+        offset + 200 < largest && move('Next changes', offset + 200)),
       h('p', {}, 'Compared with ', h('a', { href: `#/run/${data.previous_run}`, text: `run #${data.previous_run}` }), ` by the column “${data.key_field}”.`),
       section(`Changed (${data.counts.changed})`, data.changed.length ? h('div', { class: 'table-wrap' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Item', 'Column', 'Before', 'Now'].map(t => h('th', { scope: 'col', text: t })))),

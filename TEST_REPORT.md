@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 4E comparison scaling after dadcb73
+41 checks passed in 55.79 s across history, advanced exports, engine and
+HTTP run comparisons. Chromium traversed 201 changed API records.
+A separate case verified 403 changes sharing a key, 201 additions and
+202 removals with stable pairing and page boundaries.
+
 ## Phase 4B and 4C workspace previews after 292d05e
 Five tests passed in 23.27 s. Checked source cursor order, forward and
 backward Chromium navigation through 28 records, suppression and exports.
