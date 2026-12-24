@@ -1,7 +1,6 @@
 """Historical comparisons use synthetic completed snapshots on the test server."""
 
 import json
-import sqlite3
 
 from playwright.sync_api import sync_playwright
 
@@ -27,7 +26,7 @@ def test_api_history_paging(server):
                 "fields": [{"name": "unused"}]}
     scraper = server.client.post("/api/scrapers", json=settings).json()
     stamp = scraper["created_at"]
-    with sqlite3.connect(server.database) as conn:
+    with server.connect() as conn:
         for price in ("first", "second"):
             run = conn.execute("INSERT INTO runs(scraper_id,config,source,status,created_at,finished_at,items) "
                                "VALUES (?,?,'manual','completed',?,?,201)",
@@ -55,7 +54,7 @@ def test_selected_price_and_earlier_baseline(server):
     settings = {"start_url": server.url + "/demo/shop", "item_selector": "article",
                 "fields": [{"name": name} for name in ("sku", "title", "price")], "key_field": "sku"}
     saved, other = [server.client.post("/api/scrapers", json=settings).json() for _ in range(2)]
-    with sqlite3.connect(server.database) as connection:
+    with server.connect() as connection:
         def snapshot(scraper, title, price, status="completed"):
             stamp = scraper["created_at"]
             job = connection.execute(

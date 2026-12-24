@@ -4,7 +4,6 @@ import json
 import os
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -15,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import psutil
 import pytest
-from conftest import ROOT, TEST_ALLOW_LOCAL, free_port
+from conftest import ROOT, TEST_ALLOW_LOCAL, database, free_port
 from netsupport import Site, reply
 from test_end_to_end import create
 
@@ -243,16 +242,16 @@ def chromium_missing() -> str:
     return ""
 
 
-def shop_that_outlives_the_app(per_page=6, pages=3):
+def shop_that_outlives_the_app(per_page=6, pages=3, hold=2):
     """A three-page shop of its own for a browser run to scrape while the app is crashed and restarted. The practice shop
-    lives inside the app and goes down with it, and a browser run whose next page cannot be loaded gives up at once and
-    ends itself as "partial". Here the second page is held back until `release` is set, so the run is certain to be
+    lives inside the app and goes down with it, and a browser run whose page cannot be loaded gives up at once and ends
+    itself ("partial" or "failed"). Here page `hold` is held back until `release` is set, so the run is certain to be
     waiting for it when the app dies. Same markup as the practice shop: six products a page and a rel="next" link."""
     release = threading.Event()
 
     def shop(handler):
         number = int(parse_qs(urlsplit(handler.path).query).get("page_number", ["1"])[0])
-        if number == 2:
+        if number == hold:
             release.wait(120)
         first = (number - 1) * per_page + 1
         cards = "".join(f'<article class="product-card"><h3>Gadget {n}</h3></article>' for n in range(first, first + per_page))
@@ -295,11 +294,11 @@ def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, i
     if mode == "browser" and (missing := chromium_missing()):
         pytest.skip(missing)
     data = tmp_path / "recovery"
-    # The abandoned worker goes on running until the restarted app retires it. An HTTP or API worker is normally still
-    # waiting out its page delay by then, so the run stays "interrupted". If it closes politely inside the three seconds it
-    # is given, it writes its own final status first and the check fails (TEST_REPORT.md, "recovery race"). A browser run
-    # would end itself while the app is down, or not, depending on how long its first page took, so it scrapes a shop that
-    # stays up and holds page 2.
+    # The abandoned worker goes on running until the restarted app retires it, and the run must come back "interrupted"
+    # whatever the worker does while it is asked to exit: the app marks the run interrupted BEFORE it asks, so a worker that
+    # closes politely cannot record a result (tests/test_recovery_order.py tests that order without any timing). A browser
+    # run would end itself while the app is down, or not, depending on how long its first page took, so it scrapes a shop
+    # that stays up and holds page 2.
     site, release = shop_that_outlives_the_app() if mode == "browser" else (None, None)
     allow = [site.allow] if site else []
     try:
@@ -348,7 +347,7 @@ def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, i
             names = [p.name() for p in running_family(token)]
             assert any("chrom" in name.lower() or "headless" in name.lower() for name in names), (
                 f"the run should be using Chromium, but its processes are only: {names}")
-        with sqlite3.connect(data / "scrapedesk.db") as conn:
+        with database(data / "scrapedesk.db") as conn:
             first = conn.execute("SELECT id,data FROM items WHERE run_id=? ORDER BY id", (rid,)).fetchall()
             assert len(first) == initial
             checkpoint = conn.execute("SELECT 1 FROM meta WHERE key=?", (f"checkpoint:{rid}",)).fetchone()
@@ -379,7 +378,7 @@ def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, i
         # A browser run starts again from page one and must discard exactly the page it had committed; the others never replay.
         duplicates = initial if mode == "browser" else 0
         assert result["meter"] and result["meter"]["duplicates"] == duplicates, result["meter"]
-        with sqlite3.connect(data / "scrapedesk.db") as conn:
+        with database(data / "scrapedesk.db") as conn:
             stored = conn.execute("SELECT value FROM meta WHERE key=?", (f"duplicates:{rid}",)).fetchone()
             assert (int(stored[0]) if stored else 0) == duplicates, "the dashboard's count and the stored count must agree"
             rows = conn.execute("SELECT id,data FROM items WHERE run_id=? ORDER BY id", (rid,)).fetchall()
@@ -402,26 +401,40 @@ def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, i
 
 @pytest.mark.skipif(sys.platform == "win32", reason="kills the app with SIGKILL")
 def test_a_force_killed_app_leaves_no_browser_after_the_next_start(tmp_path, fake_services):
+    if missing := chromium_missing():
+        pytest.skip(missing)
     data = tmp_path / "appdata"
-    app, client, port = start_app(data, fake_services)
+    site, release = shop_that_outlives_the_app(hold=1)  # the first page is held, so the run is still waiting for it
+    allow = [site.allow]
     try:
-        settings = {"name": "x", "start_url": f"http://127.0.0.1:{port}/demo/shop-js", "mode": "browser", "delay": 30,
-                    "max_pages": 3, "item_selector": "article.product-card", "fields": [{"name": "title", "selector": "h3"}]}
+        app, client, port = start_app(data, fake_services, allow=allow)
+    except BaseException:
+        site.stop()
+        raise
+    second = None
+    try:
+        settings = {"name": "x", "start_url": f"{site.url}/shop", "mode": "browser", "delay": 30, "max_pages": 3,
+                    "item_selector": "article.product-card", "fields": [{"name": "title", "selector": "h3"}]}
         scraper = client.post("/api/scrapers", json=settings).json()["id"]
         run_id = client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
         record = data / "workers" / f"run-{run_id}.json"
         token = json.loads(wait_until(lambda: record.exists() and record.read_text(), 20))["token"]
         wait_until(lambda: any("chrom" in c.name().lower() or "headless" in c.name().lower() for c in running_family(token)), 60)
+        wait_until(lambda: "/shop" in site.paths(), 30)  # the browser is waiting for the held first page
         os.kill(app.pid, signal.SIGKILL)  # no chance to clean up
         app.wait(timeout=10)
         assert running_family(token), "the worker and its browser were expected to be orphaned"
+        second, client2, _ = start_app(data, fake_services, allow=allow)  # the next start-up
+        wait_until(lambda: not running_family(token), 30)
+        restored = client2.get(f"/api/runs/{run_id}").json()
+        # Cut short by the crash, so resumable. Not "failed" or "stopped" (nobody stopped it) and never a finished result.
+        assert (restored["status"], restored["items"]) == ("interrupted", 0)
+        assert "The app closed" in restored["message"]
     finally:
+        release.set()
+        site.stop()
         if app.poll() is None:
             app.kill()
-    second, client2, _ = start_app(data, fake_services)  # the next start-up
-    try:
-        wait_until(lambda: not running_family(token), 30)
-        assert client2.get(f"/api/runs/{run_id}").json()["status"] in ("failed", "stopped")
-    finally:
-        second.terminate()
-        second.wait(timeout=20)
+        if second is not None:
+            second.terminate()
+            second.wait(timeout=20)

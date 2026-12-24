@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Starting and closing the app now mark running jobs interrupted before their workers are asked to exit, and a worker told to exit leaves its run resumable instead of recording it as completed.
+
+- Tests close their SQLite connections and read the server's database files in a child process; a guard fails any test that leaves the server database open (the cause of the intermittent "database disk image is malformed" test failures).
+
 - Crash-restart checks now include browser runs on a local shop that outlives the app, print the run and worker log when no page is saved, and skip the browser case when Chromium is missing.
 
 - Added Windows crash and restart checks for saved HTTP pages and authenticated API cursors, including worker retirement and SQLite integrity.

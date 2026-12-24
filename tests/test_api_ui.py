@@ -340,7 +340,7 @@ def test_a_saved_login_comes_back_as_a_marker_and_the_saved_scraper_still_sends(
     config = server.client.get(f"/api/scrapers/{saved['id']}").json()["config"]
     assert config["api_headers"] == {"Authorization": MARKER} and config["api_auth_type"] == "bearer"
     assert config["api_method"] == "POST" and config["api_post_authorized"] is True and config["api_item_path"] == "hits"
-    assert TOKEN.encode() not in server.database.read_bytes()
+    assert TOKEN.encode() not in server.stored_bytes()
 
     page.goto(f"{server.url}/#/edit/{saved['id']}")
     token = page.get_by_label("Bearer token")

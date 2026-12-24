@@ -90,6 +90,10 @@ class Outcome:
     resume: dict | None = None
     waiting: str = ""
     collect_failures: bool = False
+    # Set by the worker when the process is told to exit (SIGTERM, Ctrl+C) while it is crawling. Scrapy then shuts down
+    # politely and returns as if the crawl had ended. What was scraped so far is real, but the run did not finish, so it
+    # must not be recorded as a result.
+    terminated: bool = False
 
     def verdict(self) -> tuple[str, str]:
         if self.blocked:

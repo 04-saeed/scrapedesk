@@ -6,16 +6,19 @@ import os
 import select
 import shutil
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
 import threading
 import time
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
+import psutil
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -173,12 +176,41 @@ def fake_services(tmp_path_factory):
     secure.shutdown()
 
 
+@contextmanager
+def database(path):
+    """A connection to a database file that is committed AND CLOSED when the block ends.
+
+    `with sqlite3.connect(path) as c:` only commits: the connection stays open until it is garbage collected, and a
+    connection that is still open when this process reads the database's own files (the file, its -wal and -shm) loses
+    its locks - POSIX drops every lock a process holds on a file when that process closes any descriptor of it. The app
+    then deletes and recreates the write-ahead log under it and the next read fails with "database disk image is
+    malformed" (see TEST_REPORT.md, "SQLite malformed error"). Every test that opens a database an app is using does it here."""
+    with closing(sqlite3.connect(path, timeout=30)) as connection:
+        with connection:
+            yield connection
+
+
+# Reads the files of a database in a separate process, so that nothing this process holds open can lose its locks.
+READ_DATABASE_FILES = ("import glob, sys; sys.stdout.buffer.write(b''.join(open(path, 'rb').read() "
+                       "for path in sorted(glob.glob(sys.argv[1] + '*'))))")
+
+
 class Server:
     def __init__(self, url: str, products: Path, database: Path):
         self.url = url
         self.products = products
         self.database = database
         self.client = httpx.Client(base_url=url, headers={"X-ScrapeDesk": "1"}, timeout=120, trust_env=False)
+
+    def connect(self):
+        """The app's database, for a test that sets something up or checks it directly. Always closed afterwards."""
+        return database(self.database)
+
+    def stored_bytes(self) -> bytes:
+        """Everything on disk that belongs to the database (the file, its write-ahead log and its index), as someone who
+        copied the files would see it. Read by another process, never by this one: see `database()`."""
+        return subprocess.run([sys.executable, "-c", READ_DATABASE_FILES, str(self.database)], capture_output=True,
+                              check=True).stdout
 
     def run_to_end(self, scraper_id: int, timeout: float = 90) -> dict:
         run_id = self.client.post(f"/api/scrapers/{scraper_id}/run").json()["run_id"]
@@ -189,6 +221,23 @@ class Server:
                 return run
             time.sleep(0.3)
         raise AssertionError(f"Run {run_id} did not finish")
+
+
+@pytest.fixture(autouse=True)
+def no_connection_left_open_to_the_server_database(request):
+    """Reports the test that leaves a connection to the shared server's database open (see `database()`), instead of
+    some later test that fails with "database disk image is malformed". Checked where the operating system lists open files."""
+    yield
+    if "server" not in request.fixturenames:
+        return
+    path = os.path.realpath(request.getfixturevalue("server").database)
+    try:
+        held = [Path(entry.path).name for entry in psutil.Process().open_files()
+                if os.path.realpath(entry.path.removesuffix(" (deleted)")).startswith(path)]
+    except (psutil.Error, OSError):
+        return  # this system does not say which files a process has open
+    assert not held, ("this test left a connection to the server's database open (" + ", ".join(held) + "). "
+                      "Use server.connect() and server.stored_bytes(), which close it.")
 
 
 @pytest.fixture(scope="session")

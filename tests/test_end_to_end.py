@@ -3,7 +3,6 @@
 import json
 import os
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
@@ -210,7 +209,7 @@ def test_stopping_a_run(server):
 
 def test_scheduled_scrapers_run_by_themselves(server):
     scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
-    with sqlite3.connect(server.database) as database:  # pretend the hour has passed
+    with server.connect() as database:  # pretend the hour has passed
         database.execute("UPDATE scrapers SET next_run_at = '2000-01-01' WHERE id = ?", (scraper,))
     for _ in range(100):
         runs = server.client.get("/api/runs", params={"scraper_id": scraper}).json()
@@ -269,7 +268,7 @@ def test_a_queued_run_of_a_deleted_scraper_never_starts(server):
 
 def test_overlapping_schedule_does_not_drift_or_skip(server):
     scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
-    with sqlite3.connect(server.database) as database:
+    with server.connect() as database:
         config_json = database.execute("SELECT config FROM scrapers WHERE id = ?", (scraper,)).fetchone()[0]
         database.execute(
             "INSERT INTO runs (scraper_id, config, source, status, created_at, started_at) "
@@ -278,13 +277,13 @@ def test_overlapping_schedule_does_not_drift_or_skip(server):
         database.execute("UPDATE scrapers SET next_run_at = '2000-01-01T00:00:00' WHERE id = ?", (scraper,))
 
     time.sleep(1.5)  # a few dispatcher ticks while the fake run looks active
-    with sqlite3.connect(server.database) as database:
+    with server.connect() as database:
         count = database.execute("SELECT COUNT(*) FROM runs WHERE scraper_id = ?", (scraper,)).fetchone()[0]
         next_run_at = database.execute("SELECT next_run_at FROM scrapers WHERE id = ?", (scraper,)).fetchone()[0]
     assert count == 1, "no second run should be queued while one is still active"
     assert next_run_at == "2000-01-01T00:00:00", "the schedule must not advance while the run is still active"
 
-    with sqlite3.connect(server.database) as database:
+    with server.connect() as database:
         database.execute("UPDATE runs SET status = 'completed' WHERE scraper_id = ? AND status = 'running'", (scraper,))
     runs = []
     for _ in range(100):

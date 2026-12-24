@@ -20,6 +20,31 @@ from app.engine.spider import ListingSpider, Outcome, crawl_settings
 from app.models import PageSource, ScraperConfig
 
 
+class ExitAwareCrawlerProcess(CrawlerProcess):
+    """Remembers that the process was asked to exit while it was crawling.
+
+    Scrapy answers the first SIGTERM or Ctrl+C with a polite shutdown and then returns from start() exactly as if the crawl
+    had ended. Without this the worker could not tell the two apart and would record a result for a crawl that was cut short.
+    `_signal_shutdown` is Scrapy's handler for that first request (tests/test_recovery_order.py fails if it stops being used)."""
+
+    def __init__(self, settings, outcome: Outcome):
+        super().__init__(settings)
+        self.outcome = outcome
+        self.crawling = False
+
+    def start(self, *arguments, **keywords):
+        self.crawling = True
+        try:
+            super().start(*arguments, **keywords)
+        finally:
+            self.crawling = False
+
+    def _signal_shutdown(self, signum, frame):
+        if self.crawling:
+            self.outcome.terminated = True
+        super()._signal_shutdown(signum, frame)
+
+
 def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = "") -> None:
     budget = guard.new_budget()
     use_proxy = source.use_proxy
@@ -59,7 +84,7 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
         browser_guard.start()
         budget.local_guard = browser_guard
     try:
-        process = CrawlerProcess(crawl_settings(source, fetch_only, browser_guard))
+        process = ExitAwareCrawlerProcess(crawl_settings(source, fetch_only, browser_guard), outcome)
         if source.mode == "api":
             process.crawl(ApiSpider, source=source, outcome=outcome, fetch_only=fetch_only)
         else:
@@ -99,6 +124,7 @@ def crawl(source, outcome: Outcome, fetch_only: bool = False, wait_for: str = ""
 
 MISSING_KEYS = ("The saved API keys did not reach the scraper. Open the scraper, enter the keys again and "
                 "save it.")
+TERMINATED_MESSAGE = "The worker was stopped before it finished. Rows already saved are kept. Resume to continue."
 
 
 def read_keys() -> dict | None:
@@ -155,6 +181,12 @@ def run(run_id: int) -> None:
     except Exception as error:
         db.finish_run(run_id, "failed", "Signed-in worker stopped." if source.profile_id else f"The scraper crashed: {error}")
         raise
+    if outcome.terminated:
+        # Told to exit mid-crawl (the app closed, or somebody stopped this worker). What was saved is real, but the crawl
+        # did not finish, so it is not a result: leave the run resumable. A run the app already ended or paused (Stop,
+        # Pause, the time limit, start-up recovery) keeps that status, because only a queued or running run is changed.
+        db.pause_run(run_id, "interrupted", TERMINATED_MESSAGE)
+        return
     status, message = outcome.verdict()
     if outcome.waiting == "waiting_verification" and db.meta_get(f"verified:{run_id}"):
         db.finish_run(run_id, "blocked", "Verification was requested again. Use a permitted API or dataset.")

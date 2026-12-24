@@ -292,13 +292,14 @@ def test_deep_scraping_does_not_follow_a_detail_link_into_a_private_place(tmp_pa
 def test_a_saved_scraper_that_points_inside_is_refused_when_it_runs(tmp_path, victim):
     """Settings saved by an older version (or edited by hand) are not trusted: the engine checks again."""
     import json
-    import sqlite3
+
+    from conftest import database
 
     app, client = start_app(tmp_path, "127.0.0.1:1")
     try:
         settings = {"name": "old", "mode": "http", "start_url": f"http://127.0.0.1:{victim.port}/secret", "obey_robots": False,
                     "delay": 0.1, "item_selector": "p", "fields": [{"name": "t", "selector": "p"}], "api_headers": {}, "api_params": {}}
-        with sqlite3.connect(tmp_path / "data" / "scrapedesk.db") as connection:
+        with database(tmp_path / "data" / "scrapedesk.db") as connection:
             connection.execute("INSERT INTO scrapers (config, created_at, updated_at) VALUES (?, 'x', 'x')", (json.dumps(settings),))
         run = finish(client, 1)
         assert run["status"] == "failed" and "your own computer" in run["message"], run

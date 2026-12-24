@@ -148,7 +148,7 @@ def test_a_basic_login_works_and_its_password_is_never_stored_readable_or_logged
     saved = server.client.get(f"/api/scrapers/{scraper}").json()["config"]
     assert saved["api_headers"] == {"Authorization": MARKER}
     assert "demo-password" not in log_of(server, run) and login.split()[1] not in log_of(server, run)
-    assert b"demo-password" not in server.database.read_bytes()
+    assert b"demo-password" not in server.stored_bytes()
 
 
 def test_a_wrong_basic_password_names_the_user_name_and_password(server):

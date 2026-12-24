@@ -1,5 +1,40 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Recovery order and SQLite isolation after 5b60769 (Linux, not Windows)
+Ubuntu, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright 1.63.0 with
+Chromium 158, requirements-dev.txt pins, two cores. Recovery race: a copy
+of 5b60769 with a real worker told to exit during page two of three ended
+completed with six rows and two pages. With the fix the same case ends
+interrupted. tests/test_recovery_order.py passed 5 of 5 in about 10 s; the
+start-up order, shutdown order and worker-termination cases fail on the old
+code. tests/test_process_cleanup.py -k "crash_restart or force_killed"
+passed 4 of 4 in 131 s. The API restart case passed 12 of 12 repeats (3 of
+12 ended completed before).
+
+SQLite error: classified as test isolation. A pytest process held
+connections to the server's database open (with sqlite3.connect() as c:
+commits and never closes) and also read scrapedesk.db, -wal and -shm with
+plain file reads. On POSIX that drops the process's locks on those files;
+the app then recreated the WAL and shared memory files while the leaked
+connection kept the deleted ones mapped, and later connections in the test
+process shared the stale copy. A standalone experiment with the same
+pattern raised 118 disk I/O errors and 444 malformed-image errors only in
+the raw-read variant; the clean and the unclosed-only variants raised none.
+The application opens and closes one connection per operation and never
+reads its database with file reads. After the fix tests/test_explorer.py,
+test_secrets_api.py and test_workspaces.py passed together (28 in 29.9 s);
+on the old test files the same combination failed twice in about 25 s.
+
+Related files: test_clean, test_dashboard_privacy, test_history,
+test_recovery, test_api_e2e, test_api_ui, test_network_engine,
+test_end_to_end, test_run_integrity, test_secret_flow, test_migrations,
+test_vault and test_profiles ended 219 passed in 355.68 s. Not run:
+Windows, the project .venv, live sites, and the whole suite on this commit
+alone (it follows the importer integration). On Windows:
+.venv\Scripts\python.exe -m pytest -q tests/test_recovery_order.py, then
+.venv\Scripts\python.exe -m pytest -s -q tests/test_process_cleanup.py -k
+crash_restart, then the full -m pytest -q --tb=line -rs.
+
 ## Linux regression on Python 3.14.6 after 9d0c65e (not Windows)
 Ubuntu 24.04, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright
 1.63.0 with Chromium 158, requirements-dev.txt pins, two cores. pytest -q
@@ -11,8 +46,8 @@ server's database. Both passed with their file alone (20 passed) and failed
 when test_explorer.py ran first. An earlier run ended 848 passed, 8 failed:
 those two, five test_workspaces.py tests after test_secrets_api.py, and an
 explorer download that failed because the copy under test lacked
-USER_GUIDE.md. Cause not investigated; none involves
-test_process_cleanup.py. No Windows result for these tests exists at this
+USER_GUIDE.md. Cause found later (test isolation; see the first
+section); none involves test_process_cleanup.py. No Windows result for these tests exists at this
 commit (833 passed at a3c1981). Not run: Windows, the project .venv, live
 sites. On Windows: .venv\Scripts\python.exe -m playwright install chromium,
 then .venv\Scripts\python.exe -m pytest -s -q tests/test_process_cleanup.py
@@ -45,7 +80,7 @@ ran. Dispatcher.start reaps leftover workers and then recovers runs;
 Dispatcher.shutdown stops workers and then recovers them. Marking runs
 first would change what
 test_a_force_killed_app_leaves_no_browser_after_the_next_start expects
-(failed or stopped), so it needs a decision. Not changed. Windows restarts
+(failed or stopped), so it needs a decision. Not changed then; fixed after 5b60769 (first section). Windows restarts
 took 3.4 to 3.9 s at eb46a93; no Windows run exists at this commit.
 
 ## Phase 7C abrupt restart benchmark after eb46a93

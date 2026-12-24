@@ -2,7 +2,6 @@
 
 import csv
 import json
-import sqlite3
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -11,7 +10,7 @@ def snapshot(server, rows):
     settings = {"start_url": server.url + "/demo/directory", "item_selector": "article",
                 "fields": [{"name": k} for k in rows[0]]}
     saved = server.client.post("/api/scrapers", json=settings).json()
-    with sqlite3.connect(server.database) as connection:
+    with server.connect() as connection:
         stamp = saved["created_at"]
         job = connection.execute(
             "INSERT INTO runs(scraper_id, config, source, status, created_at, finished_at, items) "

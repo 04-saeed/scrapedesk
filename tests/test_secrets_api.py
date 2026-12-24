@@ -2,7 +2,6 @@
 and absent from every response, record, log and result."""
 
 import json
-import sqlite3
 import time
 import uuid
 
@@ -28,7 +27,7 @@ def create(server, path="/demo/api/businesses", **extra):
 
 def stored_bytes(server) -> bytes:
     """Everything in the database file and its log, as an attacker who copied them would see it."""
-    return b"".join(path.read_bytes() for path in server.database.parent.glob("scrapedesk.db*"))
+    return server.stored_bytes()
 
 
 # ---------------------------------------------------------------- saving
@@ -78,13 +77,11 @@ def test_a_placeholder_without_a_saved_key_is_refused_with_advice(server):
 
 
 def test_deleting_a_scraper_removes_its_keys(server):
-    import sqlite3
-
     scraper = create(server, api_headers={"X-Demo-Key": KEY})
-    with sqlite3.connect(server.database) as database:
+    with server.connect() as database:
         assert database.execute("SELECT COUNT(*) FROM secrets WHERE scraper_id = ?", (scraper["id"],)).fetchone()[0] == 1
     assert server.client.delete(f"/api/scrapers/{scraper['id']}").status_code == 204
-    with sqlite3.connect(server.database) as database:
+    with server.connect() as database:
         assert database.execute("SELECT COUNT(*) FROM secrets WHERE scraper_id = ?", (scraper["id"],)).fetchone()[0] == 0
 
 
@@ -200,7 +197,7 @@ def test_a_parameter_needs_a_name(server):
 
 def test_a_scheduled_run_gets_the_saved_key_too(server):
     scraper = create(server, api_headers={"X-Demo-Key": KEY}, schedule_minutes=60)
-    with sqlite3.connect(server.database) as database:  # the schedule is due now
+    with server.connect() as database:  # the schedule is due now
         database.execute("UPDATE scrapers SET next_run_at = '2000-01-01T00:00:00' WHERE id = ?", (scraper["id"],))
     run = None
     for _ in range(100):

@@ -107,8 +107,11 @@ class Dispatcher:
         self.thread: threading.Thread | None = None
 
     def start(self) -> None:
-        processes.reap_leftovers()  # workers (and browsers) an earlier session left running
+        # Order matters. Mark the runs of the earlier session interrupted FIRST: a leftover worker that is asked to exit
+        # may close politely and try to record a result, and a run that is no longer "running" refuses that write (and
+        # every row or page it would still save). Reaping first let it report "completed" for a crawl that was cut short.
         db.recover_interrupted()
+        processes.reap_leftovers()  # workers (and browsers) an earlier session left running
         self.halt.clear()
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
@@ -118,11 +121,14 @@ class Dispatcher:
         if self.thread:
             self.thread.join(timeout=5)
         with self.lock:
+            # Same rule as start(): mark the runs interrupted before the workers are asked to exit, so a worker that
+            # closes politely cannot record a finished crawl for work that was cut short.
+            db.recover_interrupted()
             for run_id, worker in list(self.workers.items()):
                 worker.stop(grace=2)
                 worker.clean_up()
             self.workers.clear()
-        db.recover_interrupted()
+        db.recover_interrupted()  # a run queued while this was happening
 
     def _loop(self) -> None:
         while not self.halt.wait(0.5):

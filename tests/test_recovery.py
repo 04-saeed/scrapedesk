@@ -1,6 +1,5 @@
 import asyncio
 import json
-import sqlite3
 import time
 
 import pytest
@@ -120,7 +119,7 @@ def test_pause_resume_real_worker(server):
     assert first["meter"]["seconds"] >= 0
     assert len(first["recent"]) == 3 and all(set(row) == {"title"} for row in first["recent"])
     assert server.client.post(path + "/pause").json()["status"] == "paused"
-    with sqlite3.connect(server.database) as conn:
+    with server.connect() as conn:
         assert conn.execute("SELECT value FROM meta WHERE key=?", (f"checkpoint:{run_id}",)).fetchone()
     assert server.client.post(path + "/resume").status_code == 200
     final = until(lambda r: r["status"] not in ("queued", "running"))
@@ -159,7 +158,7 @@ def test_retry_in_chromium(server):
     settings = {"start_url": server.url + "/demo/shop", "item_selector": "article",
                 "fields": [{"name": "title", "selector": "h3"}], "max_pages": 1}
     scraper = server.client.post("/api/scrapers", json=settings).json()["id"]
-    with sqlite3.connect(server.database) as con:
+    with server.connect() as con:
         failed = con.execute(
             "INSERT INTO runs (scraper_id, config, source, status, created_at) "
             "SELECT id, config, 'manual', 'failed', ? FROM scrapers WHERE id=?", (db.now(), scraper)

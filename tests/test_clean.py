@@ -92,7 +92,7 @@ def test_copy_and_download_in_browser(server):
             with page.expect_response(lambda r: "/clean/recipe" in r.url and r.request.method == "PUT") as stored:
                 page.get_by_role("button", name="Save recipe").click()
             assert stored.value.ok
-            with sqlite3.connect(server.database) as conn:
+            with server.connect() as conn:
                 token = conn.execute("SELECT value FROM meta WHERE key=?", (f"clean-recipe:{scraper}",)).fetchone()[0]
                 assert token and "wireless" not in token and "Product" not in token
             page.get_by_label("Output name").fill("Changed")

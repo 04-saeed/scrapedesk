@@ -1,5 +1,26 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7C recovery order and test isolation after 5b60769
+Dispatcher.start and Dispatcher.shutdown now mark running runs interrupted
+before they ask workers to exit, so a worker that finishes its page while
+it shuts down can no longer record a cut-short crawl as completed. The
+worker also notices that it was told to exit (ExitAwareCrawlerProcess in
+app/engine/worker.py) and leaves the run resumable instead of reporting a
+verdict. tests/test_recovery_order.py adds five cases, three of which fail
+on the old code. The force-killed-app browser case now expects interrupted
+with no rows, because the app marks the run before the worker can finish
+it. The SQLite error "database disk image is malformed" was a test
+isolation fault, not application corruption: a pytest process left
+connections open and also read the live -wal and -shm files, which makes
+POSIX drop SQLite's locks. tests/conftest.py now closes its connections
+(database, Server.connect, Server.stored_bytes) and fails any test that
+leaves the server database open. Linux with CPython 3.14.6 only: five
+recovery-order passes, four crash-restart passes, the API restart 12 of 12
+(3 of 12 failed before), 28 passes for the three files that used to fail
+together and 219 across thirteen related files. Windows not run: the
+project .venv cannot be executed from the Linux environments used here. The
+full suite follows the importer integration. Importer recovery pending.
+
 ## Phase 7C browser restart case and recovery race after 9d0c65e
 tests/test_process_cleanup.py now crashes and restarts a browser run too,
 scraping a local shop that outlives the app and holds page two. A
@@ -10,7 +31,7 @@ browser case skips without Chromium. No application code changed. Linux
 with Python 3.14.6 only: 854 passes, two SQLite errors in
 test_secrets_api.py, and an API case that ended completed instead of
 interrupted in 3 of 12 runs. Dispatcher.start reaps workers before it marks
-runs interrupted. Windows run pending. Importer recovery remains pending.
+runs interrupted (fixed in the entry above). Windows run pending. Importer recovery remains pending.
 
 ## Phase 7C crash recovery after eb46a93
 tests/test_process_cleanup.py now exercises abrupt process loss and restart

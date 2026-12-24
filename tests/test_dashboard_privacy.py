@@ -1,5 +1,4 @@
 import json
-import sqlite3
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -21,7 +20,7 @@ def test_opening_run_does_not_fetch_scraped_images(server):
     scraper = server.client.post("/api/scrapers", json=settings).json()["id"]
     run = server.run_to_end(scraper)
     assert run["items"] > 0
-    with sqlite3.connect(server.database) as conn:
+    with server.connect() as conn:
         conn.execute("UPDATE items SET data=? WHERE run_id=?", (json.dumps({
             "photo": "https://images.example.org/item.png",
             "title": "https://fixture:dummy-password@example.org/"}), run["id"]))

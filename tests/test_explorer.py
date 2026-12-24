@@ -1,5 +1,4 @@
 import json
-import sqlite3
 
 import pytest
 from fastapi import HTTPException
@@ -54,7 +53,7 @@ def test_cross_page_selection_and_download(server):
     scraper = server.client.post("/api/scrapers", json=settings).json()["id"]
     run = server.run_to_end(scraper)
     rid = run["id"]
-    with sqlite3.connect(server.database) as conn:
+    with server.connect() as conn:
         conn.executemany("INSERT INTO items(run_id,data,hash) VALUES (?,?,?)",
                          [(rid, json.dumps({"title": f"fixture-{n:02}"}), str(n)) for n in range(55)])
         conn.execute("UPDATE runs SET items=items+55 WHERE id=?", (rid,))
