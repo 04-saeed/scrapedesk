@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Prevented saved API headers and parameters from following a change of origin, including when an older job resumes after a scraper edit.
+
 - Retry now checks the failed job’s configuration and prevents overlapping retries. Workflows and POST retries require confirmation.
 
 - Windows startup now tries Python on PATH when the launcher fails and reports setup failures to callers. Added an opt-in clean installation check.

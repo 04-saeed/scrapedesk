@@ -90,6 +90,20 @@ def test_deleting_a_scraper_removes_its_keys(server):
 
 # ---------------------------------------------------------------- Test, Auto-detect
 
+def test_saved_key_cannot_be_retargeted_in_builder(server):
+    scraper = create(server, api_headers={"X-Demo-Key": KEY})
+    sid = scraper["id"]
+    path = f"/api/scrapers/{sid}"
+    original = server.client.get(path).json()["config"]
+    changed = {**original, "start_url": "http://127.0.0.1:1/demo/api/products"}
+    for reply in (server.client.post(f"/api/preview?scraper_id={sid}", json=changed),
+                  server.client.post(f"/api/detect?scraper_id={sid}", json=changed),
+                  server.client.put(path, json=changed)):
+        assert reply.status_code == 422
+        assert "different destination" in reply.text and KEY not in reply.text
+    assert server.client.get(path).json()["config"] == original
+
+
 def test_testing_a_saved_scraper_uses_its_saved_keys(server):
     scraper = create(server, api_headers={"X-Demo-Key": KEY})
     on_screen = server.client.get(f"/api/scrapers/{scraper['id']}").json()["config"]  # what the dashboard holds

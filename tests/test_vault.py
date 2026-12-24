@@ -99,6 +99,27 @@ def test_a_saved_value_is_encrypted_and_comes_back(world):
     assert vault.worker_payload(clean, scraper_id) == {"headers": revealed["api_headers"], "params": revealed["api_params"]}
 
 
+@pytest.mark.parametrize("url", ["https://other.example.org/items", "http://shop.example.org/items",
+                                 "https://shop.example.org:8443/items"])
+def test_saved_slots_cannot_follow_a_destination_change(world, url):
+    scraper = save({**SETTINGS, "start_url": "https://shop.example.org/items"})
+    snapshot = db.get_scraper(scraper)["config"]
+    changed = {**snapshot, "start_url": url}
+    for action in (vault.protect, vault.reveal, vault.worker_payload):
+        with pytest.raises(vault.VaultError, match="different destination"):
+            action(changed, scraper)
+    # Replacing all values is permitted. A paused job must not receive those replacements.
+    save({"start_url": url, "api_headers": {"X-Api-Key": "replacement"}}, scraper)
+    with pytest.raises(vault.VaultError, match="different destination"):
+        vault.worker_payload(snapshot, scraper)
+
+
+def test_saved_slots_allow_same_origin_path_changes(world):
+    scraper = save({**SETTINGS, "start_url": "https://shop.example.org/items"})
+    changed = {**db.get_scraper(scraper)["config"], "start_url": "https://SHOP.example.org:443/list"}
+    assert vault.worker_payload(changed, scraper)["headers"]["X-Api-Key"] == SECRET
+
+
 def test_two_encryptions_of_the_same_value_differ(world):
     assert vault.encrypt(SECRET) != vault.encrypt(SECRET)
 

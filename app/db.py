@@ -175,6 +175,17 @@ def delete_scraper(scraper_id: int) -> None:
 
 # ---------------------------------------------------------------- secrets and metadata
 
+def credential_snapshot(scraper_id: int) -> tuple[str | None, dict[str, bytes]]:
+    """Read the destination and encrypted slots from one SQLite snapshot."""
+    with connect() as db:
+        rows = db.execute(
+            "SELECT json_extract(s.config, '$.start_url'), k.slot, k.ciphertext "
+            "FROM scrapers s JOIN secrets k ON k.scraper_id=s.id WHERE s.id=?",
+            (scraper_id,),
+        ).fetchall()
+    return (rows[0][0] if rows else None), {r[1]: bytes(r[2]) for r in rows}
+
+
 def secret_rows(scraper_id: int) -> dict[str, bytes]:
     with connect() as db:
         return {r["slot"]: bytes(r["ciphertext"]) for r in

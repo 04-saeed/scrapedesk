@@ -1,5 +1,13 @@
 # ScrapeDesk security and privacy
 
+Saved API headers and parameters are scoped to the scraper's URL scheme,
+host and effective port. Preview, detection, edits and workers check the
+destination against the configuration read alongside the encrypted slots.
+Changing the destination requires removing or replacing every saved value.
+Jobs using the original destination cannot use replacement keys for another
+origin. Paths on one origin share this boundary, so review endpoint changes
+and use separate scrapers for credentials with different permissions.
+
 ## Operating boundary
 
 Dashboard result cells display remote images as links. Opening a link

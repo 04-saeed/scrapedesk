@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 2A and 4D saved credentials after 35d0671
+Vault, credential API, recovery and API end-to-end tests had 76 passes
+and one Unix permission skip on Windows in 122.46 s. One additional
+dashboard API test passed in 4.40 s. Checked scheme, port and host changes,
+replacement credentials, same-origin paths, failed saves and previews.
+
 ## Phase 4D failed job retry after 05ebe1e
 13 recovery and scheduling tests passed in 24.02 s. Four concurrent
 claims produced one job. Confirmed POST gating, changed source rejection,

@@ -1,5 +1,13 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 2A and 4D origin checks after 35d0671
+app/db.py reads the destination and encrypted slots together. app/vault.py
+rejects cross-origin saved values in edits, previews and worker dispatch.
+Updated SECURITY.md and tests/test_vault.py and tests/test_secrets_api.py.
+77 passed across two targeted runs, one Windows skip. Same-origin paths
+share a credential boundary. No migration. Next audit remaining Phase 5
+integration gaps. Cloud importer recovery still pending.
+
 ## Phase 4D failed job retry after 05ebe1e
 app/db.py and app/main.py check settings and active jobs atomically for
 failed retries. app/static/app.js confirms repeat actions. Updated

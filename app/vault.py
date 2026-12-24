@@ -222,6 +222,24 @@ def slot(group: str, name: str) -> str:
     return f"{GROUPS[group]}:{name}"
 
 
+def _saved_for(settings: dict, scraper_id: int | None) -> dict[str, bytes]:
+    from app import netguard
+
+    if not scraper_id:
+        return {}
+    original, saved = db.credential_snapshot(scraper_id)
+    requested = settings.get("start_url")
+    if not saved or original == requested:
+        return saved
+    if original and requested:
+        try:
+            if netguard.check_url(original).origin == netguard.check_url(requested).origin:
+                return saved
+        except netguard.BlockedDestination:
+            pass
+    raise VaultError("Saved API values belong to a different destination. Remove them or enter new values.")
+
+
 def protect(settings: dict, scraper_id: int | None) -> tuple[dict, dict[str, bytes]]:
     """Split a scraper's settings into (settings without secrets, encrypted secrets by slot).
 
@@ -243,7 +261,7 @@ def protect(settings: dict, scraper_id: int | None) -> tuple[dict, dict[str, byt
             else:
                 encrypted[place] = encrypt(value)  # first, so a lost key is replaced before the saved values are checked
             clean[group][name] = MARKER
-    saved = db.secret_rows(scraper_id) if scraper_id and kept else {}  # after encrypting: a new key may have discarded old values
+    saved = _saved_for(settings, scraper_id) if kept else {}
     for place, name in kept:
         try:
             if place not in saved:
@@ -258,12 +276,14 @@ def protect(settings: dict, scraper_id: int | None) -> tuple[dict, dict[str, byt
 def reveal(settings: dict, scraper_id: int | None) -> dict[str, dict[str, str]]:
     """The real values of a scraper's headers and parameters, as {"api_headers": {...}, "api_params": {...}}.
     Markers are looked up and decrypted; anything else (a value just typed, not yet saved) is used as it is."""
-    saved = db.secret_rows(scraper_id) if scraper_id else {}
+    saved = None
     revealed: dict[str, dict[str, str]] = {}
     for group in GROUPS:
         revealed[group] = {}
         for name, value in (settings.get(group) or {}).items():
             if value == MARKER:
+                if saved is None:
+                    saved = _saved_for(settings, scraper_id)
                 place = slot(group, name)
                 if place not in saved:
                     raise MissingSecret(name)
@@ -277,7 +297,7 @@ def reveal(settings: dict, scraper_id: int | None) -> dict[str, dict[str, str]]:
 
 def revealed_copy(model: Any, scraper_id: int | None):
     """A copy of a settings model with the real header and parameter values in it."""
-    return model.model_copy(update=reveal(model.model_dump(include=set(GROUPS)), scraper_id))
+    return model.model_copy(update=reveal(model.model_dump(include={*GROUPS, "start_url"}), scraper_id))
 
 
 def worker_payload(settings: dict, scraper_id: int | None) -> dict:
