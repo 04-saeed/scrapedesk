@@ -1,5 +1,13 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7F clean Windows installation after 78b1043
+Two opt-in tests passed in 84.88 s. A failing launcher executable triggered
+PATH fallback and the batch script preserved exit code 17. Real start.bat
+in a fresh folder with spaces installed dependencies and isolated Chromium,
+created .env and a temporary database, opened the loopback dashboard through
+a headless browser handoff and served /api/meta. SQLite integrity and foreign
+keys passed. Default browser association and non-Windows installs untested.
+
 ## Full Windows regression at a3c1981
 .venv\Scripts\python.exe -m pytest -q --tb=line -rs -x exited 0.
 833 passed, 0 failed, 2 skipped in 1003.66 s. The skips were SIGKILL

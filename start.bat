@@ -1,12 +1,16 @@
 @echo off
+setlocal
 rem Sets ScrapeDesk up the first time, then starts it.
 cd /d "%~dp0"
+set "PY=py -3"
+%PY% -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>nul && goto :launch
 set "PY=python"
-where py >nul 2>nul && set "PY=py -3"
 %PY% -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>nul || goto :nopython
+:launch
 %PY% launch.py
+set "RESULT=%ERRORLEVEL%"
 pause
-exit /b 0
+exit /b %RESULT%
 
 :nopython
 if not exist data\logs mkdir data\logs

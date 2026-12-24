@@ -2,6 +2,8 @@
 
 1. Install Python 3.11 or newer with the Windows launcher or Python on PATH.
    From the project folder check `py -3 --version` or `python --version`.
+   If the Windows launcher cannot find a compatible interpreter, start.bat
+   checks Python on PATH and returns the setup or application exit code.
 2. For an existing installation, close workers and make a private
    [database backup](DATABASE_SCHEMA.md) before an upgrade. Retain the
    original Windows account, credential store and local settings.
@@ -14,6 +16,17 @@
    on the first page. No account, paid service or external source is needed.
 6. Stop with Ctrl+C in the console. Closing a browser tab alone leaves
    the server running. Schedules depend on the server process.
+
+## Rehearse a clean Windows installation
+
+From a development checkout with Git and pytest, run
+`.venv\Scripts\python.exe -m pytest -q tests/windows_install.py`.
+This opt-in check needs network access and disk space for a second Python
+environment and Chromium in pytest's temporary directory. It copies the
+application and example configuration, uses a fresh database and file
+credential store, and directs the automatic browser launch to headless
+Chromium. It verifies the dashboard, metadata endpoint and database
+integrity. It does not exercise the Windows default browser association.
 
 ## If setup fails
 

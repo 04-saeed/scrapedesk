@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7F Windows startup after 78b1043
+start.bat now falls back to python when py fails and propagates the exit
+code. Added tests/windows_install.py and INSTALLATION.md instructions.
+Two isolated Windows checks passed, including a clean install in 84.88 s
+combined. No user database changes. Next audit open mandatory gaps and
+portable startup. Default browser association and importer recovery pending.
+
 ## Phase 7 Windows regression at a3c1981
 Full suite passed, 833 passes and two Windows skips in 1003.66 s.
 Updated TEST_REPORT.md, PROGRESS.md and CHANGELOG.md. No current
