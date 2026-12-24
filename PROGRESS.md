@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4D configuration duplication after d96b4ab
+Updated static/app.js, test_duplicate and USER_GUIDE. Six targeted passes.
+The stale list fixture is resolved. Next enable workspace preview paging.
+
+## Phase 4D duplication in progress after d96b4ab
+Uncommitted app/static/app.js and tests/test_duplicate.py extend copies
+to HTTP and API, clearing schedules, credentials and POST consent. HTTP
+case completed but API row lookup timed out. Stop at first failure.
+Next reload the scraper list after fixture creation because navigating
+to the same hash may leave the previous list unchanged. Recheck API,
+workflow and schedule tests. Workspace previews still show only 25 rows.
+
 ## Phase 4A reusable recipes after 84f6eae
 Updated db.py, main.py, static/clean.js, test_clean, schema, API and user
 guides. 24 targeted passes. One recipe per scraper and one filter per

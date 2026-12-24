@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Enabled HTTP and API duplication with fresh authorization and schedules.
+
 - Added encrypted reusable cleaning and download settings per scraper.
 
 - Added workflow and visual selector navigation, page-load waits and checkbox clearing. Restricted form overrides.

@@ -1,5 +1,11 @@
 # First extraction and recovery
 
+Under **Scrapers**, choose **Duplicate** to create an editable copy of
+an HTTP, Browser or API configuration. Review the source, proxy choice
+and workflow steps. Supply any required query parameters, headers,
+request body, session, permissions and schedule again. The original
+scraper and its run history remain separate.
+
 ## Reuse cleaning rules
 
 In **Clean**, preview a transformation and choose the download format,

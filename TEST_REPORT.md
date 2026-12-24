@@ -1,5 +1,15 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 4D duplication after d96b4ab
+Six tests passed in 40.53 s. Reloading the list after creating a fixture
+outside the tab resolved the stale view. Chromium verified both HTTP
+and API copies, original schedules and removal of API secret slots.
+
+## Phase 4D initial duplication check
+One failure in 43.38 s. Chromium completed the HTTP copy assertions
+then timed out finding the newly created API scraper in the list.
+API duplication, workflow and schedule regression checks pending.
+
 ## Phase 4A reusable cleaning after 84f6eae
 24 tests passed in 74.38 s across cleaning, advanced exports and explorer.
 Mobile Chromium saved an encrypted recipe, reloaded it on a second run,

@@ -313,7 +313,7 @@ async function scrapersPage(id) {
       h('td', {}, run ? h('a', { href: `#/run/${run.id}` }, badge(run.status), h('span', { class: 'sub', text: `${number(run.items)} rows, ${when(run.created_at)}` })) : 'Never run'),
       h('td', {}, h('div', { class: 'actions' }, runButton,
         h('a', { class: 'btn small', href: `#/edit/${scraper.id}`, text: 'Edit' }),
-        scraper.config.mode === 'browser' && h('a', { class: 'btn small', href: `#/copy/${scraper.id}`, text: 'Duplicate' }),
+        h('a', { class: 'btn small', href: `#/copy/${scraper.id}`, text: 'Duplicate' }),
         h('button', { class: 'btn small danger', type: 'button', text: 'Delete', onclick: () => remove(scraper) }))));
   };
 
@@ -509,8 +509,16 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     quickStartUrl = '';
   }
   if (duplicate) {
-    if (draft.mode !== 'browser') throw new Error('Only browser workflows can be copied here.');
     scraperId = null;
+    const address = new URL(draft.start_url);
+    address.search = address.hash = address.username = address.password = '';
+    if (draft.profile_id) address.pathname = '/';
+    draft.start_url = address.href;
+    draft.obey_robots = true;
+    draft.api_post_authorized = false;
+    draft.api_auth_type = 'none';
+    draft.api_auth_name = '';
+    draft.api_operation = '';
     draft.name = ('Copy of ' + draft.name).slice(0, 100);
     draft.schedule_minutes = 0;
     draft.schedule_once = null;
@@ -1178,6 +1186,8 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   controls.start_url.addEventListener('input', workflow.invalidate);
   showModeOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
+  if (duplicate) pageStep.before(h('p', { class: 'notice', text:
+    'Review this copy before use. Schedules, login sessions, permissions, URL parameters, API headers and bodies were cleared. Check the address, proxy choice and workflow values.' }));
   if (entry === 'workflow') {
     view.querySelector('h1').textContent = 'Workflow builder';
     workflow.panel.open = true;
