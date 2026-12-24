@@ -61,9 +61,14 @@ async def protect(request: Request, call_next):
         return JSONResponse({"detail": "Missing X-ScrapeDesk header."}, status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     if request.url.path in ("/", "/index.html"):
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data: http: https:; object-src 'none'; frame-ancestors 'none'")
+            "default-src 'self'; img-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'")
+        response.headers["Referrer-Policy"] = "no-referrer"
     if not request.url.path.startswith(("/api/", "/demo")):
         response.headers["Cache-Control"] = "no-cache"
     return response

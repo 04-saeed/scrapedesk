@@ -126,10 +126,15 @@ function cell(value, type) {
   value = String(value);
   const isAddress = /^https?:\/\//i.test(value);
   const linkProps = { href: value, target: '_blank', rel: 'noopener noreferrer' };
-  if (isAddress && type === 'image') {
-    return h('a', linkProps, h('img', { src: value, alt: 'Open image', loading: 'lazy', referrerpolicy: 'no-referrer' }));
+  if (isAddress) {
+    try {
+      const url = new URL(value);
+      if (url.username || url.password) return h('span', { text: 'Address contains credentials' });
+      // Loading a thumbnail here would contact the source from the dashboard browser.
+      return h('a', { ...linkProps, class: 'clamp', text: type === 'image'
+        ? 'Open image · ' + url.host : value.replace(/^https?:\/\/(www\.)?/i, '') });
+    } catch { return h('span', { text: 'Invalid address' }); }
   }
-  if (isAddress) return h('a', { ...linkProps, class: 'clamp', text: value.replace(/^https?:\/\/(www\.)?/i, '') });
   return h('span', { class: 'clamp', text: value, title: value.length > 120 ? value : null });
 }
 

@@ -2,6 +2,12 @@
 
 ## Operating boundary
 
+Dashboard result cells display remote images as links. Opening a link
+contacts the destination in your regular browser and can use that
+browser's session. Inspect the destination first. The dashboard limits
+image sources to its origin, suppresses referrers and marks API responses
+no-store. These controls do not erase downloaded files or browser history.
+
 Use the desktop application on a trusted, single-user computer. Keep HOST
 at 127.0.0.1 and retain the local host allowlist. The dashboard has no
 user accounts. Anyone able to reach the server with a local client can

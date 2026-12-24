@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Replaced remote thumbnails with explicit links and added API cache and origin protections.
+
 - Verified live detail table merging and infinite scrolling in opt-in tests.
 
 - Verified public HTML, browser and government API sources with opt-in tests.

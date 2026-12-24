@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7D dashboard privacy after 3ea89a3
+23 targeted tests passed in 96.89 s covering dashboard privacy, explorer,
+advanced exports, secrets UI and outbound call boundaries. Chromium
+verified no automatic image load and no URL userinfo in the result table.
+pip check found no broken dependency requirements. Advisory review is separate.
+
 ## Phase 7B navigation after 84cad33
 
 Both opt-in navigation tests passed in 119.03 s with robots checks.

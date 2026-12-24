@@ -1,5 +1,10 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7D dashboard privacy after 3ea89a3
+Updated main.py, static/app.js, SECURITY, TEST_REPORT and
+tests/test_dashboard_privacy.py. 23 checks passed. Automatic remote
+thumbnail requests removed. Next review dependency advisories.
+
 ## Phase 7B navigation after 84cad33
 tests/live_sources.py and TEST_REPORT cover two additional successful
 live tests in 119.03 s. The single detail run took 62.68 s. Next review
