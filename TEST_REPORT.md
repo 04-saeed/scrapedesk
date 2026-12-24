@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 5A local assistant after 7e4761e
+24 assistant and AI settings tests passed in 11.23 s. Chromium checked
+local JSON suggestions and the directory workflow. Unit cases covered
+compound names, email versus street address, synonyms and empty selections.
+No live AI provider was contacted.
+
 ## Phase 2A and 4D saved credentials after 35d0671
 Vault, credential API, recovery and API end-to-end tests had 76 passes
 and one Unix permission skip on Windows in 122.46 s. One additional

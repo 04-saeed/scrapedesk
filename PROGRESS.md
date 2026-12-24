@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5A local assistant after 7e4761e
+app/engine/assistant.py handles compound names and trailing exclusion
+phrases for field suggestions and their sample rows. tests/test_assistant.py
+and USER_GUIDE.md cover behavior and limits. 24 checks passed. Exclusions
+do not filter the underlying tree. Next inspect connector usage reporting.
+The missing cloud importer remains deferred.
+
 ## Phase 2A and 4D origin checks after 35d0671
 app/db.py reads the destination and encrypted slots together. app/vault.py
 rejects cross-origin saved values in edits, previews and worker dispatch.

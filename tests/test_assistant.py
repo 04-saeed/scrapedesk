@@ -35,6 +35,43 @@ def test_json_selection_without_remote_ai():
     assert answer["suggestions"][0]["rows"] == [{"cost": "20"}]
 
 
+@pytest.mark.parametrize("wanted, expected", [
+    ("business names and phone numbers without email addresses", ["businessName", "phoneNumber"]),
+    ("street addresses", ["streetAddress"]),
+    ("email addresses", ["emailAddress"]),
+    ("all except phones and emails", ["businessName", "streetAddress"]),
+    ("names and phones but not telephone numbers", ["businessName"]),
+    ("all excluding names, phones, addresses and emails", []),
+])
+def test_local_compound_fields_and_exclusions(wanted, expected):
+    names = ["businessName", "phoneNumber", "emailAddress", "streetAddress"]
+    sample = {"fields": [{"name": name} for name in names], "rows": [dict.fromkeys(names, "sample")]}
+    result = assistant.advise({"suggestions": [sample]}, wanted, {}, "api")
+    if not expected:
+        assert result["suggestions"] == []
+        assert "exclusions" in result["advice"][0]
+        return
+    first = result["suggestions"][0]
+    assert [field["name"] for field in first["fields"]] == expected
+    assert list(first["rows"][0]) == expected
+
+
+def test_local_exclusions_in_browser(server):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url + "/#/new")
+            page.get_by_label("Page address").fill(server.url + "/demo/api/products")
+            page.get_by_label("Describe the data you want").fill("names and prices excluding prices")
+            with page.expect_response(server.url + "/api/detect") as response:
+                page.get_by_role("button", name="Suggest locally").click()
+            assert list(response.value.json()["suggestions"][0]["rows"][0]) == ["name"]
+            page.get_by_role("heading", name="Suggested steps").wait_for()
+        finally:
+            browser.close()
+
+
 def test_local_advice_in_browser(server):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()

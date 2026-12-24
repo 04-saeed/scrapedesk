@@ -1,5 +1,18 @@
 # First extraction and recovery
 
+## Choosing columns with local suggestions
+
+Enter the page address and describe the columns, then choose **Suggest
+locally**. For example, try “business names and addresses without phone
+numbers or emails”. Put exclusions last, after “without”, “except” or
+“excluding”. The assistant recognizes compound names such as businessName
+and distinguishes emailAddress from streetAddress.
+
+Review the selected fields before saving. This is a keyword-based suggestion
+tool. The original JSON tree can still show other fields, and unmatched
+requests can show remaining columns for review. Exclusions are not a privacy
+filter for the underlying source or existing datasets.
+
 In **Changes**, choose an earlier completed run and optionally select
 fields such as price. Each page contains up to 200 entries per group.
 Repeated keys pair in collection order, so choose a unique identifier

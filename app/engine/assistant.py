@@ -19,6 +19,7 @@ GROUPS = {
 
 
 def terms(text):
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
     words = set(re.findall(r"[^\W_]+", text.casefold()))
     def singular(word):
         if word.endswith("sses"):
@@ -29,26 +30,59 @@ def terms(text):
     return {singular(word) for word in words}
 
 
+def field_terms(text):
+    # Treat email addresses as one concept, separate from physical addresses.
+    words = terms(text)
+    if words & GROUPS["email"]:
+        words.discard("address")
+    return words
+
+
+def request_terms(text):
+    parts = re.split(
+        r"\b(?:without|excluding|exclude|except|omit|skip|but not|do not include)\b",
+        text, maxsplit=1, flags=re.I,
+    )
+    include, exclude = parts[0], parts[1] if len(parts) > 1 else ""
+
+    def keywords(phrase):
+        phrase = re.sub(r"\be-?mails?\s+address(?:es)?\b", "email", phrase, flags=re.I)
+        return terms(phrase) - {"and", "or", "the", "a", "an", "business", "public", "number", "product"}
+
+    excluded = keywords(exclude)
+    for group in GROUPS.values():
+        if group & excluded:
+            excluded.update(group)
+    return keywords(include) - excluded, excluded
+
+
 def advise(answer, wanted, page, mode):
-    words = terms(wanted)
+    words, excluded = request_terms(wanted)
     requested = {key for key, group in GROUPS.items() if words & group}
+    had_records = bool(answer["suggestions"])
     ranked = []
     for item in answer["suggestions"]:
         keep = []
+        eligible = []
         found = set()
         detail = ""
         for field in item["fields"]:
             name = field["name"]
+            tokens = field_terms(name)
+            if tokens & excluded:
+                continue
+            eligible.append(field)
             if field.get("type") == "link" and field.get("selector"):
                 urls = {r[name] for r in item["rows"] if r.get(name)}
                 if len(urls) >= 2 and all(details.permitted(u, page["url"], set()) for u in urls):
                     detail = field["selector"]
-            tokens = terms(name)
             matches = {key for key in requested if tokens & GROUPS[key]}
             if matches or tokens & words:
                 found |= matches
                 keep.append(field)
-        selected = keep or item["fields"]
+        selected = keep or eligible
+        if not selected:
+            continue
         rows = [{field["name"]: row.get(field["name"], "") for field in selected} for row in item["rows"]]
         ranked.append((len(found), len(keep), {**item, "fields": selected, "rows": rows,
                        "detail_candidate": detail if requested - found or words & {"detail", "profile"} else ""},
@@ -63,7 +97,7 @@ def advise(answer, wanted, page, mode):
         else:
             steps.append(f"Extract {first['count']} records using the detected {first['kind']} structure.")
         if not matched:
-            steps.append("No requested names matched. Review all detected columns.")
+            steps.append("No requested names matched. Review the remaining detected columns.")
         if missing:
             steps.append("Not identified in this sample — " + ", ".join(sorted(missing)) + ".")
         if first["detail_candidate"]:
@@ -76,6 +110,7 @@ def advise(answer, wanted, page, mode):
             steps.append("Follow the detected next-page link within the page limit.")
         steps.append("Test the columns before saving.")
     else:
-        steps.append("No repeated records found. Try a results page or an authorized API.")
+        steps.append("No fields remained after exclusions. Review the description." if excluded and had_records
+                     else "No repeated records found. Try a results page or an authorized API.")
     answer["advice"] = steps
     return answer
