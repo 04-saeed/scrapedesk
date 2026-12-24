@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Crash-restart checks now include browser runs on a local shop that outlives the app, print the run and worker log when no page is saved, and skip the browser case when Chromium is missing.
+
 - Added Windows crash and restart checks for saved HTTP pages and authenticated API cursors, including worker retirement and SQLite integrity.
 
 - Dataset explorer reports filled and missing values across every filtered page and treats whitespace consistently with missing-value filters.

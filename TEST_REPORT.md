@@ -1,5 +1,53 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Linux regression on Python 3.14.6 after 9d0c65e (not Windows)
+Ubuntu 24.04, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright
+1.63.0 with Chromium 158, requirements-dev.txt pins, two cores. pytest -q
+--tb=line -rs tests ended 854 passed, 2 failed, 0 skipped in 807.14 s. The
+failures, test_secrets_api.py::test_deleting_a_scraper_removes_its_keys and
+::test_a_scheduled_run_gets_the_saved_key_too, raised sqlite3.DatabaseError
+"database disk image is malformed" when the test opened the running
+server's database. Both passed with their file alone (20 passed) and failed
+when test_explorer.py ran first. An earlier run ended 848 passed, 8 failed:
+those two, five test_workspaces.py tests after test_secrets_api.py, and an
+explorer download that failed because the copy under test lacked
+USER_GUIDE.md. Cause not investigated; none involves
+test_process_cleanup.py. No Windows result for these tests exists at this
+commit (833 passed at a3c1981). Not run: Windows, the project .venv, live
+sites. On Windows: .venv\Scripts\python.exe -m playwright install chromium,
+then .venv\Scripts\python.exe -m pytest -s -q tests/test_process_cleanup.py
+-k crash_restart, then the full -m pytest -q --tb=line -rs.
+
+## Phase 7C browser restart case after 9d0c65e (Linux, not Windows)
+Same Linux setup. Hiding Scrapy from the worker reproduced the reported
+first-page timeout: the app starts and answers /api/meta, every worker
+exits at once, and the old test waited 62 s without a message. items in
+/api/runs/{id} is an integer, so there was no schema mismatch. The new test
+stops in about 5 s and prints the run row and worker log (No module named
+scrapy). Without Chromium the browser case skips in under 2 s and names the
+install command. The practice shop dies with the app, and a browser run
+that could not load page two ended itself partial (six rows, one page); an
+eight-second page delay still did that in one of three slow starts. The
+case now scrapes a local shop held at page two across the restart and
+passed 15 of 15 runs (13 timed: restart 4.8 to 6.4 s, resume 14.9 to 20.1
+s), six of them with slow Python starts. It checks no checkpoint, 6
+duplicates equal to the stored count, page one fetched twice, SQLite
+integrity and foreign keys.
+
+## Phase 7C recovery race observed after 9d0c65e (Linux, not Windows)
+Same setup, code unchanged. The HTTP case passed 12 of 12 runs. The API
+case ended completed with 3 rows and one page, instead of interrupted, in 3
+of 12 runs; its passes took restart 4.6 to 5.5 s and resume 8.9 to 12.7 s.
+In a failed run the worker's log shows Closing spider (shutdown) and Spider
+closed (shutdown) two seconds apart, inside the three seconds the reaper
+allows, so the worker wrote its own final status before recover_interrupted
+ran. Dispatcher.start reaps leftover workers and then recovers runs;
+Dispatcher.shutdown stops workers and then recovers them. Marking runs
+first would change what
+test_a_force_killed_app_leaves_no_browser_after_the_next_start expects
+(failed or stopped), so it needs a decision. Not changed. Windows restarts
+took 3.4 to 3.9 s at eb46a93; no Windows run exists at this commit.
+
 ## Phase 7C abrupt restart benchmark after eb46a93
 Two Windows cases passed in 49.88 s. The test killed only the temporary
 app subprocess after page one and restarted against the same folder and

@@ -7,13 +7,16 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import psutil
 import pytest
-from conftest import ROOT, free_port
+from conftest import ROOT, TEST_ALLOW_LOCAL, free_port
+from netsupport import Site, reply
 from test_end_to_end import create
 
 from app import config, processes
@@ -51,14 +54,16 @@ def alive(pid: int) -> bool:
         return False
 
 
-def wait_until(check, timeout=15.0):
+def wait_until(check, timeout=15.0, describe=None):
+    """Poll `check` until it returns something true. `describe` says what was going on when time ran out, so that a
+    timeout names its cause instead of only reporting that it happened."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         value = check()
         if value:
             return value
         time.sleep(0.1)
-    raise AssertionError("timed out waiting for the condition")
+    raise AssertionError("timed out waiting for the condition" + (f"\n{describe()}" if describe else ""))
 
 
 def start_family(tmp_path, name="a", ident=1):
@@ -223,10 +228,49 @@ def test_deleting_a_scraper_with_a_browser_run_stops_the_browser(server):
     wait_until(lambda: not running_family(token), 30)
 
 
-def start_app(folder: Path, fake_services_port: int, *, port=None):
+def chromium_missing() -> str:
+    """Why a browser run cannot start with this Python, or an empty string. Only a Chromium that Playwright reports and
+    that is not there counts: if the check itself fails, the test runs and its own messages say what is wrong. Asked in
+    a separate process, so that a Playwright already running in this one cannot get in the way."""
+    probe = "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p:\n    print(p.chromium.executable_path)"
+    try:
+        answer = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    lines = answer.stdout.strip().splitlines()
+    if answer.returncode == 0 and lines and not Path(lines[-1]).exists():
+        return f"Chromium is not installed for this Python. Run: {sys.executable} -m playwright install chromium"
+    return ""
+
+
+def shop_that_outlives_the_app(per_page=6, pages=3):
+    """A three-page shop of its own for a browser run to scrape while the app is crashed and restarted. The practice shop
+    lives inside the app and goes down with it, and a browser run whose next page cannot be loaded gives up at once and
+    ends itself as "partial". Here the second page is held back until `release` is set, so the run is certain to be
+    waiting for it when the app dies. Same markup as the practice shop: six products a page and a rel="next" link."""
+    release = threading.Event()
+
+    def shop(handler):
+        number = int(parse_qs(urlsplit(handler.path).query).get("page_number", ["1"])[0])
+        if number == 2:
+            release.wait(120)
+        first = (number - 1) * per_page + 1
+        cards = "".join(f'<article class="product-card"><h3>Gadget {n}</h3></article>' for n in range(first, first + per_page))
+        more = f'<a rel="next" href="/shop?page_number={number + 1}">Next</a>' if number < pages else ""
+        try:
+            reply(handler, 200, (f"<!doctype html><html><body><main>{cards}"
+                                 f"<p>Page {number} of {pages} {more}</p></main></body></html>").encode())
+        except OSError:
+            pass  # the browser that was waiting for this page was stopped, exactly as intended
+    return Site({"/shop": shop}), release
+
+
+def start_app(folder: Path, fake_services_port: int, *, port=None, allow=()):
     port = port or free_port()
     environment = {**os.environ, "DATA_DIR": str(folder), "PORT": str(port), "OPEN_BROWSER": "0", "HOST": "127.0.0.1",
                    "ALLOWED_HOSTS": "127.0.0.1,localhost"}
+    if allow:  # other local sites the app may scrape: the exemption only the automated tests have (app/netguard.py)
+        environment["SCRAPEDESK_TEST_ALLOW_LOCAL"] = ",".join([TEST_ALLOW_LOCAL, *allow])
     process = subprocess.Popen([sys.executable, "run.py"], cwd=ROOT, env=environment)
     client = httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-ScrapeDesk": "1"}, timeout=60, trust_env=False)
 
@@ -246,12 +290,27 @@ def start_app(folder: Path, fake_services_port: int, *, port=None):
     return process, client, port
 
 
-@pytest.mark.parametrize("mode,initial,total", [("http", 6, 18), ("api", 3, 8)])
+@pytest.mark.parametrize("mode,initial,total", [("http", 6, 18), ("api", 3, 8), ("browser", 6, 18)])
 def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, initial, total):
+    if mode == "browser" and (missing := chromium_missing()):
+        pytest.skip(missing)
     data = tmp_path / "recovery"
-    app, client, port = start_app(data, fake_services)
+    # The abandoned worker goes on running until the restarted app retires it. An HTTP or API worker is normally still
+    # waiting out its page delay by then, so the run stays "interrupted". If it closes politely inside the three seconds it
+    # is given, it writes its own final status first and the check fails (TEST_REPORT.md, "recovery race"). A browser run
+    # would end itself while the app is down, or not, depending on how long its first page took, so it scrapes a shop that
+    # stays up and holds page 2.
+    site, release = shop_that_outlives_the_app() if mode == "browser" else (None, None)
+    allow = [site.allow] if site else []
     try:
-        settings = {"start_url": f"http://127.0.0.1:{port}/demo/shop", "delay": 4,
+        app, client, port = start_app(data, fake_services, allow=allow)
+    except BaseException:
+        if site:
+            site.stop()
+        raise
+    try:
+        shop = f"{site.url}/shop" if site else f"http://127.0.0.1:{port}/demo/shop"
+        settings = {"start_url": shop, "delay": 4, "mode": mode,
                     "max_pages": 3, "item_selector": "article.product-card",
                     "fields": [{"name": "title", "selector": "h3"}]}
         if mode == "api":
@@ -264,39 +323,81 @@ def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, i
         scraper = client.post("/api/scrapers", json=settings).json()["id"]
         rid = client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
         path = f"/api/runs/{rid}"
-        wait_until(lambda: client.get(path).json()["items"] == initial, 60)
+
+        def describe():
+            """The run as the dashboard shows it and the end of its worker's log, where the cause of a timeout is."""
+            try:
+                run = client.get(path).json()
+                seen = f"status={run['status']!r} items={run['items']} pages={run['pages']} message={run['message']!r}"
+            except Exception as error:  # the app itself is not answering
+                seen = f"the app did not answer ({type(error).__name__})"
+            log = data / "logs" / f"run_{rid}.log"
+            tail = log.read_text(encoding="utf-8", errors="replace")[-1500:].strip() if log.exists() else "(no worker log)"
+            asked = f"\nthe shop was asked for: {site.paths()}" if site else ""
+            return f"run {rid}: {seen}{asked}\nend of the worker's log:\n{tail}"
+
+        def first_page_saved():
+            run = client.get(path).json()
+            assert run["status"] in ("queued", "running"), "the run ended before its first page was saved\n" + describe()
+            return run["items"] == initial
+
+        wait_until(first_page_saved, 60, describe)
         record = data / "workers" / f"run-{rid}.json"
         token = json.loads(record.read_text())["token"]
+        if mode == "browser":
+            names = [p.name() for p in running_family(token)]
+            assert any("chrom" in name.lower() or "headless" in name.lower() for name in names), (
+                f"the run should be using Chromium, but its processes are only: {names}")
         with sqlite3.connect(data / "scrapedesk.db") as conn:
             first = conn.execute("SELECT id,data FROM items WHERE run_id=? ORDER BY id", (rid,)).fetchall()
             assert len(first) == initial
-            assert conn.execute("SELECT 1 FROM meta WHERE key=?", (f"checkpoint:{rid}",)).fetchone()
+            checkpoint = conn.execute("SELECT 1 FROM meta WHERE key=?", (f"checkpoint:{rid}",)).fetchone()
+            assert bool(checkpoint) == (mode != "browser"), (
+                "HTTP and API runs commit a checkpoint with every page; a browser run has none and starts again from page one")
+        if site:
+            def page_two_asked_for():
+                assert client.get(path).json()["status"] in ("queued", "running"), "the run ended before page 2\n" + describe()
+                return any(asked.startswith("/shop?page_number=2") for asked in site.paths())
+            wait_until(page_two_asked_for, 60, describe)  # now the worker waits for page 2, as it would on a slow site
         begin = time.monotonic()
         app.kill()
         app.wait(timeout=15)
         client.close()
-        app, client, _ = start_app(data, fake_services, port=port)
-        wait_until(lambda: not running_family(token), 30)
+        app, client, _ = start_app(data, fake_services, port=port, allow=allow)
+        wait_until(lambda: not running_family(token), 30,
+                   lambda: "still running after the restart: " + ", ".join(f"{p.pid} {p.name()}" for p in running_family(token)))
         restored = client.get(path).json()
-        assert (restored["status"], restored["items"]) == ("interrupted", initial)
+        assert (restored["status"], restored["items"]) == ("interrupted", initial), describe()
         assert not record.exists()
         ready = time.monotonic()
+        if release:
+            release.set()  # the shop answers every page at once from here on
         client.post(path + "/resume").raise_for_status()
-        wait_until(lambda: client.get(path).json()["status"] not in ("queued", "running"), 90)
+        wait_until(lambda: client.get(path).json()["status"] not in ("queued", "running"), 90, describe)
         result = client.get(path).json()
-        assert (result["status"], result["pages"], result["items"]) == ("completed", 3, total)
-        assert result["meter"]["duplicates"] == 0
+        assert (result["status"], result["pages"], result["items"]) == ("completed", 3, total), describe()
+        # A browser run starts again from page one and must discard exactly the page it had committed; the others never replay.
+        duplicates = initial if mode == "browser" else 0
+        assert result["meter"] and result["meter"]["duplicates"] == duplicates, result["meter"]
         with sqlite3.connect(data / "scrapedesk.db") as conn:
+            stored = conn.execute("SELECT value FROM meta WHERE key=?", (f"duplicates:{rid}",)).fetchone()
+            assert (int(stored[0]) if stored else 0) == duplicates, "the dashboard's count and the stored count must agree"
             rows = conn.execute("SELECT id,data FROM items WHERE run_id=? ORDER BY id", (rid,)).fetchall()
             assert rows[:initial] == first and len(rows) == total
             assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+        if site:  # what the browser run asked the shop for: page one twice (it starts again), page three once
+            shop_paths = [requested for requested in site.paths() if requested.startswith("/shop")]
+            assert [shop_paths.count(page) for page in ("/shop", "/shop?page_number=3")] == [2, 1], shop_paths
         print(mode, "restart seconds", round(ready - begin, 3), "resume seconds", round(time.monotonic() - ready, 3))
     finally:
         client.close()
         if app.poll() is None:
             app.terminate()
             app.wait(timeout=20)
+        if site:
+            release.set()
+            site.stop()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="kills the app with SIGKILL")

@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7C browser restart case and recovery race after 9d0c65e
+tests/test_process_cleanup.py now crashes and restarts a browser run too,
+scraping a local shop that outlives the app and holds page two. A
+first-page timeout prints the run and its worker log. The reported timeout
+was no schema mismatch (items is an integer); a worker that cannot import
+Scrapy reproduces it, and Codex's environment was not inspected. The
+browser case skips without Chromium. No application code changed. Linux
+with Python 3.14.6 only: 854 passes, two SQLite errors in
+test_secrets_api.py, and an API case that ended completed instead of
+interrupted in 3 of 12 runs. Dispatcher.start reaps workers before it marks
+runs interrupted. Windows run pending. Importer recovery remains pending.
+
 ## Phase 7C crash recovery after eb46a93
 tests/test_process_cleanup.py now exercises abrupt process loss and restart
 for static HTTP and an authenticated cursor API. Both passed in 49.88 s.
