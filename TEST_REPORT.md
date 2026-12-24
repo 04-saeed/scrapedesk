@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 3D and 6B workflow checks after 7b5c2fc
+16 passed in 139.52 s across workflow, picker, guided and appearance
+tests. Chromium verified wait for page load, clearing a checkbox,
+refusing an external submit control with a POST override and both
+direct editor routes.
+
 ## Phase 6B documentation and settings after 6da8b5f
 Five targeted tests passed in 50.85 s. Chromium downloaded the guide,
 applied JSON Lines and 25-row defaults and restored 50-row pagination.

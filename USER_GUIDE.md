@@ -1,5 +1,17 @@
 # First extraction and recovery
 
+**Workflow builder** starts a new Browser job with the step editor open.
+Use **Wait for page load** for the document load event. For data that
+arrives later use **Wait for element** with a visible CSS selector.
+**Clear checkbox filter** unchecks a checkbox. Reconfirm authorization
+after edits. Test through a step before launching the job. Forms with
+submit overrides or password controls are excluded.
+
+**Visual selector** opens the editor with **Open visual sample** beside
+the source controls. Enter an authorized address, load the sample and
+choose a repeated value. Review the highlighted matches before adding
+the column.
+
 Open **General settings** to choose a default Data tab download format
 and 25, 50, 100 or 200 rows per page. Preferences are local to this
 browser. **Documentation** includes a downloadable copy of this guide.

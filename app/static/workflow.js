@@ -2,7 +2,8 @@
 
 function workflowEditor(draft, settings) {
   const steps = draft.workflow;
-  const names = { wait: 'Wait for element', fill: 'Enter search text', search: 'Submit search',
+  const names = { wait: 'Wait for element', wait_page: 'Wait for page load', uncheck: 'Clear checkbox filter',
+    fill: 'Enter search text', search: 'Submit search',
     select: 'Select option', check: 'Check filter', click: 'Click button', scroll: 'Scroll to bottom', pause: 'Wait' };
   const list = h('ol', { class: 'workflow-list' });
   const notice = h('p', { role: 'status', class: 'hint' });
@@ -36,7 +37,7 @@ function workflowEditor(draft, settings) {
       action.onchange = () => {
         step.action = action.value;
         step.value = '';
-        if (['pause', 'scroll'].includes(step.action)) step.selector = '';
+        if (['pause', 'scroll', 'wait_page'].includes(step.action)) step.selector = '';
         invalidate();
         render();
         list.children[i].querySelector('select').focus();
@@ -58,7 +59,7 @@ function workflowEditor(draft, settings) {
       return h('li', { class: 'workflow-step' },
         h('div', { class: 'grid' },
           h('label', { class: 'labeled' }, tag, action),
-          !['pause', 'scroll'].includes(step.action) && input('selector', 'CSS selector', { class: 'mono', maxlength: 300 }),
+          !['pause', 'scroll', 'wait_page'].includes(step.action) && input('selector', 'CSS selector', { class: 'mono', maxlength: 300 }),
           ['fill', 'select'].includes(step.action) && input('value', step.action === 'fill' ? 'Search text' : 'Option value', { maxlength: 300 }),
           step.action !== 'scroll' && input('seconds', step.action === 'pause' ? 'Seconds' : 'Timeout (seconds)', { type: 'number', min: 1, max: 30 })),
         h('div', { class: 'actions' }, test,

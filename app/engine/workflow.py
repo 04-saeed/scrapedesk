@@ -12,14 +12,16 @@ from app.engine.extract import check_selector, is_xpath, looks_like_challenge
 
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    action: Literal["wait", "fill", "select", "check", "click", "search", "scroll", "pause"]
+    action: Literal["wait", "wait_page", "fill", "select", "check", "uncheck", "click", "search", "scroll", "pause"]
     selector: str = Field(default="", max_length=300)
     value: str = Field(default="", max_length=300)
     seconds: int = Field(default=5, ge=1, le=30)
 
     @model_validator(mode="after")
     def valid_action(self):
-        if self.action not in ("scroll", "pause"):
+        if self.action == "wait_page" and self.selector:
+            raise ValueError("Wait for page does not take a selector")
+        if self.action not in ("scroll", "pause", "wait_page"):
             if not self.selector or is_xpath(self.selector) or "::" in self.selector or ">>" in self.selector:
                 raise ValueError("Choose an element using a CSS selector")
             check_selector(self.selector)
@@ -36,6 +38,9 @@ class WorkflowError(Exception):
 
 async def apply(page, step):
     timeout = 1000 * min(step.seconds, config.REQUEST_TIMEOUT)
+    if step.action == "wait_page":
+        await page.wait_for_load_state("load", timeout=timeout)
+        return
     if step.action == "pause":
         await asyncio.sleep(step.seconds)
         return
@@ -52,7 +57,9 @@ async def apply(page, step):
     allowed = await element.evaluate("""(el, action) => {
       const form = el.form;
       if (el.closest('[inert], [aria-disabled=true], [disabled], [contenteditable]')) return false;
-      if (form && (form.method !== 'get' || form.querySelector('input[type=password]') ||
+      if (form && (form.method !== 'get' || Array.from(form.elements).some(control =>
+          control.matches('input[type=password], [formaction], [formmethod], [formtarget]')) ||
+          (form.target && form.target !== '_self') ||
           new URL(form.action, location.href).origin !== location.origin)) return false;
       const text = el.matches('input') && ['text','search'].includes(el.type) &&
           !/password|username|one-time-code|cc-/.test(el.autocomplete);
@@ -60,6 +67,7 @@ async def apply(page, step):
       if (action === 'search') return text && (el.type === 'search' || form?.getAttribute('role') === 'search');
       if (action === 'select') return el.matches('select');
       if (action === 'check') return el.matches('input[type=checkbox],input[type=radio]');
+      if (action === 'uncheck') return el.matches('input[type=checkbox]');
       const label = [el.textContent, el.title, el.getAttribute('aria-label')].join(' ');
       return action === 'click' && el.matches('button') && !form && !el.closest('a[href]') &&
         !/delete|remove|purchase|checkout|pay now|place order|subscribe|sign in|log in|verify|captcha/i.test(label);
@@ -74,6 +82,8 @@ async def apply(page, step):
         await element.select_option(value=step.value, timeout=timeout)
     elif step.action == "check":
         await element.check(timeout=timeout)
+    elif step.action == "uncheck":
+        await element.uncheck(timeout=timeout)
     elif step.action == "click":
         await element.click(timeout=timeout)
 
@@ -86,7 +96,7 @@ async def prepare(page, steps, origin, delay):
 
     for index, step in enumerate(steps, 1):
         try:
-            if step.action not in ("wait", "pause"):
+            if step.action not in ("wait", "pause", "wait_page"):
                 await asyncio.sleep(delay)
             await ensure_access()
             await apply(page, step)

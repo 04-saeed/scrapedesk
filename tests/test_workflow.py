@@ -52,6 +52,42 @@ def test_refuse_password_and_mutating_form():
     asyncio.run(check())
 
 
+def test_wait_clear_and_form_overrides():
+    async def check():
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch()
+            try:
+                page = await browser.new_page()
+                await page.set_content('<input id="choice" type="checkbox" checked>'
+                                       '<form id="lookup"><input type="search"></form>'
+                                       '<button form="lookup" formmethod="post">Submit</button>')
+                await apply(page, Step(action="wait_page"))
+                await apply(page, Step(action="uncheck", selector="#choice"))
+                assert not await page.locator("#choice").is_checked()
+                with pytest.raises(WorkflowError):
+                    await apply(page, Step(action="search", selector="input[type=search]"))
+            finally:
+                await browser.close()
+    asyncio.run(check())
+
+
+def test_direct_workflow_and_picker(server):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url + "/#/workflow")
+            page.get_by_text("Add browser step", exact=True).click()
+            page.get_by_label("Step 1 action").select_option("wait_page")
+            assert page.get_by_label("Step 1 CSS selector").count() == 0
+            page.get_by_role("link", name="Visual selector", exact=True).click()
+            page.get_by_label("Page address").fill(server.url + "/demo/shop")
+            page.get_by_text("Open visual sample", exact=True).click()
+            page.get_by_role("dialog").wait_for()
+        finally:
+            browser.close()
+
+
 def test_preview_matches_worker(server):
     settings = config(server)
     preview = server.client.post("/api/preview", json=settings)

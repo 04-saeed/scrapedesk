@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Added workflow and visual selector navigation, page-load waits and checkbox clearing. Restricted form overrides.
+
 - Added browser-local dataset defaults and a documentation page with guide download.
 
 - Extended the opt-in PyPI check to installed transitive dependencies.

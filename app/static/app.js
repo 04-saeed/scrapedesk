@@ -502,7 +502,8 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   const saved = scraperId ? await api(`/scrapers/${scraperId}`) : null;
   if (id !== pageId) return;
   const draft = backfillDraft(saved ? structuredClone(saved.config) : newDraft());
-  if (!saved && connectorDraft) {
+  if (entry === 'workflow') draft.mode = 'browser';
+  if (!saved && !entry && connectorDraft) {
     Object.assign(draft, connectorDraft);
     connectorDraft = null;
     quickStartUrl = '';
@@ -1112,6 +1113,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     pageParameter.hidden = draft.mode === 'api';
     loadMore.hidden = draft.mode !== 'browser';
     htmlFieldsSection.hidden = draft.mode === 'api';
+    pickColumn.hidden = draft.mode === 'api';
     apiFieldsSection.hidden = draft.mode !== 'api';
     apiRequestPanel.hidden = draft.mode !== 'api';
     apiResponse.hidden = draft.mode !== 'api';
@@ -1176,6 +1178,17 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   controls.start_url.addEventListener('input', workflow.invalidate);
   showModeOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
+  if (entry === 'workflow') {
+    view.querySelector('h1').textContent = 'Workflow builder';
+    workflow.panel.open = true;
+    controls.start_url.focus();
+  }
+  if (entry === 'visual') {
+    view.querySelector('h1').textContent = 'Visual selector';
+    pickColumn.textContent = 'Open visual sample';
+    pageStep.querySelector('.address').after(pickColumn);
+    controls.start_url.focus();
+  }
 
   if (guided) {
     view.querySelector('h1').textContent = 'Guided setup';
@@ -1481,6 +1494,8 @@ async function runPage(id, runId, initialTab = 'data') {
 /* ---------------------------------------------------------------- routing */
 
 const ROUTES = [
+  [/^#\/workflow$/, 'workflow', id => builderPage(id, null, false, 'workflow')],
+  [/^#\/visual$/, 'visual', id => builderPage(id, null, false, 'visual')],
   [/^#\/settings$/, 'settings', generalPage],
   [/^#\/help$/, 'help', helpPage],
   [/^#\/schedules$/, 'schedules', schedulesPage],

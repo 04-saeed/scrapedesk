@@ -38,8 +38,8 @@ async function generalPage() {
 async function helpPage() {
   const topics = [
     ['First extraction', 'Open Guided setup and choose Shop for local practice. Preview a sample before launching.', 'guided'],
-    ['Visual selector', 'Enter an authorized address and choose Pick a column visually in What to collect.', 'new'],
-    ['Browser workflow', 'Choose Browser and expand Browser workflow to configure permitted search or filter steps.', 'new'],
+    ['Visual selector', 'Enter an authorized address and choose Open visual sample.', 'visual'],
+    ['Browser workflow', 'Add steps for permitted searches or filters and test them before saving.', 'workflow'],
     ['Cleaning and exports', 'Explore a dataset and use Clean to transform a copy. Use Data to download selected rows.', 'datasets'],
     ['Troubleshooting', 'Read the run log locally. Use Download diagnostics for a report without source content.', 'logs'],
   ];

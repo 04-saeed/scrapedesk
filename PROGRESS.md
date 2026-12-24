@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 3D and 6B workflow controls after 7b5c2fc
+Updated engine/workflow.py, static workflow.js, app.js, library.js and
+index.html, test_workflow and USER_GUIDE. 16 passes. Forms with method,
+target or action overrides are conservatively excluded. Next audit
+saved transformation and export workflow integration.
+
 ## Phase 6B settings and help after 6da8b5f
 Added documentation and general settings routes in main.py and static
 app.js, library.js and index.html. Updated USER_GUIDE and test_explorer.
