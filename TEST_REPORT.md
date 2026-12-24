@@ -1,5 +1,13 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Full Windows regression at a3c1981
+.venv\Scripts\python.exe -m pytest -q --tb=line -rs -x exited 0.
+833 passed, 0 failed, 2 skipped in 1003.66 s. The skips were SIGKILL
+(test_process_cleanup.py:248) and Unix key permissions (test_vault.py:163).
+Browser transfer limits, concurrent teardown, Smart Mode JSON previews
+and the workflow picker all passed in this run. Intermittent failures
+cannot be ruled out by one successful run.
+
 ## Workflow picker follow-up after c1d2e6b
 All 16 workflow and workspace tests passed in 46.15 s. The picker test
 now waits for the destination heading and verifies the sample URL, HTTP

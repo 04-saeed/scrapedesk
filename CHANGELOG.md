@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Verified browser teardown and workflow picker in the full Windows suite with 833 passes and two platform skips.
+
 - Synchronized the workflow picker test with navigation and checked its sample request and response.
 
 - Recorded the Windows regression stop at the workflow picker dialog after 825 passes.

@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7 Windows regression at a3c1981
+Full suite passed, 833 passes and two Windows skips in 1003.66 s.
+Updated TEST_REPORT.md, PROGRESS.md and CHANGELOG.md. No current
+reproduction of the previous picker or browser cap timeouts. Next
+review installation verification and outstanding mandatory features.
+Cloud importer recovery remains pending.
+
 ## Phase 7 picker follow-up after c1d2e6b
 tests/test_workflow.py now distinguishes two forms with the same address
 label and checks the picker response. 16 workflow and workspace tests
