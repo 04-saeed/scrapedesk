@@ -97,3 +97,9 @@ For a read-only check on an existing database from the project root, run
 Both results should be true. A successful check describes this snapshot.
 It cannot rule out errors during concurrent writes. Preserve a failing
 snapshot and investigate in a separate copy before attempting repair.
+
+## Cleaning recipes
+
+Cleaning rules use the existing meta key `clean-recipe:{scraper_id}`.
+The encrypted payload includes its owner ID, recipe and file format.
+Deleting a scraper removes this key within the same transaction.

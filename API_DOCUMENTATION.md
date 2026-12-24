@@ -1,5 +1,11 @@
 # Dashboard API
 
+PUT /api/runs/{run_id}/clean/recipe?format=csv replaces the scraper’s
+saved recipe with a validated cleaning request. The editor supports one
+filter. GET on the same path returns recipe and format for a compatible
+run, or 404 when absent and 409 if inaccessible or incompatible. DELETE
+removes the recipe across the scraper’s runs. No records are modified.
+
 GET /api/runs/{id}/items returns ids in row order alongside rows, columns
 and total. Both items and export accept field, match (contains, equals,
 empty, present), value, sort, direction (asc or desc), and up to 100

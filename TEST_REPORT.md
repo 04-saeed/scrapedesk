@@ -1,5 +1,10 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 4A reusable cleaning after 84f6eae
+24 tests passed in 74.38 s across cleaning, advanced exports and explorer.
+Mobile Chromium saved an encrypted recipe, reloaded it on a second run,
+verified preview gating, then deleted it. Original source data was unchanged.
+
 ## Phase 3D and 6B workflow checks after 7b5c2fc
 16 passed in 139.52 s across workflow, picker, guided and appearance
 tests. Chromium verified wait for page load, clearing a checkbox,

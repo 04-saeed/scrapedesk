@@ -1,5 +1,15 @@
 # First extraction and recovery
 
+## Reuse cleaning rules
+
+In **Clean**, preview a transformation and choose the download format,
+then **Save recipe**. Each scraper holds one encrypted recipe. It includes
+search and filter text, sort order, missing-value rules and column mappings.
+Avoid entering credentials. On another run of that scraper choose **Load
+recipe** and preview again. If the source columns changed, rebuild the
+recipe. **Delete recipe** leaves source records and current controls intact.
+Recipes never trigger automatic transfers.
+
 **Workflow builder** starts a new Browser job with the step editor open.
 Use **Wait for page load** for the document load event. For data that
 arrives later use **Wait for element** with a visible CSS selector.

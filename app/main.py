@@ -665,6 +665,52 @@ def merge_workspace(kind: workspace.Kind, request: workspace.Request, format: ex
         return {"columns": columns, "counts": counts, "rows": list(workspace.results(work, limit, offset))}
 
 
+@app.put("/api/runs/{run_id}/clean/recipe")
+def store_recipe(run_id: int, recipe: clean.Recipe, format: export.Format = "csv"):
+    run = require_run(run_id)
+    owner = run["scraper_id"]
+    try:
+        recipe.validate_sources(output_columns(run["config"])[:-2])
+        if len(recipe.filters) > 1:
+            raise ValueError("The saved editor supports one column filter.")
+        token = vault.seal_private(json.dumps({"owner": owner, "format": format, "recipe": recipe.model_dump()}))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except vault.VaultError:
+        raise HTTPException(409, "Unlock the credential store before saving a recipe.") from None
+    with db.connect(secure=True) as conn:
+        if not conn.execute("INSERT OR REPLACE INTO meta(key,value) SELECT ?,? FROM scrapers WHERE id=?",
+                            (f"clean-recipe:{owner}", token, owner)).rowcount:
+            raise HTTPException(404, "Scraper no longer exists.")
+    return {"saved": True}
+
+
+@app.get("/api/runs/{run_id}/clean/recipe")
+def load_recipe(run_id: int):
+    run = require_run(run_id)
+    owner = run["scraper_id"]
+    token = db.meta_get(f"clean-recipe:{owner}")
+    if not token:
+        raise HTTPException(404, "No cleaning recipe saved for this scraper.")
+    try:
+        entry = json.loads(vault.decrypt(token))
+        if entry["owner"] != owner or entry["format"] not in export.MEDIA:
+            raise ValueError
+        recipe = clean.Recipe.model_validate(entry["recipe"])
+        recipe.validate_sources(output_columns(run["config"])[:-2])
+    except (KeyError, TypeError, ValueError, vault.VaultError):
+        raise HTTPException(409, "Check the original credential store and this run’s source columns.") from None
+    return {"recipe": recipe.model_dump(), "format": entry["format"]}
+
+
+@app.delete("/api/runs/{run_id}/clean/recipe")
+def forget_recipe(run_id: int):
+    owner = require_run(run_id)["scraper_id"]
+    with db.connect(secure=True) as conn:
+        conn.execute("DELETE FROM meta WHERE key=?", (f"clean-recipe:{owner}",))
+    return {"saved": False}
+
+
 @app.post("/api/runs/{run_id}/clean")
 def clean_rows(run_id: int, recipe: clean.Recipe, format: export.Format | None = None,
                offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):

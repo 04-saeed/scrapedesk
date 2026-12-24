@@ -88,8 +88,28 @@ def test_copy_and_download_in_browser(server):
                 save.click()
             row, = json.loads(event.value.path().read_text(encoding="utf8"))
             assert row["Product"] == "WIRELESS MOUSE" and row["scraped_at"] and row["source_url"]
+            page.on("dialog", lambda dialog: dialog.accept())
+            with page.expect_response(lambda r: "/clean/recipe" in r.url and r.request.method == "PUT") as stored:
+                page.get_by_role("button", name="Save recipe").click()
+            assert stored.value.ok
+            with sqlite3.connect(server.database) as conn:
+                token = conn.execute("SELECT value FROM meta WHERE key=?", (f"clean-recipe:{scraper}",)).fetchone()[0]
+                assert token and "wireless" not in token and "Product" not in token
             page.get_by_label("Output name").fill("Changed")
             assert save.is_disabled()
+            second = server.run_to_end(scraper)
+            page.goto(server.url + f"/#/run/{second['id']}")
+            page.get_by_role("tab", name="Clean", exact=True).click()
+            page.get_by_role("button", name="Load recipe").click()
+            page.get_by_text("title → Product · Uppercase", exact=True).wait_for()
+            assert save.is_disabled()
+            assert page.get_by_label("Clean file format").input_value() == "json"
+            page.get_by_role("button", name="Preview cleaned data").click()
+            page.get_by_text("WIRELESS MOUSE", exact=True).wait_for()
+            with page.expect_response(lambda r: "/clean/recipe" in r.url and r.request.method == "DELETE") as deleted:
+                page.get_by_role("button", name="Delete recipe").click()
+            assert deleted.value.ok
+            assert server.client.get(path + "/clean/recipe").status_code == 404
         finally:
             browser.close()
     assert server.client.get(path + "/items").json() == original

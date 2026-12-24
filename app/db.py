@@ -157,6 +157,7 @@ def list_scrapers() -> list[dict]:
 
 def delete_scraper(scraper_id: int) -> None:
     with connect(secure=True) as db:  # its saved keys go too (ON DELETE CASCADE), overwritten
+        db.execute("DELETE FROM meta WHERE key=?", (f"clean-recipe:{scraper_id}",))
         for prefix in ("meter:", "duplicates:"):
             db.execute("DELETE FROM meta WHERE key IN (SELECT ? || id FROM runs WHERE scraper_id=?)",
                        (prefix, scraper_id))

@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4A reusable recipes after 84f6eae
+Updated db.py, main.py, static/clean.js, test_clean, schema, API and user
+guides. 24 targeted passes. One recipe per scraper and one filter per
+saved recipe. No automatic external delivery. Next review remaining
+integration and data management requirements.
+
 ## Phase 3D and 6B workflow controls after 7b5c2fc
 Updated engine/workflow.py, static workflow.js, app.js, library.js and
 index.html, test_workflow and USER_GUIDE. 16 passes. Forms with method,
