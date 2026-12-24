@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7 regression at d2db355
+Updated TEST_REPORT.md, PROGRESS.md and CHANGELOG.md. Browser cap and
+wizard recovery passed under suite load. 825 passed, 2 platform skips,
+1 failure. Stopped at test_direct_workflow_and_picker. Next trace the
+dialog opening action and response in tests/test_workflow.py before
+rerunning remaining checks. Cause unknown. Release verification incomplete.
+
 ## Phase 2C wizard recovery after a623906
 Resolved the wizard failure below. app/engine/smart.py excludes menu items
 from list detection without skipping embedded records. app/main.py stops

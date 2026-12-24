@@ -1,5 +1,12 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Windows regression at d2db355
+Full pytest -q --tb=line -rs -x stopped at the first failure after 2211.46 s.
+825 passed, 2 skipped, 1 failed. Browser cap and Smart Mode passed.
+tests/test_workflow.py::test_direct_workflow_and_picker timed out waiting
+30 seconds for a visible dialog. Later cases were not run. Windows skips
+were SIGKILL in test_process_cleanup.py and Unix permissions in test_vault.py.
+
 ## Phase 2C wizard recovery after a623906
 30 targeted Smart Mode and end-to-end checks passed in 182.66 s, 36 deselected.
 Both wizard sources previewed the expected records. Added a menu plus JSON
