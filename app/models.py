@@ -101,6 +101,7 @@ class PageSource(BaseModel):
     api_params: dict[str, str] = Field(default_factory=dict)
     # How the request is sent. A body needs POST, and POST needs the person's confirmation (apirequest.py).
     api_method: Literal["GET", "POST"] = "GET"
+    api_usd_per_1000: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
     api_post_authorized: bool = False
     api_body_type: Literal["none", "json", "form", "graphql"] = "none"
     api_body: str = Field(default="", max_length=apirequest.MAX_BODY_CHARS)  # JSON text, form text or the GraphQL query

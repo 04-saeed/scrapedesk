@@ -544,6 +544,9 @@ def run_index(before: int | None = Query(None, ge=1, le=2**63-1), datasets: bool
 def get_run(run_id: int):
     run = require_run(run_id)
     run["meter"] = db.read_meter(run_id)
+    rate = run["config"].get("api_usd_per_1000")
+    if rate is not None and run["meter"] and run["meter"].get("api_attempts"):
+        run["meter"]["api_estimated_usd"] = run["meter"]["api_attempts"] * rate / 1000
     run["diagnosis"] = diagnostics.guidance(run)
     if run["config"].get("use_proxy"):
         run["proxy_usage"] = proxy.usage(run_id)

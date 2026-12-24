@@ -1,5 +1,11 @@
 # Dashboard API
 
+Scraper configuration accepts optional api_usd_per_1000 from 0 through
+1,000,000. GET /api/runs/{id} includes meter.api_attempts for newly metered
+runs and meter.api_estimated_usd when an attempt and a rate are present.
+The estimate is attempts multiplied by the run's rate divided by 1,000.
+Missing estimates indicate unavailable data. Older runs may lack these fields.
+
 POST /api/runs/{id}/retry queues a fresh manual job for a failed run.
 The response contains run_id. Supply confirmed=true only after confirming
 permission to repeat POST requests or workflow actions. A nonfailed run,

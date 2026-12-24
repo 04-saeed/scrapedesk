@@ -27,12 +27,15 @@ class RunMeter:
         self.prior = db.read_meter(self.run_id) or {}
         self.started = time.monotonic()
         self.ok = self.errors = 0
+        self.api_attempts = self.prior.get("api_attempts", 0)
         self.stage = "Starting"
         self.origin = ""
         self.timer = LoopingCall(self.flush)
         self.timer.start(1)
 
     def request(self, request):
+        if request.meta.get("api_attempt"):
+            self.api_attempts += 1
         target = netguard.parse_url(request.url)
         self.origin = redact.redact(f"{target.scheme}://{target.host_header}")
         self.stage = ("Checking site rules" if target.path == "/robots.txt" else
@@ -46,6 +49,7 @@ class RunMeter:
     def flush(self):
         exceptions = self.crawler.stats.get_value("downloader/exception_count", 0)
         snapshot = {"stage": self.stage, "origin": self.origin,
+                    "api_attempts": self.api_attempts,
                     "requests": self.prior.get("requests", 0) + self.crawler.stats.get_value("downloader/request_count", 0),
                     "success": self.prior.get("success", 0) + self.ok,
                     "failed": self.prior.get("failed", 0) + self.errors + exceptions,

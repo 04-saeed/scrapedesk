@@ -1,5 +1,13 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5D API metering after 2c6095d
+app/models.py and app/static/app.js accept an optional flat rate.
+app/engine/api_spider.py and meter.py count API attempts. app/main.py
+uses the run snapshot. Updated tests/test_meter.py, tests/test_api_e2e.py,
+USER_GUIDE.md and API_DOCUMENTATION.md. 55 passes and two follow-up passes.
+Estimates exclude previews and tiering. Next review remaining integration
+and dashboard acceptance gaps. Importer recovery pending.
+
 ## Phase 5A local assistant after 7e4761e
 app/engine/assistant.py handles compound names and trailing exclusion
 phrases for field suggestions and their sample rows. tests/test_assistant.py

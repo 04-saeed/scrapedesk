@@ -1,5 +1,18 @@
 # First extraction and recovery
 
+## Estimating API costs
+
+In JSON/API mode, expand **Headers, parameters and pagination**. Enter
+your provider's flat USD rate per 1,000 requests. Leave it blank if unknown.
+Use zero only for a known free rate. The run monitor counts API downloader
+attempts, including retries and redirects, separately from robots checks.
+It uses the rate saved when that run started, even after later edits.
+
+These figures exclude previews and can miss activity between the last
+statistics update and an interrupted worker. A provider may charge by
+record, credit or tier, or waive failed requests. Check its billing report
+for actual charges. The estimate does not enforce a spending limit.
+
 ## Choosing columns with local suggestions
 
 Enter the page address and describe the columns, then choose **Suggest

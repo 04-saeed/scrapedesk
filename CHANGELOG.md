@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Run history shows API attempts and optional estimated USD cost using a saved flat rate per 1,000 attempts.
+
 - Local field suggestions recognize compound names, distinguish email from street addresses and support trailing exclusions.
 
 - Prevented saved API headers and parameters from following a change of origin, including when an older job resumes after a scraper edit.

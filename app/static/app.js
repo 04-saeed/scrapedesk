@@ -345,7 +345,7 @@ const newDraft = () => ({
   next_selector: '', next_button_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   max_runtime_seconds: 0, schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
   detail_next_selector: '', detail_origins: '', max_detail_pages: 0,
-  api_source: 'response', api_headers: {}, api_params: {}, api_item_path: '',
+  api_source: 'response', api_headers: {}, api_params: {}, api_item_path: '', api_usd_per_1000: null,
   api_fields: [{ name: 'title', path: '' }], api_pagination: 'none', api_page_param: 'page',
   api_page_size: 20, api_cursor_path: '', api_page_in: 'query', api_embedded_selector: '',
   api_method: 'GET', api_post_authorized: false, api_body_type: 'none', api_body: '', api_variables: '',
@@ -537,7 +537,8 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   const input = (key, attributes = {}) => {
     const node = h('input', { ...attributes, value: draft[key] });
     node.addEventListener('input', () => {
-      draft[key] = node.type === 'number' ? Number(node.value) : node.value.trim();
+      draft[key] = key === 'api_usd_per_1000' && node.value === '' ? null :
+        node.type === 'number' ? Number(node.value) : node.value.trim();
     });
     controls[key] = node;
     return node;
@@ -912,6 +913,9 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
         apiParamsEditor.node,
         h('button', { class: 'btn small', type: 'button', text: 'Add parameter', onclick: () => apiParamsEditor.add() }),
         labeled('Pagination', apiPaginationSelect),
+        labeled('USD per 1,000 API requests (optional)',
+          input('api_usd_per_1000', { type: 'number', min: 0, max: 1000000, step: 'any' }),
+          'Estimate only. Includes retries and redirects. Excludes previews and site rules. Leave blank for unknown rates.'),
         h('div', { class: 'api-grid' }, apiPagePair, apiPageSizePair, apiCursorPair, apiContinuePair, apiPageInPair))));
   showApiRequestOptions();
 
@@ -1329,6 +1333,9 @@ async function runPage(id, runId, initialTab = 'data') {
         meter && meter.origin && fact('Last request origin', meter.origin),
         meter && run.status === 'running' && fact('Stage', meter.stage),
         meter && fact('HTTP successes', number(meter.success)),
+        meter?.api_attempts > 0 && fact('API attempts', number(meter.api_attempts)),
+        meter?.api_estimated_usd != null && fact('Estimated API cost',
+          meter.api_estimated_usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 })),
         meter && fact('Request failures', number(meter.failed)),
         meter && fact('Duplicate rows', number(meter.duplicates)),
         meter && fact('Received', formatSize(meter.bytes)),

@@ -1,5 +1,12 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 5D API metering after 2c6095d
+55 meter, connector, API spider and UI checks passed in 63.20 s.
+Two follow-up cases passed in 14.28 s, including one expanded earlier
+case. Verified Chromium saving a blank rate, historical pricing, zero
+cost, invalid rates and two attempts for a local 429 then success.
+No paid calls or provider billing comparisons.
+
 ## Phase 5A local assistant after 7e4761e
 24 assistant and AI settings tests passed in 11.23 s. Chromium checked
 local JSON suggestions and the directory workflow. Unit cases covered

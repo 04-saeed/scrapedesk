@@ -265,6 +265,8 @@ def test_a_429_with_retry_after_is_waited_out_and_the_run_still_completes(server
     log = log_of(server, run)
     assert "answered HTTP 429" in log and "Waiting 1 second" in log
     assert calls(server, who) == 2
+    assert run["meter"]["api_attempts"] == 2
+    assert "api_estimated_usd" not in run["meter"]
 
 
 def test_a_site_that_keeps_saying_slow_down_ends_the_run_with_a_clear_reason(server):

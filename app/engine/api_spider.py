@@ -113,7 +113,8 @@ class ApiSpider(BaseSpider):
         self.seen_requests.add(key)
         return scrapy.Request(url, method=self.source.api_method, body=payload, headers=headers, callback=self.parse,
                               errback=self.on_error,
-                              meta={"page_number": page_number, "api_body": body, "api_variables": variables})
+                              meta={"api_attempt": True, "page_number": page_number,
+                                    "api_body": body, "api_variables": variables})
 
     # ------------------------------------------------------------ reading responses
 
