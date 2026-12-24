@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Synchronized the workflow picker test with navigation and checked its sample request and response.
+
 - Recorded the Windows regression stop at the workflow picker dialog after 825 passes.
 
 - Smart Mode preserves embedded JSON on pages with menus and stops when a browser probe fails or encounters access restrictions.

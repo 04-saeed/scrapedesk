@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7 picker follow-up after c1d2e6b
+tests/test_workflow.py now distinguishes two forms with the same address
+label and checks the picker response. 16 workflow and workspace tests
+passed. A navigation race was possible but unproven. Next verify the
+full suite under load. Importer recovery remains pending.
+
 ## Phase 7 regression at d2db355
 Updated TEST_REPORT.md, PROGRESS.md and CHANGELOG.md. Browser cap and
 wizard recovery passed under suite load. 825 passed, 2 platform skips,

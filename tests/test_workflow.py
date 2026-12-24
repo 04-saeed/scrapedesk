@@ -81,8 +81,14 @@ def test_direct_workflow_and_picker(server):
             page.get_by_label("Step 1 action").select_option("wait_page")
             assert page.get_by_label("Step 1 CSS selector").count() == 0
             page.get_by_role("link", name="Visual selector", exact=True).click()
+            # Both routes have a Page address. Wait for the new form before filling it.
+            page.get_by_role("heading", name="Visual selector", exact=True).wait_for()
             page.get_by_label("Page address").fill(server.url + "/demo/shop")
-            page.get_by_text("Open visual sample", exact=True).click()
+            with page.expect_response(lambda r: r.url == server.url + "/api/pick") as sample:
+                page.get_by_text("Open visual sample", exact=True).click()
+            assert sample.value.request.post_data_json["start_url"] == server.url + "/demo/shop"
+            assert sample.value.status == 200, sample.value.status
+            assert sample.value.json()["item_selector"]
             page.get_by_role("dialog").wait_for()
         finally:
             browser.close()

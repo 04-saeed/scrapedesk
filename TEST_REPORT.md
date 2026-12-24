@@ -1,5 +1,11 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Workflow picker follow-up after c1d2e6b
+All 16 workflow and workspace tests passed in 46.15 s. The picker test
+now waits for the destination heading and verifies the sample URL, HTTP
+status and item selector before checking dialog visibility. The earlier
+timeout did not establish which step failed. No timeout was extended.
+
 ## Windows regression at d2db355
 Full pytest -q --tb=line -rs -x stopped at the first failure after 2211.46 s.
 825 passed, 2 skipped, 1 failed. Browser cap and Smart Mode passed.
