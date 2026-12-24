@@ -1,5 +1,18 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 2C wizard recovery after a623906
+30 targeted Smart Mode and end-to-end checks passed in 182.66 s, 36 deselected.
+Both wizard sources previewed the expected records. Added a menu plus JSON
+fixture and checks for access restrictions and errors on both browser probes.
+
+## Targeted Windows run after a623906 with pending Smart Mode changes
+Ran pytest -q --tb=line -rs -x tests/test_browser_cap.py tests/test_smart_sources.py
+tests/test_end_to_end.py -k "browser_cap or smart or probe or restriction or repeated_menu or guidance or auto_json".
+34 passed, 1 failed, 36 deselected in 211.55 s. Browser cap tests passed.
+test_auto_json_wizard_can_preview failed at tests/test_smart_sources.py:91.
+The API radio stayed unchecked for 30 seconds after Find data. Cause unknown.
+Stopped before a new full regression.
+
 ## Phase 4E comparison scaling after dadcb73
 41 checks passed in 55.79 s across history, advanced exports, engine and
 HTTP run comparisons. Chromium traversed 201 changed API records.

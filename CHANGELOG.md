@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Smart Mode preserves embedded JSON on pages with menus and stops when a browser probe fails or encounters access restrictions.
+
 - Added paged comparisons using disk-backed indexes and corrected automatic API key-column selection.
 
 - Enabled older source lookup and paginated business and property previews.

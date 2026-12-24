@@ -1,5 +1,20 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 2C wizard recovery after a623906
+Resolved the wizard failure below. app/engine/smart.py excludes menu items
+from list detection without skipping embedded records. app/main.py stops
+on restricted or failed browser probes. tests/test_smart_sources.py covers
+both cases. 30 targeted passes. Next run the Windows regression suite.
+Cloud importer recovery remains outstanding.
+
+## Phase 2C after a623906, paused on wizard failure
+Pending app/main.py, app/engine/smart.py and tests/test_smart_sources.py
+stop Smart Mode on restricted or failed browser probes and refine menu
+detection. Browser cap checks passed. Targeted run stopped after 34 passes
+and one failure. Investigate the JSON wizard selection at line 91 by
+checking the Find data response and browser errors before committing.
+Current tree has no new full-suite result.
+
 ## Phase 4E comparison scaling after dadcb73
 Updated compare.py, main.py, static/app.js, test_history, limitations,
 API and user guides. 41 passes. Temporary SQLite indexes bound memory

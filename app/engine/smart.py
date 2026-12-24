@@ -102,7 +102,12 @@ def decide(status: int, content_type: str, url: str, html: str) -> SmartDecision
     hint = navigation_hint(page, url)
     if hint and hint.classification == "directory" and not page.css("table"):
         return hint
-    found = detect(html, url, limit=1)
+    candidate = html
+    if hint and hint.classification == "navigation":
+        # Menu links can coexist with embedded data, JS shells or unlinked records.
+        page.css("nav, [role=navigation], header a[href], footer a[href]").drop()
+        candidate = page.get()
+    found = detect(candidate, url, limit=1)
     if (hint and hint.classification == "homepage" and found and found[0]["item_selector"] in ("a", "body > a")
             and not page.css("article, table, main, script")):
         return hint

@@ -18,6 +18,40 @@ def test_guidance(html, expected):
     assert decide(200, "text/html", "https://example.org/", html).classification == expected
 
 
+def test_navigation_does_not_hide_embedded_records():
+    html = ('<nav><a href="/">Home</a></nav>'
+            '<script type="application/json">{"items":[{"name":"A"},{"name":"B"}]}</script>')
+    assert decide(200, "text/html", "https://example.org/", html).classification == "embedded"
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 503, 200, None])
+@pytest.mark.parametrize("restricted_at", [2, 3])
+def test_browser_restriction_never_returns_earlier_sample(monkeypatch, status, restricted_at):
+    calls = []
+
+    def load(source):
+        calls.append(source.mode)
+        html = '<div id="root"></div>' if len(calls) == 1 else "<article>Sample</article>"
+        if len(calls) == restricted_at:
+            if status is None:
+                raise main.HTTPException(422, "Denied by site rules")
+            if status == 200:
+                html = "<title>Just a moment...</title>"
+            return dict(url=source.start_url, status=status, html=html)
+        return dict(url=source.start_url, status=200, html=html)
+
+    monkeypatch.setattr(main, "load", load)
+    with pytest.raises(main.HTTPException) as caught:
+        main.detect_fields(DetectRequest(start_url="https://example.org/items"))
+    assert caught.value.status_code == 422
+    assert calls == ["http"] + ["browser"] * (restricted_at - 1)
+
+
+def test_repeated_menu_is_not_a_listing():
+    menu = "<nav><ul>" + "".join(f'<li><a href="/{i}">Page {i}</a></li>' for i in range(8)) + "</ul></nav>"
+    assert decide(200, "text/html", "https://example.org/", menu).classification == "navigation"
+
+
 def test_reuse_first_response(monkeypatch):
     calls = []
 

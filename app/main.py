@@ -148,21 +148,27 @@ def smart_fetch(source) -> tuple[dict, smart.SmartDecision | None]:
     if decision.classification == "blocked":
         raise HTTPException(422, decision.reason)
     if decision.mode == "browser":
-        page = load(source.model_copy(update={"mode": "browser"}))
-        if looks_like_challenge(page["html"]):
-            raise HTTPException(422, "Browser verification required. Use a permitted API or dataset.")
-        try:
-            scrolled = load(source.model_copy(update={"mode": "browser", "scroll_times": SCROLL_PROBE_TIMES}))
-            if looks_like_challenge(scrolled["html"]):
-                return page, decision
-            if _best_count(scrolled["html"], scrolled["url"]) > _best_count(page["html"], page["url"]):
-                page = scrolled
-                decision = smart.SmartDecision(
-                    "browser", decision.reason + f" This page also loads more as you scroll, so Smart Mode will "
-                    f"scroll {SCROLL_PROBE_TIMES} times by default - raise it below if you need even more.",
-                    decision.classification, scroll_times=SCROLL_PROBE_TIMES)
-        except HTTPException:
-            pass  # the plain browser fetch above already succeeded; skip the scroll recommendation, not the result
+        def probe(scrolls):
+            result = load(source.model_copy(update={"mode": "browser", "scroll_times": scrolls}))
+            status = result["status"]
+            if status == 429:
+                raise HTTPException(422, "HTTP 429. Respect Retry-After and reduce your request rate.")
+            if status in (401, 403) or looks_like_challenge(result["html"]):
+                raise HTTPException(422, "Browser access restricted. Check permissions or use a permitted API or dataset.")
+            if status >= 400:
+                raise HTTPException(422, f"Browser probe returned HTTP {status}. Check the source before retrying.")
+            return result
+
+        page = probe(source.scroll_times)
+        if source.scroll_times >= SCROLL_PROBE_TIMES:
+            return page, decision
+        scrolled = probe(SCROLL_PROBE_TIMES)
+        if _best_count(scrolled["html"], scrolled["url"]) > _best_count(page["html"], page["url"]):
+            page = scrolled
+            decision = smart.SmartDecision(
+                "browser", decision.reason + f" This page also loads more as you scroll, so Smart Mode will "
+                f"scroll {SCROLL_PROBE_TIMES} times by default - raise it below if you need even more.",
+                decision.classification, scroll_times=SCROLL_PROBE_TIMES)
     return page, decision
 
 
