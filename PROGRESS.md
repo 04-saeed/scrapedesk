@@ -1,5 +1,13 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4D failed job retry after 05ebe1e
+app/db.py and app/main.py check settings and active jobs atomically for
+failed retries. app/static/app.js confirms repeat actions. Updated
+USER_GUIDE.md, API_DOCUMENTATION.md and tests/test_recovery.py. 13 tests
+passed. Credentials use the current store. Even schedule edits require a
+new run. Next check remaining Phase 4 recovery and Phase 5 integration
+gaps independently of the missing cloud importer.
+
 ## Phase 7F Windows startup after 78b1043
 start.bat now falls back to python when py fails and propagates the exit
 code. Added tests/windows_install.py and INSTALLATION.md instructions.

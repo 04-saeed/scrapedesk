@@ -247,6 +247,26 @@ def create_run(scraper_id: int, settings: dict, source: str) -> int:
         return cursor.lastrowid
 
 
+def retry_failed(run_id: int) -> int | None:
+    """Claim a fresh job only if the failed run still describes this scraper."""
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT r.scraper_id, r.config, s.config FROM runs r JOIN scrapers s ON s.id=r.scraper_id "
+            "WHERE r.id=? AND r.status='failed' AND NOT EXISTS (SELECT 1 FROM runs a "
+            "WHERE a.scraper_id=r.scraper_id AND a.status IN "
+            "('queued','running','paused','interrupted','waiting_auth','waiting_verification'))",
+            (run_id,),
+        ).fetchone()
+        if not row or json.loads(row[1]) != json.loads(row[2]):
+            return None
+        refuse_plaintext_secrets(json.loads(row[2]))
+        return db.execute(
+            "INSERT INTO runs (scraper_id, config, source, status, created_at) VALUES (?, ?, 'manual', 'queued', ?)",
+            (row[0], row[2], now()),
+        ).lastrowid
+
+
 def get_run(run_id: int) -> dict | None:
     with connect() as db:
         return _row(db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone())

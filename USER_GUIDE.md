@@ -250,3 +250,12 @@ queues once when the app next becomes available.
 Leave the server running for schedules. Paused runs can defer scheduled
 work for the same scraper. Deleting a scraper also deletes its historical
 results. Export anything you need to retain first.
+
+## Retrying a failed job
+
+Open the failed run and choose **Retry** to start from the beginning
+with current credentials. The original run and its records stay in history.
+Confirm permission before repeating a workflow or POST request. If another
+job is active, finish it first. If settings changed, review **Edit scraper**
+and start a new run with the intended settings. For a paused or interrupted
+job, use **Resume** to continue the existing run instead.

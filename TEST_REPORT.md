@@ -1,5 +1,10 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 4D failed job retry after 05ebe1e
+13 recovery and scheduling tests passed in 24.02 s. Four concurrent
+claims produced one job. Confirmed POST gating, changed source rejection,
+retained failure history and navigation to a fresh job in Chromium.
+
 ## Phase 7F clean Windows installation after 78b1043
 Two opt-in tests passed in 84.88 s. A failing launcher executable triggered
 PATH fallback and the batch script preserved exit code 17. Real start.bat

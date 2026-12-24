@@ -130,6 +130,61 @@ def test_pause_resume_real_worker(server):
     assert server.client.post(path + "/resume").status_code == 409
 
 
+def test_retry_claim_is_atomic(run_id):
+    from concurrent.futures import ThreadPoolExecutor
+
+    assert db.retry_failed(run_id) is None
+    db.finish_run(run_id, "failed")
+    with ThreadPoolExecutor(4) as pool:
+        claims = list(pool.map(db.retry_failed, [run_id] * 4))
+    new_id, = [claim for claim in claims if claim]
+    assert db.get_run(new_id)["status"] == "queued"
+    assert db.get_run(run_id)["status"] == "failed"
+
+
+def test_retry_requires_repeat_permission(run_id):
+    from app import main
+
+    cfg = {**db.get_run(run_id)["config"], "api_method": "POST"}
+    scraper = db.create_scraper(cfg, None)
+    failed = db.create_run(scraper, cfg, "manual")
+    db.finish_run(failed, "failed")
+    with pytest.raises(main.HTTPException) as error:
+        main.retry_run(failed)
+    assert error.value.status_code == 409
+    assert main.retry_run(failed, confirmed=True)["run_id"] != failed
+
+
+def test_retry_in_chromium(server):
+    settings = {"start_url": server.url + "/demo/shop", "item_selector": "article",
+                "fields": [{"name": "title", "selector": "h3"}], "max_pages": 1}
+    scraper = server.client.post("/api/scrapers", json=settings).json()["id"]
+    with sqlite3.connect(server.database) as con:
+        failed = con.execute(
+            "INSERT INTO runs (scraper_id, config, source, status, created_at) "
+            "SELECT id, config, 'manual', 'failed', ? FROM scrapers WHERE id=?", (db.now(), scraper)
+        ).lastrowid
+    path = f"/api/runs/{failed}/retry"
+    edit = f"/api/scrapers/{scraper}"
+    changed = {**settings, "start_url": server.url + "/demo/embedded"}
+    assert server.client.put(edit, json=changed).is_success
+    assert server.client.post(path).status_code == 409
+    assert server.client.put(edit, json=settings).is_success
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url + f"/#/run/{failed}")
+            with page.expect_response(server.url + path + "?confirmed=false") as result:
+                page.get_by_role("button", name="Retry", exact=True).click()
+            assert result.value.ok
+            new_id = result.value.json()["run_id"]
+            assert new_id != failed
+            page.wait_for_url(server.url + f"/#/run/{new_id}")
+        finally:
+            browser.close()
+
+
 def test_run_controls_in_chromium(server):
     settings = {"start_url": server.url + "/demo/shop", "item_selector": "article",
                 "fields": [{"name": "title", "selector": "h3"}], "delay": 5, "max_pages": 3}

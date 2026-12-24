@@ -557,6 +557,21 @@ def get_run(run_id: int):
     return run
 
 
+@app.post("/api/runs/{run_id}/retry")
+def retry_run(run_id: int, confirmed: bool = False):
+    with dispatcher.lock:
+        run = require_run(run_id)
+        if run["status"] != "failed":
+            raise HTTPException(409, "Only failed runs can be retried.")
+        cfg = run["config"]
+        if (cfg.get("workflow") or cfg.get("api_method") == "POST") and not confirmed:
+            raise HTTPException(409, "Confirm permission to repeat the request or workflow.")
+        new_id = db.retry_failed(run_id)
+        if new_id is None:
+            raise HTTPException(409, "Another job is active or settings changed. Review the scraper before starting a new run.")
+        return {"run_id": new_id}
+
+
 @app.post("/api/runs/{run_id}/pause")
 def pause_run(run_id: int):
     require_run(run_id)

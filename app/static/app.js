@@ -1286,7 +1286,15 @@ async function runPage(id, runId, initialTab = 'data') {
       ? Math.ceil(meter.seconds * (run.config.max_pages - run.pages) / run.pages) : null;
     const seconds = run.started_at ? Math.max(0, Math.round((new Date(run.finished_at ?? Date.now()) - new Date(run.started_at)) / 1000)) : null;
     const fact = (name, content) => h('div', {}, h('dt', { text: name }), h('dd', {}, content));
-    const again = h('button', { class: 'btn', type: 'button', text: run.status === 'failed' ? 'Retry' : 'Run again', onclick: () => busy(again, 'Starting…', () => startRun(run.scraper_id)) });
+    const retry = run.status === 'failed';
+    const again = h('button', { class: 'btn', type: 'button', text: retry ? 'Retry' : 'Run again',
+      onclick: () => busy(again, 'Starting…', async () => {
+        if (!retry) return startRun(run.scraper_id);
+        const repeat = run.config.workflow?.length || run.config.api_method === 'POST';
+        if (repeat && !confirm('Start over with the current credentials? Confirm you have permission to repeat these actions.')) return;
+        const result = await api(`/runs/${runId}/retry?confirmed=${Boolean(repeat)}`, { method: 'POST' });
+        location.hash = `#/run/${result.run_id}`;
+      }) });
     const waiting = run.status.startsWith('waiting_');
     const resumable = waiting || ['paused', 'interrupted'].includes(run.status);
     const pause = h('button', { class: 'btn', type: 'button', text: resumable ? 'Resume' : 'Pause',

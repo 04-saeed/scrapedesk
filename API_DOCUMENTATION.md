@@ -1,5 +1,12 @@
 # Dashboard API
 
+POST /api/runs/{id}/retry queues a fresh manual job for a failed run.
+The response contains run_id. Supply confirmed=true only after confirming
+permission to repeat POST requests or workflow actions. A nonfailed run,
+missing confirmation, changed configuration or active job returns 409.
+Configuration comparison includes schedule settings. Credentials come
+from the current store. No historical credentials are restored.
+
 GET /api/runs/{id}/changes accepts offset for paging the added, removed
 and changed groups together. Counts cover the entire comparison. Each
 group returns up to 200 entries. The changes/export endpoint streams
