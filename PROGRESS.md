@@ -1,5 +1,16 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7B live verification after df65044
+tests/live_sources.py and TEST_REPORT record three passing live checks
+in 44.99 s. The author-only discrepancy was two expected duplicates.
+Next test detail extraction and scrolling. File import remains pending.
+
+## Phase 7B live source checks after df65044
+Uncommitted tests/live_sources.py and TEST_REPORT.md. Stopped on the first
+failure. Books passed, JavaScript Quotes produced 8 stored author rows
+against 10 expected. Check duplicate counts and use a distinguishing field
+to verify all ten items. USGS and remaining live cases pending.
+
 ## Phase 7A Windows regression at 13804cf
 Full pytest exited successfully after 960.56 s. 809 passed, 2 platform
 skips and no failures. Updated TEST_REPORT, CHANGELOG and this ledger.

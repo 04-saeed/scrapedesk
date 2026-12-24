@@ -1,5 +1,40 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7B public sources after df65044
+
+Opt-in command `python -m pytest -x -s tests/live_sources.py` passed
+3 tests in 44.99 s. Times cover enqueue through completion. The
+[practice provider](https://toscrape.com/) invites extraction and the
+[USGS feed](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php)
+supports programmatic use. All checks kept robots enabled.
+
+| Source | Engine and fields | Expected | Observed | Seconds |
+|---|---|---|---|---:|
+| https://books.toscrape.com/ | HTTP title, price | two pages, 40 | 2 pages, 40 | 8.34 |
+| https://quotes.toscrape.com/js/ | Chromium quotation, author | 10 distinct texts | 1 page, 10 texts, 8 authors | 9.63 |
+| https://quotes.toscrape.com/js/ | Chromium author | 10 including duplicates | 1 page, 8 stored, 2 duplicates | 9.39 |
+| https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson | API ID, magnitude, place | nonempty feed | 1 page, 236 | 8.14 |
+
+The earlier failure counted unique authors as quotations. No change
+to production deduplication. Feed counts vary and results are capped at
+500 rows. No scraped records committed.
+
+## Phase 7B first live checks after df65044
+
+Used the [publisher’s scraping sandbox](https://toscrape.com/) with
+robots preflight, temporary storage, no proxy and a two-second delay.
+Running pytest -x -s tests/live_sources.py stopped on the first failure
+after 23.96 s. Timings below cover queue through terminal status.
+
+| Source | Engine and fields | Expected | Observed | Seconds | Result |
+|---|---|---|---|---:|---|
+| https://books.toscrape.com/ | HTTP title and price | 2 pages, 40 rows | 2 pages, 40 rows | 7.38 | Pass |
+| https://quotes.toscrape.com/js/ | Browser author only | 1 page, 10 rows | 1 page, 8 rows | 10.02 | Fail |
+
+The browser job completed. Repeated author values may collapse under
+exact-row deduplication. Check duplicate counts and distinguish quote
+records before drawing conclusions. USGS was not executed.
+
 ## Phase 7A full regression at 13804cf
 
 Windows command `.venv\Scripts\python.exe -m pytest -q --tb=line -rs -x`
