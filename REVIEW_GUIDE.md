@@ -26,6 +26,14 @@ before assuming that cloud-only work is present.
 
 | Commit | Independent review focus |
 |---|---|
+| eb46a93 | Completeness counts across filtered pages and blank fields |
+| 1e9d2d2 and 72b6fe9 | API retry metering, missing rates and historical costs |
+| 2c6095d | Local field exclusions and limits of keyword matching |
+| 7e4761e | Scheme, host and port checks for stored API keys |
+| 35d0671 | Atomic retry claims and configuration changes |
+| 05ebe1e | Windows launcher fallback and isolated installation |
+| d2db355 | Restricted browser probes and embedded JSON |
+| e0d27d4 | Concurrent oversized responses and Chromium shutdown |
 | 6c79870 | Pause and crash recovery, encrypted request state and manual verification |
 | 96c28e5 | UTC one-shot schedules and atomic claims |
 | d91e539 | Selection of historical baselines and field changes |
@@ -44,9 +52,10 @@ requirements and browser there. Use the temporary fixtures for tests.
 ```powershell
 git status --short --branch
 git log -1 --oneline
-py -3 -m venv .venv
+python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m playwright install chromium
+.venv\Scripts\python.exe -m pytest -s -q tests/test_process_cleanup.py -k crash_restart
 .venv\Scripts\python.exe -m pytest -q --tb=line -x tests/test_netguard.py tests/test_tls.py tests/test_single_door.py
 .venv\Scripts\python.exe -m pytest -q --tb=line -x tests/test_recovery.py tests/test_advanced_exports.py tests/test_workspaces.py tests/test_ai_settings.py
 .venv\Scripts\python.exe -m pytest -q --tb=line -x -rs

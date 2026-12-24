@@ -1,5 +1,16 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7C abrupt restart benchmark after eb46a93
+Two Windows cases passed in 49.88 s. The test killed only the temporary
+app subprocess after page one and restarted against the same folder and
+loopback port. HTTP restart took 3.857 s and resume through verification
+11.614 s (6 to 18 rows). The local authenticated API took 3.390 s and
+11.934 s (3 to 8 rows). Each used a four-second page delay. Both
+retired the leftover worker, waited for explicit resume, retained first
+page IDs and data, finished three pages with zero duplicates and passed
+SQLite integrity and foreign key checks. These are individual observations,
+not availability guarantees or tests of power loss.
+
 ## Phase 6G completeness after 1e9d2d2
 Ten explorer and advanced export checks passed in 16.60 s. Chromium
 checked 55 filtered rows across two pages. Unit cases covered absent

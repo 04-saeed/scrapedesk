@@ -1,5 +1,13 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7C crash recovery after eb46a93
+tests/test_process_cleanup.py now exercises abrupt process loss and restart
+for static HTTP and an authenticated cursor API. Both passed in 49.88 s.
+REVIEW_GUIDE.md includes reproduction and recent review targets.
+Windows tested with local fixtures only. Local branches and stashes
+still show no importer. Next review independent browser recovery and
+platform-specific coverage while importer recovery remains pending.
+
 ## Phase 6G completeness after 1e9d2d2
 app/explorer.py and app/main.py scan filtered rows on demand and return
 counts. app/static/explorer.js and app/static/app.js display per-column

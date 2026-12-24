@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -222,8 +223,8 @@ def test_deleting_a_scraper_with_a_browser_run_stops_the_browser(server):
     wait_until(lambda: not running_family(token), 30)
 
 
-def start_app(folder: Path, fake_services_port: int):
-    port = free_port()
+def start_app(folder: Path, fake_services_port: int, *, port=None):
+    port = port or free_port()
     environment = {**os.environ, "DATA_DIR": str(folder), "PORT": str(port), "OPEN_BROWSER": "0", "HOST": "127.0.0.1",
                    "ALLOWED_HOSTS": "127.0.0.1,localhost"}
     process = subprocess.Popen([sys.executable, "run.py"], cwd=ROOT, env=environment)
@@ -243,6 +244,59 @@ def start_app(folder: Path, fake_services_port: int):
         process.wait()
         raise
     return process, client, port
+
+
+@pytest.mark.parametrize("mode,initial,total", [("http", 6, 18), ("api", 3, 8)])
+def test_crash_restart_preserves_committed_page(tmp_path, fake_services, mode, initial, total):
+    data = tmp_path / "recovery"
+    app, client, port = start_app(data, fake_services)
+    try:
+        settings = {"start_url": f"http://127.0.0.1:{port}/demo/shop", "delay": 4,
+                    "max_pages": 3, "item_selector": "article.product-card",
+                    "fields": [{"name": "title", "selector": "h3"}]}
+        if mode == "api":
+            settings = {"start_url": f"http://127.0.0.1:{port}/demo/api/businesses-cursor",
+                        "mode": "api", "delay": 4, "max_pages": 3, "api_item_path": "results",
+                        "api_headers": {"X-Demo-Key": "demo-secret-key"},
+                        "api_fields": [{"name": "name", "path": "name"}],
+                        "api_pagination": "cursor_path", "api_page_param": "cursor",
+                        "api_cursor_path": "next_cursor"}
+        scraper = client.post("/api/scrapers", json=settings).json()["id"]
+        rid = client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
+        path = f"/api/runs/{rid}"
+        wait_until(lambda: client.get(path).json()["items"] == initial, 60)
+        record = data / "workers" / f"run-{rid}.json"
+        token = json.loads(record.read_text())["token"]
+        with sqlite3.connect(data / "scrapedesk.db") as conn:
+            first = conn.execute("SELECT id,data FROM items WHERE run_id=? ORDER BY id", (rid,)).fetchall()
+            assert len(first) == initial
+            assert conn.execute("SELECT 1 FROM meta WHERE key=?", (f"checkpoint:{rid}",)).fetchone()
+        begin = time.monotonic()
+        app.kill()
+        app.wait(timeout=15)
+        client.close()
+        app, client, _ = start_app(data, fake_services, port=port)
+        wait_until(lambda: not running_family(token), 30)
+        restored = client.get(path).json()
+        assert (restored["status"], restored["items"]) == ("interrupted", initial)
+        assert not record.exists()
+        ready = time.monotonic()
+        client.post(path + "/resume").raise_for_status()
+        wait_until(lambda: client.get(path).json()["status"] not in ("queued", "running"), 90)
+        result = client.get(path).json()
+        assert (result["status"], result["pages"], result["items"]) == ("completed", 3, total)
+        assert result["meter"]["duplicates"] == 0
+        with sqlite3.connect(data / "scrapedesk.db") as conn:
+            rows = conn.execute("SELECT id,data FROM items WHERE run_id=? ORDER BY id", (rid,)).fetchall()
+            assert rows[:initial] == first and len(rows) == total
+            assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+        print(mode, "restart seconds", round(ready - begin, 3), "resume seconds", round(time.monotonic() - ready, 3))
+    finally:
+        client.close()
+        if app.poll() is None:
+            app.terminate()
+            app.wait(timeout=20)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="kills the app with SIGKILL")
