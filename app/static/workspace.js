@@ -3,7 +3,7 @@
 async function workspacePage(id, kind) {
   const business = kind === 'business';
   const path = '/workspaces/' + kind;
-  const { fields, sources } = await api(path);
+  const { fields, sources, more } = await api(path + '?limit=100');
   if (id !== pageId) return;
   const title = h('h1', { text: business ? 'Business data' : 'Property data' });
   if (!sources.length) {
@@ -14,8 +14,16 @@ async function workspacePage(id, kind) {
   const label = (text, control) => h('label', { class: 'labeled' }, h('span', { text }), control);
   const options = values => values.map(value => h('option', { value, text: value }));
   const blank = text => h('option', { value: '', text });
-  const source = h('select', {}, blank('Choose a finished run'), sources.map(r =>
-    h('option', { value: r.id, text: `#${r.id} · ${r.name} · ${r.items} rows` })));
+  const option = r => h('option', { value: r.id, text: `#${r.id} · ${r.name} · ${r.items} rows` });
+  const source = h('select', {}, blank('Choose a finished run'), sources.map(option));
+  const older = h('button', { class: 'btn', type: 'button', text: 'Load older runs', hidden: !more,
+    onclick: () => busy(older, 'Loading…', async () => {
+      const page = await api(path + '?limit=100&before=' + sources.at(-1).id);
+      if (id !== pageId) return;
+      sources.push(...page.sources);
+      source.append(...page.sources.map(option));
+      older.hidden = !page.more;
+    }) });
   const maps = h('div', { class: 'step-body' });
   const selected = new Map();
   const distinct = h('input', { type: 'checkbox', checked: true });
@@ -103,19 +111,26 @@ async function workspacePage(id, kind) {
     }
     return body;
   }
-  const show = h('button', { class: 'btn primary', type: 'button', text: 'Preview records',
-    onclick: () => busy(show, 'Merging…', async () => {
+  function display(offset) {
+    return busy(show, 'Merging…', async () => {
       invalidate();
       const requestId = version, body = buildRequest();
-      const result = await api(path, { method: 'POST', body });
+      const result = await api(path + '?offset=' + offset, { method: 'POST', body });
       if (requestId !== version || id !== pageId) return;
       const c = result.counts;
+      const end = offset + result.rows.length;
       preview.replaceChildren(h('h2', { text: `${c.kept} of ${c.read} records kept` }),
-        h('p', { class: 'hint', text: `${c.duplicate} duplicates detected · ${c.filtered} filtered out · ${c.empty} empty · ${c.suppressed} suppressed · First 25 records shown` }),
-        dataTable(result.columns, result.rows, []));
+        h('p', { class: 'hint', text: `${c.duplicate} duplicates detected · ${c.filtered} filtered out · ${c.empty} empty · ${c.suppressed} suppressed` }),
+        dataTable(result.columns, result.rows, []),
+        c.kept > 0 && h('div', { class: 'toolbar' },
+          h('span', { text: `Records ${offset + 1} to ${end} of ${c.kept}` }),
+          offset > 0 && h('button', { type: 'button', class: 'btn', text: 'Previous records', onclick: () => display(offset - 25) }),
+          end < c.kept && h('button', { type: 'button', class: 'btn', text: 'Next records', onclick: () => display(end) })));
       payload = body;
       download.disabled = !c.kept;
-    }) });
+    });
+  }
+  const show = h('button', { class: 'btn primary', type: 'button', text: 'Preview records', onclick: () => display(0) });
   const format = h('select', {}, options(['csv', 'xlsx', 'json', 'jsonl', 'xml', 'sqlite']));
   const download = h('button', { class: 'btn', type: 'button', text: 'Export records', disabled: true,
     onclick: () => busy(download, 'Preparing…', async () => {
@@ -131,7 +146,7 @@ async function workspacePage(id, kind) {
   view.replaceChildren(title, h('section', { class: 'step-body sheet workspace-maps', oninput: invalidate },
     h('h2', { text: 'Combine finished runs' }),
     h('p', { class: 'hint', text: 'Map each source to the same columns. The first matching record wins when deduplicating. Source URLs, timestamps and run IDs stay attached.' }),
-    h('div', { class: 'toolbar' }, label('Source run', source),
+    h('div', { class: 'toolbar' }, label('Source run', source), older,
       h('button', { type: 'button', class: 'btn', text: 'Add source', onclick: addSource })),
     maps, h('h2', { text: 'Filters' }), filterBox,
     business && h('details', { class: 'clean-rule' }, h('summary', { text: 'Suppression list' }),

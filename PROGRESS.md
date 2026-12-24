@@ -1,5 +1,10 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4B and 4C preview navigation after 292d05e
+Updated main.py, workspace.js, test_workspaces and USER_GUIDE. Five passes.
+Each preview page reruns the merge. Next review remaining advanced exports
+and historical comparisons. File import remains deferred.
+
 ## Phase 4D configuration duplication after d96b4ab
 Updated static/app.js, test_duplicate and USER_GUIDE. Six targeted passes.
 The stale list fixture is resolved. Next enable workspace preview paging.

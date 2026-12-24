@@ -641,11 +641,15 @@ def run_log(run_id: int):
 
 
 @app.get("/api/workspaces/{kind}")
-def workspace_sources(kind: workspace.Kind):
-    return {"fields": workspace.FIELDS[kind], "sources": [
-        {"id": r["id"], "name": r["config"]["name"], "items": r["items"],
-         "columns": output_columns(r["config"])[:-2]}
-        for r in db.list_runs(limit=500) if r["items"] and r["status"] in ("completed", "partial", "stopped")]}
+def workspace_sources(kind: workspace.Kind, before: int | None = Query(None, ge=1, le=2**63-1),
+                      limit: int = Query(500, ge=1, le=500)):
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id, items, config FROM runs WHERE items>0 AND "
+                            "status IN ('completed','partial','stopped') AND id<? ORDER BY id DESC LIMIT ?",
+                            (before or 2**63-1, limit + 1)).fetchall()
+    return {"fields": workspace.FIELDS[kind], "more": len(rows) > limit, "sources": [
+        {"id": r["id"], "name": cfg["name"], "items": r["items"], "columns": output_columns(cfg)[:-2]}
+        for r in rows[:limit] for cfg in [json.loads(r["config"])]]}
 
 
 @app.post("/api/workspaces/{kind}")

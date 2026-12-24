@@ -1,5 +1,10 @@
 # First extraction and recovery
 
+In Businesses or Properties, **Load older runs** extends the source list
+by up to 100 eligible datasets. Use **Next records** and **Previous
+records** to review the merge in groups of 25. Each page recomputes the
+merge. **Export records** includes every retained row across pages.
+
 Under **Scrapers**, choose **Duplicate** to create an editable copy of
 an HTTP, Browser or API configuration. Review the source, proxy choice
 and workflow steps. Supply any required query parameters, headers,

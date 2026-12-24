@@ -23,6 +23,31 @@ def snapshot(server, rows):
     return job
 
 
+def test_source_and_preview_pages(server):
+    old = snapshot(server, [{"name": f"Studio {i}"} for i in range(28)])
+    new = snapshot(server, [{"name": "Recent"}])
+    path = "/api/workspaces/business?limit=1"
+    first = server.client.get(path).json()
+    assert first["more"] and first["sources"][0]["id"] == new
+    assert server.client.get(path + f"&before={new}").json()["sources"][0]["id"] == old
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url + "/#/business")
+            page.get_by_label("Source run").select_option(str(old))
+            page.get_by_text("Add source", exact=True).click()
+            page.get_by_role("checkbox", name="I have permission").check()
+            page.get_by_text("Preview records", exact=True).click()
+            page.get_by_text("Next records", exact=True).click()
+            page.get_by_text("Records 26 to 28 of 28").wait_for()
+            page.get_by_text("Studio 27", exact=True).wait_for()
+            page.get_by_text("Previous records", exact=True).click()
+            page.get_by_text("Records 1 to 25 of 28").wait_for()
+        finally:
+            browser.close()
+
+
 def test_business_scores_and_merge(server):
     base = dict(name="Example Lab", address="Block A", email="info@lab.example", city="Amman",
                 phone="+44 20 7946 0018", website="https://lab.example")

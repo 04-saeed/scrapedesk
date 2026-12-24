@@ -1,5 +1,9 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 4B and 4C workspace previews after 292d05e
+Five tests passed in 23.27 s. Checked source cursor order, forward and
+backward Chromium navigation through 28 records, suppression and exports.
+
 ## Phase 4D duplication after d96b4ab
 Six tests passed in 40.53 s. Reloading the list after creating a fixture
 outside the tab resolved the stale view. Chromium verified both HTTP
