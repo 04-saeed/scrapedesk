@@ -22,6 +22,12 @@ permission to collect or redistribute records.
 
 ## Boundaries to verify
 
+Run `python scripts/check_advisories.py` to check public direct pins
+against [PyPI release metadata](https://docs.pypi.org/api/json/#get-a-release).
+It queries package names and versions from both requirements files.
+Exit 1 indicates a flagged version and exit 2 indicates incomplete coverage.
+Review transitive packages, Chromium and OS libraries separately.
+
 | Boundary | Controls in the current code | Review evidence |
 |---|---|---|
 | Other browser origins | Trusted host middleware, custom write header, dashboard content policy, DOM text rendering | app/main.py, app/static/app.js, test_end_to_end |

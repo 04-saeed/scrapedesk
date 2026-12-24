@@ -1,5 +1,10 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7D direct dependencies after e021522
+scripts/check_advisories.py verified all 19 explicit runtime and development
+pins against PyPI release metadata. Zero flagged, zero unknown. This is a
+point-in-time check excluding transitive packages, browser and OS components.
+
 ## Phase 7D dashboard privacy after 3ea89a3
 23 targeted tests passed in 96.89 s covering dashboard privacy, explorer,
 advanced exports, secrets UI and outbound call boundaries. Chromium

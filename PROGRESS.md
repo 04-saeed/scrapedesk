@@ -1,5 +1,10 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7D direct pins after e021522
+Added scripts/check_advisories.py, SECURITY and TEST_REPORT updates.
+19 versions checked, zero flagged. Next review transitive coverage and
+remaining acceptance gaps.
+
 ## Phase 7D dashboard privacy after 3ea89a3
 Updated main.py, static/app.js, SECURITY, TEST_REPORT and
 tests/test_dashboard_privacy.py. 23 checks passed. Automatic remote
