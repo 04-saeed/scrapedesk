@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Added browser-local dataset defaults and a documentation page with guide download.
+
 - Extended the opt-in PyPI check to installed transitive dependencies.
 
 - Added a repeatable PyPI release advisory check for direct pins.

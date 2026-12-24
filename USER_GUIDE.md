@@ -1,5 +1,9 @@
 # First extraction and recovery
 
+Open **General settings** to choose a default Data tab download format
+and 25, 50, 100 or 200 rows per page. Preferences are local to this
+browser. **Documentation** includes a downloadable copy of this guide.
+
 ## Explore a dataset
 
 Open **Datasets**, choose **Explore rows**, then **Filter, sort and display**.

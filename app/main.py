@@ -185,6 +185,11 @@ def output_columns(cfg: dict) -> list[str]:
 
 # ---------------------------------------------------------------- overview
 
+@app.get("/api/user-guide")
+def user_guide():
+    return FileResponse(config.ROOT / "USER_GUIDE.md", media_type="text/plain", filename="ScrapeDesk-guide.md")
+
+
 @app.get("/api/meta")
 def meta():
     try:

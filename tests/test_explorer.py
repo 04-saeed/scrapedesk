@@ -44,6 +44,18 @@ def test_cross_page_selection_and_download(server):
         try:
             page = browser.new_page()
             page.set_default_timeout(10000)
+            page.goto(server.url + "/#/help")
+            with page.expect_download() as guide:
+                page.get_by_text("Download user guide").click()
+            assert "Guided setup" in guide.value.path().read_text(encoding="utf8")
+            page.get_by_role("link", name="General settings").click()
+            page.get_by_label("Rows per page", exact=True).select_option("25")
+            page.get_by_label("Default download format", exact=True).select_option("jsonl")
+            page.goto(server.url + f"/#/run/{rid}")
+            expect(page.get_by_text("Rows 1 to 25 of 61")).to_be_visible()
+            expect(page.get_by_label("Download format", exact=True)).to_have_value("jsonl")
+            page.get_by_role("link", name="General settings").click()
+            page.get_by_label("Rows per page", exact=True).select_option("50")
             page.goto(server.url + f"/#/run/{rid}")
             page.get_by_text("Filter, sort and display", exact=True).click()
             page.get_by_label("Filter column").select_option("title")

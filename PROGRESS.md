@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6B settings and help after 6da8b5f
+Added documentation and general settings routes in main.py and static
+app.js, library.js and index.html. Updated USER_GUIDE and test_explorer.
+Five tests passed. No importer path in Git history or stashes found.
+Next audit remaining workflow and integration gaps.
+
 ## Phase 7D installed dependency review after 4b389ef
 Updated scripts/check_advisories.py, SECURITY, TEST_REPORT and added
 tests/test_advisories.py. 83 active packages checked and two tests passed.

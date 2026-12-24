@@ -1,5 +1,54 @@
 'use strict';
 
+const deskOptions = { rows: ['50', '25', '100', '200'], format: ['csv', 'xlsx', 'json', 'jsonl', 'xml', 'sqlite'] };
+
+function deskPreference(key) {
+  const values = deskOptions[key];
+  try {
+    const stored = localStorage.getItem('desk.' + key);
+    if (values.includes(stored)) return stored;
+  } catch { /* Use defaults when storage is unavailable. */ }
+  return values[0];
+}
+
+async function generalPage() {
+  const notice = h('p', { role: 'status' });
+  function choice(key, label) {
+    const select = h('select', { 'aria-label': label, value: deskPreference(key) },
+      deskOptions[key].map(value => h('option', { value, text: value.toUpperCase() })));
+    select.onchange = () => {
+      try {
+        localStorage.setItem('desk.' + key, select.value);
+        notice.textContent = 'Saved for the next dataset you open in this browser.';
+      } catch {
+        select.value = deskPreference(key);
+        notice.textContent = 'Your browser blocked local storage. Defaults remain in use.';
+      }
+    };
+    return h('label', { class: 'labeled' }, label, select);
+  }
+  view.replaceChildren(h('h1', { text: 'General settings' }),
+    h('section', { class: 'sheet step-body' }, h('h2', { text: 'Dataset defaults' }),
+      h('div', { class: 'grid' }, choice('rows', 'Rows per page'), choice('format', 'Default download format')),
+      notice, h('p', { class: 'hint', text: 'These preferences affect the Data tab. Use Theme in the top bar to change appearance.' })),
+    h('section', { class: 'sheet' }, h('h2', { text: 'Local installation' }),
+      h('p', { text: 'ScrapeDesk ' + meta.version + ' · Credential storage: ' + meta.secret_store })));
+}
+
+async function helpPage() {
+  const topics = [
+    ['First extraction', 'Open Guided setup and choose Shop for local practice. Preview a sample before launching.', 'guided'],
+    ['Visual selector', 'Enter an authorized address and choose Pick a column visually in What to collect.', 'new'],
+    ['Browser workflow', 'Choose Browser and expand Browser workflow to configure permitted search or filter steps.', 'new'],
+    ['Cleaning and exports', 'Explore a dataset and use Clean to transform a copy. Use Data to download selected rows.', 'datasets'],
+    ['Troubleshooting', 'Read the run log locally. Use Download diagnostics for a report without source content.', 'logs'],
+  ];
+  view.replaceChildren(h('h1', { text: 'Documentation' }),
+    h('a', { class: 'btn', href: '/api/user-guide', download: '', text: 'Download user guide' }),
+    h('div', { class: 'overview-pair' }, topics.map(([heading, text, path]) =>
+      h('section', { class: 'sheet' }, h('h2', {}, h('a', { href: '#/' + path, text: heading })), h('p', { text })))));
+}
+
 function libraryTable(headings, rows) {
   return h('div', { class: 'table-wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, headings.map(text => h('th', { text, scope: 'col' })))),

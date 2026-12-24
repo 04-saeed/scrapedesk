@@ -1254,7 +1254,7 @@ async function runPage(id, runId, initialTab = 'data') {
   const header = h('div', { class: 'step-body' });
   const panel = h('div', { class: 'tab-panel', role: 'tabpanel' });
   const state = { tab: initialTab, search: '', offset: 0, request: 0 };
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = Number(deskPreference('rows'));
 
   function renderHeader() {
     const meter = run.meter;
@@ -1327,6 +1327,7 @@ async function runPage(id, runId, initialTab = 'data') {
     results.replaceChildren(h('p', { role: 'status', text: 'Loading rows…' }));
     renderData().catch(e => toast(e.message, 'error'));
   });
+  explorer.format = deskPreference('format');
   let searchTimer;
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
@@ -1480,6 +1481,8 @@ async function runPage(id, runId, initialTab = 'data') {
 /* ---------------------------------------------------------------- routing */
 
 const ROUTES = [
+  [/^#\/settings$/, 'settings', generalPage],
+  [/^#\/help$/, 'help', helpPage],
   [/^#\/schedules$/, 'schedules', schedulesPage],
   [/^#\/datasets$/, 'datasets', id => indexPage(id, true)],
   [/^#\/logs$/, 'logs', id => indexPage(id, false)],

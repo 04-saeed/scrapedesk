@@ -1,5 +1,9 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 6B documentation and settings after 6da8b5f
+Five targeted tests passed in 50.85 s. Chromium downloaded the guide,
+applied JSON Lines and 25-row defaults and restored 50-row pagination.
+
 ## Phase 7D installed graph after 4b389ef
 The --installed PyPI release scan checked 83 packages, flagged zero and
 left zero unverified. Two graph tests passed in 0.62 s covering extras,
