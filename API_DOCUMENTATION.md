@@ -1,5 +1,11 @@
 # Dashboard API
 
+GET /api/runs/{id}/completeness returns total and a columns list containing
+name, present and missing counts. It accepts the items search, filter and
+selected IDs. It scans all matching rows without paging or sorting. Absent
+keys, nulls, empty strings and ASCII whitespace alone count as missing.
+Zero and false count as present. No cell values are returned.
+
 Scraper configuration accepts optional api_usd_per_1000 from 0 through
 1,000,000. GET /api/runs/{id} includes meter.api_attempts for newly metered
 runs and meter.api_estimated_usd when an attempt and a rate are present.

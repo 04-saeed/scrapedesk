@@ -29,6 +29,25 @@ def test_key_binding_sort_and_stream():
         explorer.View(sort="unknown").page(run, "", [field], 0, 10)
 
 
+def test_completeness_matches_missing_filter_and_selection():
+    db.init()
+    scraper = db.create_scraper({}, None)
+    run = db.create_run(scraper, {}, "manual")
+    assert db.mark_running(run)
+    for index, value in enumerate([0, False, None, "\t \r\n", "valid"]):
+        assert db.add_item(run, {"index": index, "field": value})
+    columns = ["field", "absent"]
+    report = explorer.View(sort="field").completeness(run, "", columns)
+    assert report == {"total": 5, "columns": [
+        {"name": "field", "present": 3, "missing": 2},
+        {"name": "absent", "present": 0, "missing": 5}]}
+    missing = explorer.View(field="field", match="empty").page(run, "", columns, 0, 10)
+    assert missing["total"] == 2
+    subset = explorer.View(selected=missing["ids"]).completeness(run, "", columns)
+    assert subset["total"] == subset["columns"][0]["missing"] == 2
+    assert explorer.View().completeness(run, "no-such-value", columns)["total"] == 0
+
+
 def test_cross_page_selection_and_download(server):
     settings = {"start_url": server.url + "/demo/shop", "item_selector": "article", "max_pages": 1,
                 "fields": [{"name": "title", "selector": "h3"}]}
@@ -64,6 +83,9 @@ def test_cross_page_selection_and_download(server):
             page.get_by_label("Sort direction").select_option("desc")
             page.get_by_text("Apply view", exact=True).click()
             expect(page.get_by_text("Rows 1 to 50 of 55")).to_be_visible()
+            page.get_by_role("button", name="Check column completeness").click()
+            expect(page.get_by_text("Checked 55 matching rows", exact=False)).to_be_visible()
+            expect(page.get_by_text("100.0%", exact=True)).to_be_visible()
             page.get_by_label("Show source_url", exact=True).uncheck()
             expect(page.locator(".explorer-table th", has_text="source_url")).to_have_count(0)
             page.get_by_label("Width of title").press("End")

@@ -1,5 +1,26 @@
 'use strict';
 
+function completenessPanel(runId, search, options) {
+  const result = h('div', { class: 'table-wrap', 'aria-live': 'polite', hidden: true });
+  const check = h('button', { type: 'button', class: 'btn small', text: 'Check column completeness',
+    onclick: () => busy(check, 'Checking all matching rows…', async () => {
+      const query = new URLSearchParams({ q: search, ...options });
+      const data = await api(`/runs/${runId}/completeness?${query}`);
+      if (!check.isConnected) return;
+      result.hidden = false;
+      result.replaceChildren(
+        h('p', { class: 'hint', text: `Checked ${number(data.total)} matching rows across all pages. Row selection does not limit this check. Filled values may still be inaccurate.` }),
+        h('table', {},
+          h('thead', {}, h('tr', {}, ['Column', 'Filled', 'Missing', 'Complete'].map(text => h('th', { scope: 'col', text })))),
+          h('tbody', {}, data.columns.map(col => h('tr', {},
+            h('th', { scope: 'row', text: col.name }), h('td', { text: number(col.present) }),
+            h('td', { text: number(col.missing) }),
+            h('td', { text: !data.total ? '–' : col.missing && col.present / data.total >= 0.9995
+              ? '>99.9%' : (100 * col.present / data.total).toFixed(1) + '%' }))))));
+    }) });
+  return h('div', { class: 'sheet' }, check, result);
+}
+
 function datasetExplorer(reload) {
   const selected = new Set(), hidden = new Set(), widths = new Map();
   const choice = (label, pairs) => h('select', { 'aria-label': label },

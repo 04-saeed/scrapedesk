@@ -1,5 +1,13 @@
 # First extraction and recovery
 
+## Checking for missing values
+
+Open the data for a finished run and choose **Check column completeness**.
+The report scans all pages matching the current search and applied filter,
+including hidden columns. Selecting rows for download does not narrow it.
+Use **Filter, sort and display** to show rows with missing values in a
+particular column. A filled value can still be incorrect.
+
 ## Estimating API costs
 
 In JSON/API mode, expand **Headers, parameters and pagination**. Enter

@@ -1,5 +1,10 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 6G completeness after 1e9d2d2
+Ten explorer and advanced export checks passed in 16.60 s. Chromium
+checked 55 filtered rows across two pages. Unit cases covered absent
+fields, nulls, ASCII whitespace, zero, false, selected IDs and no matches.
+
 ## Phase 6C service totals after 72b6fe9
 Six overview and meter tests passed in 15.54 s. Tested missing and zero
 prices, rates saved at different times, mixed service totals, deletion

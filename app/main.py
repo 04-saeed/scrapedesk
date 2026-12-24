@@ -623,6 +623,11 @@ def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int
     return view.page(run_id, q, output_columns(run["config"]), offset, limit)
 
 
+@app.get("/api/runs/{run_id}/completeness")
+def run_completeness(run_id: int, q: str = "", view: explorer.View = Depends(explorer.options)):
+    return view.completeness(run_id, q, output_columns(require_run(run_id)["config"]))
+
+
 def comparison_source(run, baseline, field):
     run_id = run["id"]
     if baseline is not None:

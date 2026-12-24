@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6G completeness after 1e9d2d2
+app/explorer.py and app/main.py scan filtered rows on demand and return
+counts. app/static/explorer.js and app/static/app.js display per-column
+coverage. Updated tests/test_explorer.py, USER_GUIDE.md and API_DOCUMENTATION.md.
+Ten passes. Completeness does not verify accuracy. Next assess remaining
+dashboard and verification requirements. Importer recovery pending.
+
 ## Phase 6C service totals after 72b6fe9
 app/db.py aggregates API attempts and estimates using retained run rates.
 app/static/app.js shows unpriced attempts and service costs. Updated

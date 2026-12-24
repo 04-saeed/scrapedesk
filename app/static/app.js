@@ -1411,6 +1411,7 @@ async function runPage(id, runId, initialTab = 'data') {
         h('div', { class: 'grid' }, picks.map(c => h('label', { class: 'check' }, c, c.value))),
         run.status === 'completed' && deliveryPanel(runId, state.search, data.total, picks,
           () => ({ ...explorer.options, selected: [...explorer.selected] }))),
+      !isActive(run.status) && completenessPanel(runId, state.search, explorer.options),
       explorer.table(data, run.config.fields, update, !isActive(run.status)),
       h('div', { class: 'toolbar' },
         h('span', { class: 'hint', text: `Rows ${state.offset + 1} to ${state.offset + data.rows.length} of ${number(data.total)}` }),

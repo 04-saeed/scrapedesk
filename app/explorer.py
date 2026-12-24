@@ -33,7 +33,7 @@ class View(BaseModel):
         if self.field:
             params.append(self.field)
             if self.match in ("empty", "present"):
-                where += f" AND trim({cell}) " + ("= ''" if self.match == "empty" else "<> ''")
+                where += f" AND trim({cell}, char(9,10,11,12,13,32)) " + ("= ''" if self.match == "empty" else "<> ''")
             else:
                 where += (f" AND instr(lower({cell}), lower(?)) > 0" if self.match == "contains"
                           else f" AND {cell} = ? COLLATE NOCASE")
@@ -52,6 +52,20 @@ class View(BaseModel):
             rows = conn.execute(f"SELECT id, data FROM items WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", args).fetchall()
         return {"columns": columns, "total": total, "ids": [r[0] for r in rows],
                 "rows": [json.loads(r[1]) for r in rows]}
+
+    def completeness(self, run_id, search, columns):
+        where, params, _ = self.query(run_id, search, columns)
+        present = dict.fromkeys(columns, 0)
+        total = 0
+        with db.connect() as conn:
+            for record in conn.execute(f"SELECT data FROM items WHERE {where}", params):
+                total += 1
+                for key, value in json.loads(record[0]).items():
+                    if key in present and value is not None and str(value).strip(" \t\n\r\v\f"):
+                        present[key] += 1
+        return {"total": total, "columns": [
+            {"name": key, "present": count, "missing": total - count}
+            for key, count in present.items()]}
 
     def stream(self, run_id, search, columns):
         where, params, order = self.query(run_id, search, columns)

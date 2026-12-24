@@ -5,6 +5,8 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Dataset explorer reports filled and missing values across every filtered page and treats whitespace consistently with missing-value filters.
+
 - Overview includes metered API attempts and their estimated cost in service totals, with unpriced attempts shown separately.
 
 - Run history shows API attempts and optional estimated USD cost using a saved flat rate per 1,000 attempts.
