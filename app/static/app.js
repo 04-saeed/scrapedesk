@@ -254,8 +254,8 @@ async function overviewPage(id) {
     const counts = stats.by_status;
     const active = (counts.running || 0) + (counts.queued || 0);
     const usage = stats.usage;
-    const cost = usage.priced_usd === null ? 'Unpriced' :
-      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }).format(usage.priced_usd);
+    const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 });
+    const cost = amount => amount === null ? 'Unpriced' : usd.format(amount);
     const fact = (label, value) => h('div', {}, h('dt', { text: label }), h('dd', { text: value }));
     summary.replaceChildren(
       h('div', { class: 'stats' },
@@ -276,8 +276,13 @@ async function overviewPage(id) {
             h('p', { class: 'hint', text: 'Start a run to see engine usage.' })),
         h('section', { class: 'sheet' }, h('h2', { text: 'Recorded service usage' }),
           h('dl', { class: 'run-facts' }, fact('Proxy downloads', formatSize(usage.proxy_bytes)),
-            fact('AI requests', number(usage.ai_requests)), fact('Estimated cost', cost)),
-          h('p', { class: 'hint', text: 'Only recorded AI and proxy usage with configured prices contributes to cost. Provider bills may differ.' }))),
+            fact('AI requests', number(usage.ai_requests)),
+            fact('API attempts', number(usage.api_attempts)),
+            fact('API estimate', cost(usage.api_estimated_usd)),
+            fact('Estimated cost', cost(usage.priced_usd))),
+          usage.api_unpriced_attempts > 0 && h('p', { class: 'hint', text:
+            'API attempts without a rate: ' + number(usage.api_unpriced_attempts) }),
+          h('p', { class: 'hint', text: 'Total includes priced AI, proxy and API usage from saved history. API previews and older runs without counters are excluded. Provider bills may differ.' }))),
       h('section', {}, h('h2', { text: 'Recent runs' }), runsTable(runs)));
     if (active) refreshLater(id, 2000, load);
   }

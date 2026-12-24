@@ -548,6 +548,21 @@ def stats() -> dict:
                    SUM(json_extract(value,'$.estimated_usd')) AS priced_usd
             FROM meta WHERE (key GLOB 'proxy-usage:*' OR key GLOB 'ai-usage:*') AND json_valid(value)
         """).fetchone())
+        api = db.execute("""
+            WITH metered AS (
+                SELECT json_extract(m.value, '$.api_attempts') AS attempts,
+                       json_extract(r.config, '$.api_usd_per_1000') AS rate
+                FROM runs r JOIN meta m ON m.key = 'meter:' || r.id
+                WHERE json_valid(m.value) AND json_extract(r.config, '$.mode') = 'api'
+            )
+            SELECT COALESCE(SUM(attempts), 0),
+                   COALESCE(SUM(CASE WHEN rate IS NULL THEN attempts END), 0),
+                   SUM(attempts * rate / 1000.0)
+            FROM metered WHERE attempts > 0
+        """).fetchone()
+        usage.update(api_attempts=api[0], api_unpriced_attempts=api[1], api_estimated_usd=api[2])
+        if api[2] is not None:
+            usage["priced_usd"] = (usage["priced_usd"] or 0) + api[2]
         return {
             "by_status": by_status, "engines": engines, "average_seconds": average, "usage": usage,
             "scrapers": db.execute("SELECT COUNT(*) FROM scrapers").fetchone()[0],

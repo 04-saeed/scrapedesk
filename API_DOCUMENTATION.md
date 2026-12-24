@@ -54,8 +54,11 @@ all retained runs. engines counts started runs and stored page counters
 by configured mode. API pages exclude previews and are not billable
 request counts. average_seconds measures elapsed start-to-finish time
 including pauses. usage contains proxy_bytes from retained runs,
-ai_requests from retained daily counters, and priced_usd for priced
-entries only. Null means no recorded price. Success rate counts completed
+ai_requests from retained daily counters, api_attempts from metered API
+runs, api_unpriced_attempts for attempts without a rate, and
+api_estimated_usd for the priced API subtotal. priced_usd combines priced
+API, AI and proxy estimates. Null means no recorded price. An explicit
+zero rate counts as priced. Success rate counts completed
 runs among completed, partial, failed and blocked outcomes.
 
 POST /api/runs/{run_id}/deliver requires X-ScrapeDesk: 1 and JSON with

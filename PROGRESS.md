@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 6C service totals after 72b6fe9
+app/db.py aggregates API attempts and estimates using retained run rates.
+app/static/app.js shows unpriced attempts and service costs. Updated
+tests/test_overview.py and API_DOCUMENTATION.md. Six passes. Older
+unmetered runs and previews are excluded. Next review remaining dashboard
+gaps independently of the unrecovered importer.
+
 ## Phase 5D API metering after 2c6095d
 app/models.py and app/static/app.js accept an optional flat rate.
 app/engine/api_spider.py and meter.py count API attempts. app/main.py

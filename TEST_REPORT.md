@@ -1,5 +1,10 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 6C service totals after 72b6fe9
+Six overview and meter tests passed in 15.54 s. Tested missing and zero
+prices, rates saved at different times, mixed service totals, deletion
+and the 390 px Chromium layout. No live billing checks.
+
 ## Phase 5D API metering after 2c6095d
 55 meter, connector, API spider and UI checks passed in 63.20 s.
 Two follow-up cases passed in 14.28 s, including one expanded earlier
