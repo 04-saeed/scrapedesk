@@ -6,7 +6,7 @@
 | Access | Permitted manual verification only. Cookie profiles cover one HTTPS origin. Cross-site sign-in and local storage tokens are unsupported |
 | Recovery | Sequential HTTP listings and APIs can checkpoint pages. Browser and detail jobs replay with exact-row deduplication. Changed rows can recur |
 | Selection | Visual samples omit active content. Dynamic layout changes can invalidate rules. Detail extraction follows one path up to three levels |
-| Scale | Interactive comparison loads complete runs into memory. Exports use iterators and temporary disk space. A writer benchmark is in TEST_REPORT. End-to-end benchmarks remain pending |
+| Scale | Interactive comparison loads complete runs into memory. Exports use iterators and temporary disk space. TEST_REPORT covers controlled worker and SQLite benchmarks. Live throughput and file import performance remain unverified |
 | Import | The reported Claude file importer and Data file interface remain unverified and absent in this checkout. Recovery is pending |
 | Integrations | AI provider settings and usage estimates have mock coverage. Live provider compatibility, proxy accounting and several external connectors still need verification |
 | Release | Development build. No final acceptance, production security certification or release tag |

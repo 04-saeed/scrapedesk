@@ -1,5 +1,34 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7C controlled Windows benchmark after f2952ec
+
+Run `python -m pytest -q -s tests/benchmark_workflows.py` in the project
+environment. Two checks passed in 89.96 s. Three trials per engine used
+the temporary local server and database. All jobs processed three pages.
+Elapsed time includes startup, scheduling and polling. Rates use the
+median trial. Memory and CPU are the highest worker-tree samples seen
+across trials at roughly 150 ms intervals. Short peaks and exited child
+CPU may be missed. Shared memory can be counted more than once.
+
+| Engine | Rows | Seconds by trial | Rows/min | RSS MiB | CPU seconds |
+|---|---:|---|---:|---:|---:|
+| Static HTML | 18 | 3.727, 2.833, 3.024 | 357.1 | 119.5 | 2.02 |
+| Chromium | 18 | 15.519, 9.523, 10.234 | 105.5 | 578.6 | 4.53 |
+| Cursor API | 8 | 2.629, 3.019, 3.046 | 159.0 | 119.1 | 1.67 |
+
+The two HTML engines matched on ordered titles and prices at /demo/shop.
+The API read names from /demo/api/businesses-cursor. One HTTP pause and
+resume with a two-second delay recovered all 18 titles in order in
+13.056 s. One trial cannot establish a reliability percentage.
+
+100 batches of 1,100 synthetic records took 10.970 s including generation
+and checkpoint writes. SQLite retained 100,000 distinct rows, rejected
+10,000 exact duplicates and passed integrity and foreign-key checks.
+Filtering to 10,000 matches and sorting descending at offset 5,000
+returned the expected first value in 1.265 s. Live sites and file imports
+were outside this benchmark. The interrupted regression run at f2952ec
+produced no final pytest result.
+
 ## Phase 6G dataset views
 
 36 passed in 46.53 seconds across explorer, advanced exports, delivery,

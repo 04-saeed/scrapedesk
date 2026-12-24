@@ -1,5 +1,11 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7C controlled benchmarks after f2952ec
+Added tests/benchmark_workflows.py and updated TEST_REPORT and LIMITATIONS.
+Two checks passed in 89.96 s including engine parity, cursor API, recovery,
+100k unique records and integrity checks. File benchmark pending recovery.
+The full regression was interrupted without a verdict. Next restart 7A.
+
 ## Phase 6G explorer after 5216ad7
 Added explorer.py and explorer.js, updated main, delivery backend and UI,
 static app/index/styles, API and user guides, TEST_REPORT and explorer tests.
