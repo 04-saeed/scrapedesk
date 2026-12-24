@@ -30,6 +30,7 @@ function datasetExplorer(reload) {
   const value = h('input', { 'aria-label': 'Filter value', maxlength: 300, placeholder: 'Filter value' });
   const sort = choice('Sort column', [['', 'Collection order']]);
   const direction = choice('Sort direction', [['asc', 'A to Z'], ['desc', 'Z to A']]);
+  const numeric = h('input', { type: 'checkbox', 'aria-label': 'Sort numbers by value' });
   const visibility = h('div', { class: 'grid' });
   const count = h('span', { role: 'status' });
   const clear = h('button', { type: 'button', class: 'btn small', text: 'Clear selection', hidden: true });
@@ -37,8 +38,10 @@ function datasetExplorer(reload) {
     e.preventDefault();
     state.options = { field: field.value, match: field.value ? match.value : 'contains',
       value: value.disabled ? '' : value.value, sort: sort.value, direction: direction.value };
+    if (sort.value && numeric.checked) state.options.numeric = true;
     refresh();
   } }, h('div', { class: 'grid' }, field, match, value, sort, direction),
+    h('label', { class: 'check' }, numeric, 'Sort numbers by value (so 1,512.50 comes after 137.50)'),
     h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'submit', text: 'Apply view' }),
       h('button', { type: 'button', class: 'btn', text: 'Reset view', onclick: () => {
         form.reset(); hidden.clear(); widths.clear(); sync(); state.options = {}; refresh();
@@ -48,7 +51,7 @@ function datasetExplorer(reload) {
   function sync() {
     match.disabled = !field.value;
     value.disabled = !field.value || ['empty', 'present'].includes(match.value);
-    direction.disabled = !sort.value;
+    direction.disabled = numeric.disabled = !sort.value;
   }
   field.onchange = match.onchange = sort.onchange = sync;
   sync();

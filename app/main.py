@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
@@ -23,14 +24,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
-from app import diagnostics, explorer
+from app import diagnostics, explorer, itemquery
 from app.login import LoginWindow
+from app.demo.datafiles import router as demo_data_router
 from app.demo.routes import router as demo_router
 from app.engine import ai, api_extract, assistant, details, picker, proxy, smart
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
-from app.jobs import Dispatcher, FetchError, fetch_page
-from app.models import AIRequest, DetectRequest, PageSource, PickerRequest, ScraperConfig
+from app.files import importer, pdffile, prepare, sniff, store
+from app.files.errors import FileProblem
+from app.files.limits import Limits
+from app.jobs import Dispatcher, FetchError, cache_token, fetch_page, inspect_file
+from app.models import AIRequest, DetectRequest, InspectRequest, PageSource, PickerRequest, ScraperConfig
 
 log = logging.getLogger("scrapedesk")
 dispatcher = Dispatcher()
@@ -41,6 +46,9 @@ STATIC = Path(__file__).parent / "static"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init()
+    store.clean_temp()  # what an import left behind if the app closed in the middle of it
+    store.leftovers()  # parts of uploads that never finished
+    store.clear_cache()
     dispatcher.start()
     yield
     login_window.cancel()
@@ -50,6 +58,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ScrapeDesk", version=__version__, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
 app.include_router(demo_router)
+app.include_router(demo_data_router)
 
 
 @app.middleware("http")
@@ -180,13 +189,22 @@ def next_run_time(settings: ScraperConfig) -> str | None:
     return db.now(settings.schedule_minutes) if settings.schedule_minutes else None
 
 
-def output_columns(cfg: dict) -> list[str]:
+STAMPED = ["source_url", "scraped_at"]
+
+
+def output_columns(cfg: dict, run_id: int | None = None) -> list[str]:
     """The columns a run actually produced: the user's listing fields (or, in API
     mode, the JSON fields), any detail-page fields, then the two fields
-    ScrapeDesk stamps on every row."""
+    ScrapeDesk stamps on every row. A data file's columns are the ones the person kept - or, if they never chose,
+    whatever the first saved row has."""
+    if cfg.get("mode") == "file":
+        kept = [column["name"] for column in cfg.get("file_columns", []) if column.get("include", True)]
+        if not kept and run_id is not None:
+            kept = [name for name in (db.first_item(run_id) or {}) if name not in STAMPED]
+        return list(dict.fromkeys(kept)) + STAMPED
     own_fields = cfg["fields"] if cfg.get("mode") != "api" else cfg.get("api_fields", [])
     names = [f["name"] for f in own_fields] + [f["name"] for f in cfg.get("detail_fields", [])]
-    return list(dict.fromkeys(names)) + ["source_url", "scraped_at"]
+    return list(dict.fromkeys(names)) + STAMPED
 
 
 # ---------------------------------------------------------------- overview
@@ -203,7 +221,8 @@ def meta():
     except (ValueError, vault.VaultError):
         configured = False
     return {"version": __version__, "ai_enabled": ai.available(), "proxy_configured": configured,
-            "secret_store": vault.store_name()}  # where saved API keys are protected: os, file or none
+            "secret_store": vault.store_name(),  # where saved API keys are protected: os, file or none
+            "limits": {"upload_mb": config.MAX_UPLOAD_MB, "import_rows": config.MAX_IMPORT_ROWS}}
 
 
 @app.exception_handler(profiles.ProfileError)
@@ -243,13 +262,35 @@ def stats():
 
 # ---------------------------------------------------------------- scrapers
 
+def source_label(settings: dict, file_names: dict[str, str] | None = None) -> str:
+    """Where a scraper's data comes from, in words: its address, or the name of the file that was uploaded for it."""
+    if settings.get("mode") == "file" and settings.get("file_id"):
+        names = file_names if file_names is not None else {f["id"]: f["name"] for f in db.list_files()}
+        name = names.get(settings["file_id"])
+        return f"Uploaded file: {name}" if name else "An uploaded file that has been removed"
+    return settings.get("start_url", "")
+
+
+def with_source(record: dict | None, file_names: dict[str, str] | None = None) -> dict | None:
+    if record:
+        record["source_label"] = source_label(record["config"], file_names)
+    return record
+
+
+def require_uploaded_file(settings: ScraperConfig) -> None:
+    if settings.mode == "file" and settings.file_id and not db.get_file(settings.file_id):
+        raise HTTPException(422, "The uploaded file is no longer there. Upload it again.")
+
+
 @app.get("/api/scrapers")
 def list_scrapers():
-    return db.list_scrapers()
+    file_names = {f["id"]: f["name"] for f in db.list_files()}
+    return [with_source(scraper, file_names) for scraper in db.list_scrapers()]
 
 
 @app.post("/api/scrapers", status_code=201)
 def create_scraper(settings: ScraperConfig):
+    require_uploaded_file(settings)
     if settings.profile_id:
         profiles.for_run(settings.profile_id, settings.start_url)
     clean, keys = protected(settings)
@@ -259,12 +300,13 @@ def create_scraper(settings: ScraperConfig):
 
 @app.get("/api/scrapers/{scraper_id}")
 def get_scraper(scraper_id: int):
-    return require_scraper(scraper_id)
+    return with_source(require_scraper(scraper_id))
 
 
 @app.put("/api/scrapers/{scraper_id}")
 def update_scraper(scraper_id: int, settings: ScraperConfig):
     require_scraper(scraper_id)
+    require_uploaded_file(settings)
     if settings.profile_id:
         profiles.for_run(settings.profile_id, settings.start_url)
     clean, keys = protected(settings, scraper_id)
@@ -392,6 +434,8 @@ PREVIEW_DETAIL_LIMIT = 3  # how many detail pages "Test on first page" will actu
 @app.post("/api/preview")
 def preview(settings: ScraperConfig, scraper_id: int | None = None):
     settings = with_saved_keys(settings, scraper_id)
+    if settings.mode == "file":
+        return preview_file(settings)
     if settings.mode == "api":
         page = load(settings)
         data = parse_api_data(settings, page["html"])
@@ -432,6 +476,38 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
                 rows[index], detail_url = details.merge(result["html"], result["url"], rows[index], settings, level)
     return {"count": len(rows), "rows": rows[:10],
             "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0}
+
+
+def file_options(settings) -> prepare.Options:
+    options = prepare.Options.from_settings(settings)
+    if options.url:
+        options.cache_token = cache_token(options)  # a remote file is downloaded once while the person adjusts settings
+    return options
+
+
+def inspect_or_fail(options: prepare.Options) -> dict:
+    try:
+        return inspect_file(options)
+    except FetchError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+def preview_file(settings: ScraperConfig) -> dict:
+    """What a file scraper would keep from the first rows of its file, with the chosen columns, names and filters."""
+    answer = inspect_or_fail(file_options(settings))
+    if not answer["ok"]:
+        raise HTTPException(422, answer["error"]["message"])
+    try:
+        plan = importer.make_plan([column["name"] for column in answer["columns"]], settings, "", Limits.current())
+    except (FileProblem, itemquery.BadCondition) as problem:
+        raise HTTPException(422, str(problem)) from problem
+    kept = []
+    for row in answer["rows"]:
+        record = {name: row[position] for position, name in plan.pairs}
+        if plan.matches(record):
+            kept.append(record)
+    return {"count": len(kept), "previewed": len(answer["rows"]), "rows": kept[:10], "detail_preview_limit": 0,
+            "file": {"kind": answer["kind"], "name": answer["source"]["name"], "notes": answer["notes"]}}
 
 
 @app.get("/api/proxy/settings")
@@ -526,6 +602,70 @@ def ai_suggest(source: AIRequest, scraper_id: int | None = None):
         "fields": [field.model_dump() for field in suggestion.fields]}]}
 
 
+# ---------------------------------------------------------------- data files
+
+@app.post("/api/files/upload", status_code=201)
+async def upload_file(request: Request, name: str = Query(..., min_length=1, max_length=300)):
+    """The file is the request body, sent as it is and counted while it arrives: nothing but the limit decides how
+    big it may be, and nothing is kept unless all of it arrived."""
+    limits = Limits.current()
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limits.upload_bytes:
+        raise HTTPException(413, f"The file is bigger than the limit of {limits.upload_bytes // (1024 * 1024)} MB "
+                                 "(MAX_UPLOAD_MB in the .env file).")
+    upload = store.Upload(name, limits.upload_bytes)
+    try:
+        async for chunk in request.stream():
+            await run_in_threadpool(upload.write, chunk)
+        record = await run_in_threadpool(upload.finish)
+    except FileProblem as problem:
+        upload.abort()
+        raise HTTPException(413 if problem.code == "too_large" else 422, problem.message) from problem
+    except BaseException:
+        upload.abort()
+        raise
+    try:  # a quick look at what the file is, so a file that can't be used is refused now, not at the first run
+        kind = await run_in_threadpool(sniff.sniff, store.path_for(record["id"]), record["name"],
+                                       request.headers.get("content-type", ""), limits)
+        problem = sniff.UNSUPPORTED.get(kind) or ("This is a web page, not a data file." if kind == "html" else "")
+    except FileProblem as error:
+        kind, problem = "unknown", error.message
+    if problem:
+        store.delete(record["id"])  # the person's file, just uploaded for nothing: it is not kept
+        raise HTTPException(415, problem)
+    return {**record, "kind": kind, "kind_label": sniff.LABELS.get(kind, kind)}
+
+
+@app.get("/api/files")
+def list_files():
+    return store.listing()
+
+
+@app.delete("/api/files/{file_id}", status_code=204)
+def delete_file(file_id: str):
+    try:
+        store.delete(file_id)
+    except store.InUse as problem:
+        raise HTTPException(409, str(problem)) from problem
+    except FileProblem as problem:
+        raise HTTPException(404, problem.message) from problem
+
+
+@app.post("/api/files/inspect")
+def inspect_data_file(settings: InspectRequest, scraper_id: int | None = None):
+    """What a data file is, which choices it offers (sheets, ZIP members, encoding...), its columns and its first rows."""
+    settings = with_saved_keys(settings, scraper_id)
+    if settings.file_id and not db.get_file(settings.file_id):
+        raise HTTPException(422, "The uploaded file is no longer there. Upload it again.")
+    return inspect_or_fail(file_options(settings))
+
+
+@app.get("/api/files/ocr")
+def ocr_status():
+    """Whether scanned PDFs can be read here: is Tesseract installed, and in which languages."""
+    return pdffile.ocr_status()
+
+
 # ---------------------------------------------------------------- runs and results
 
 @app.get("/api/runs")
@@ -542,7 +682,7 @@ def run_index(before: int | None = Query(None, ge=1, le=2**63-1), datasets: bool
 
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: int):
-    run = require_run(run_id)
+    run = with_source(require_run(run_id))
     run["meter"] = db.read_meter(run_id)
     rate = run["config"].get("api_usd_per_1000")
     if rate is not None and run["meter"] and run["meter"].get("api_attempts"):
@@ -553,7 +693,7 @@ def get_run(run_id: int):
     if run["status"] == "running":
         run["resources"] = dispatcher.resources(run_id)
         if run["items"]:
-            columns = output_columns(run["config"])[:-2][:4]
+            columns = output_columns(run["config"], run_id)[:-2][:4]
             sample = [{k: str(row.get(k, "")) for k in columns} for row in db.latest_rows(run_id)]
             safe = redact.redact_data(sample, extra=vault.values_for(run["scraper_id"]))
             run["recent"] = [{k: value[:160] for k, value in row.items()} for row in safe]
@@ -620,12 +760,12 @@ def stop_run(run_id: int):
 def run_items(run_id: int, q: str = "", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500),
               view: explorer.View = Depends(explorer.options)):
     run = require_run(run_id)
-    return view.page(run_id, q, output_columns(run["config"]), offset, limit)
+    return view.page(run_id, q, output_columns(run["config"], run_id), offset, limit)
 
 
 @app.get("/api/runs/{run_id}/completeness")
 def run_completeness(run_id: int, q: str = "", view: explorer.View = Depends(explorer.options)):
-    return view.completeness(run_id, q, output_columns(require_run(run_id)["config"]))
+    return view.completeness(run_id, q, output_columns(require_run(run_id)["config"], run_id))
 
 
 def comparison_source(run, baseline, field):
@@ -640,9 +780,17 @@ def comparison_source(run, baseline, field):
     if run["status"] != "completed" or not previous:
         return None
     config = run["config"]
-    rules = config["api_fields"] if config.get("mode") == "api" else config["fields"]
-    key = config.get("key_field") or compare.default_key(rules)
-    columns = list(dict.fromkeys(output_columns(run["config"])[:-2] + output_columns(previous["config"])[:-2]))
+    if config.get("mode") == "file":  # a data file has no field rules: the column the person named, else the first one
+        rules = []
+        keys = config.get("file_dedupe_keys") or []
+        key = config.get("key_field") or (keys[0] if config.get("file_dedupe") == "key" and keys else "")
+    else:
+        rules = config["api_fields"] if config.get("mode") == "api" else config["fields"]
+        key = config.get("key_field") or compare.default_key(rules)
+    columns = list(dict.fromkeys(output_columns(run["config"], run_id)[:-2]
+                                 + output_columns(previous["config"], previous["id"])[:-2]))
+    if not key:
+        key = columns[0] if columns else ""
     if field and set(field) - set(columns):
         raise HTTPException(422, "Choose a column from the runs being compared.")
     return previous, key, columns
@@ -679,7 +827,7 @@ def workspace_sources(kind: workspace.Kind, before: int | None = Query(None, ge=
                             "status IN ('completed','partial','stopped') AND id<? ORDER BY id DESC LIMIT ?",
                             (before or 2**63-1, limit + 1)).fetchall()
     return {"fields": workspace.FIELDS[kind], "more": len(rows) > limit, "sources": [
-        {"id": r["id"], "name": cfg["name"], "items": r["items"], "columns": output_columns(cfg)[:-2]}
+        {"id": r["id"], "name": cfg["name"], "items": r["items"], "columns": output_columns(cfg, r["id"])[:-2]}
         for r in rows[:limit] for cfg in [json.loads(r["config"])]]}
 
 
@@ -690,7 +838,7 @@ def merge_workspace(kind: workspace.Kind, request: workspace.Request, format: ex
     if any(r["status"] not in ("completed", "partial", "stopped") for r in runs.values()):
         raise HTTPException(409, "Select finished datasets only.")
     try:
-        columns = workspace.validate(kind, request, {i: output_columns(r["config"])[:-2] for i, r in runs.items()})
+        columns = workspace.validate(kind, request, {i: output_columns(r["config"], i)[:-2] for i, r in runs.items()})
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     with closing(sqlite3.connect("")) as work:
@@ -705,7 +853,7 @@ def store_recipe(run_id: int, recipe: clean.Recipe, format: export.Format = "csv
     run = require_run(run_id)
     owner = run["scraper_id"]
     try:
-        recipe.validate_sources(output_columns(run["config"])[:-2])
+        recipe.validate_sources(output_columns(run["config"], run_id)[:-2])
         if len(recipe.filters) > 1:
             raise ValueError("The saved editor supports one column filter.")
         token = vault.seal_private(json.dumps({"owner": owner, "format": format, "recipe": recipe.model_dump()}))
@@ -732,7 +880,7 @@ def load_recipe(run_id: int):
         if entry["owner"] != owner or entry["format"] not in export.MEDIA:
             raise ValueError
         recipe = clean.Recipe.model_validate(entry["recipe"])
-        recipe.validate_sources(output_columns(run["config"])[:-2])
+        recipe.validate_sources(output_columns(run["config"], run_id)[:-2])
     except (KeyError, TypeError, ValueError, vault.VaultError):
         raise HTTPException(409, "Check the original credential store and this run’s source columns.") from None
     return {"recipe": recipe.model_dump(), "format": entry["format"]}
@@ -753,7 +901,7 @@ def clean_rows(run_id: int, recipe: clean.Recipe, format: export.Format | None =
     if run["status"] in ("running", "queued"):
         raise HTTPException(409, "Pause or finish the run before cleaning.")
     try:
-        columns = recipe.validate_sources(output_columns(run["config"]))
+        columns = recipe.validate_sources(output_columns(run["config"], run_id))
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     with closing(sqlite3.connect("")) as workspace:
@@ -793,20 +941,20 @@ def change_export(run_id: int, format: export.Format = "csv", baseline: int | No
         raise HTTPException(422, "Two completed runs are required.")
     previous, key, columns = source
     rows = compare.changed_rows(db.iter_items(previous["id"]), db.iter_items(run_id), key, field or columns)
-    return download(run, rows, output_columns(run["config"]), format, "changes")
+    return download(run, rows, output_columns(run["config"], run_id), format, "changes")
 
 
 @app.post("/api/runs/{run_id}/deliver")
 def deliver_rows(run_id: int, transfer: delivery.Transfer):
     run = require_run(run_id)
-    return delivery.deliver(run, transfer, output_columns(run["config"]))
+    return delivery.deliver(run, transfer, output_columns(run["config"], run_id))
 
 
 @app.get("/api/runs/{run_id}/export")
 def export_run(run_id: int, format: export.Format = "csv", column: list[str] | None = Query(None, max_length=100),
                q: str = Query("", max_length=500), view: explorer.View = Depends(explorer.options)):
     run = require_run(run_id)
-    columns = output_columns(run["config"])
+    columns = output_columns(run["config"], run_id)
     rows = view.stream(run_id, q, columns)
     if column:
         if set(column) - set(columns) or len(set(column)) != len(column):

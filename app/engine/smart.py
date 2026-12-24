@@ -3,6 +3,9 @@
 Detection only. A blocked or CAPTCHA'd response is reported as blocked regardless of
 mode - Smart Mode never retries with a different engine to get past one. That check
 always runs first, before any other classification.
+
+Four engines can be named: "http" (Fast), "browser", "api" (JSON) and "file" (Data file mode, which reads
+CSV, Excel, JSON, XML, ZIP and PDF files, and lists the files that a download page links to).
 """
 
 import json
@@ -59,8 +62,9 @@ def navigation_hint(page, url):
     downloads = sum(1 for link in links if "download" in link.attrib or
                     link.attrib["href"].lower().split("?")[0].split("#")[0].endswith(FILE_EXTENSIONS + (".json",)))
     if downloads >= 2 and downloads * 2 >= len(links):
-        return SmartDecision("http", "This looks like a download directory. Choose the dataset link or use the "
-                             "publisher's official API.", "directory")
+        return SmartDecision("file", "This page mostly links to downloadable files. The next step lists the files "
+                             "it found so you can choose one. If the publisher has an official API, prefer it.",
+                             "directory")
     menu = page.css("nav a[href], header a[href], footer a[href], [role=navigation] a[href]")
     if len(menu) == len(links):
         return SmartDecision("http", "Only navigation links were found. Open a category or results page first.",
@@ -95,8 +99,8 @@ def decide(status: int, content_type: str, url: str, html: str) -> SmartDecision
                              "instead of CSS selectors.", "json")
 
     if _looks_like_file(content_type, url):
-        return SmartDecision("file", "This is a downloadable dataset. File import is unavailable in this build.",
-                             "file")
+        return SmartDecision("file", "This address is a data file, not a web page. Data file mode reads it and "
+                             "shows what is inside before anything is saved.", "file")
 
     page = Selector(text=html)
     hint = navigation_hint(page, url)

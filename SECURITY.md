@@ -51,6 +51,7 @@ require separate review. Chromium and OS libraries remain outside scope.
 | SQL and jobs | Bound values, fixed sort expressions, job-state guards, atomic page commits | db.py, clean.py, test_run_integrity, test_recovery |
 | Files leaving the app | Escaped CSV cells, text-only Excel cells, XML escaping, fixed SQLite output schema | export.py, test_advanced_exports |
 | AI | Local path available, structural page summary, validated selector schema, bounded reply, no model-supplied actions | engine/ai.py, test_assistant, test_ai_settings |
+| Data files | File kind decided by content, archive limits (members, size, ratio, paths, links, repeated names), defusedxml for XML and workbooks, formulas never run, size caps while a file arrives, import in its own limited process, address checks and robots.txt for web files | app/files/, test_files_safezip, test_files_xml, test_files_fetch, test_files_guards, test_files_worker, test_single_door |
 | Resource limits | Bounded page count, download budgets, timeouts, worker retirement and process cleanup | test_runtime_limit, test_process_cleanup, test_ratelimit |
 
 The table identifies review and test locations. It is not an independent
@@ -88,10 +89,16 @@ audit or a guarantee that hostile inputs cannot cause damage.
    address could inherit AI credentials. The fixture explicitly selects
    the local compatible service and supplies an empty credential now.
    No actual disclosure has been established.
-4. ZIP extraction, uploaded XML and file parsing require a separate review
-   once the missing importer is recovered. Current XML export tests do not
-   cover input handling. Dependency advisory review and live authenticated
-   workflows are also outstanding.
+4. The data file importer (ZIP extraction, XML and workbook parsing, PDF
+   reading) has hostile-file tests but no independent review, and it has
+   not run on Windows. Live authenticated workflows are also outstanding.
+5. Pillow 13.0.0, the latest release on 2026-12-24, has an open advisory
+   (GHSA-rr9w-vmjp-9cg9) with no fixed version: only PIL.ImageMath can be
+   crashed. Nothing here uses ImageMath, and
+   tests/test_dependency_exceptions.py fails if that changes. Re-run
+   `python scripts/check_advisories.py` when Pillow releases a fix; the
+   script could not reach PyPI from the cloud workspace, where the same
+   query was made through its proxy.
 
 ## If you suspect exposure
 

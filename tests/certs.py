@@ -48,6 +48,7 @@ class Authority:
             .public_key(self.key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(days=2)).not_valid_after(now + timedelta(days=5))
             .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(self.key.public_key()), critical=False)
             .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True,
                                          content_commitment=False, key_encipherment=False, data_encipherment=False,
                                          key_agreement=False, encipher_only=False, decipher_only=False),
@@ -68,6 +69,10 @@ class Authority:
             .not_valid_before(start).not_valid_after(end)
             .add_extension(_names(hosts), critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            # Python 3.13 and newer verify strictly, as browsers do: a certificate needs to say who signed it
+            # (every real certificate does). Without these two a perfectly good test certificate is refused.
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(self.key.public_key()), critical=False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
             .sign(self.key, hashes.SHA256()))
         path = self.folder / f"server-{next(_counter)}.pem"
         path.write_bytes(_pem_key(key) + certificate.public_bytes(serialization.Encoding.PEM))

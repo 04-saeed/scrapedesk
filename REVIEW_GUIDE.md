@@ -78,6 +78,9 @@ fixtures do not independently verify a paid provider or real account.
   with concurrent writers? Keep original user files untouched.
 - Have proxy, live service, packaging, dependency, importer and performance
   claims been verified against this revision? See [limitations](LIMITATIONS.md).
+- Does the data file importer (app/files, Data file screen) hold up against
+  hostile files and on Windows? It was integrated from a Linux-only cloud
+  implementation; see the PROGRESS.md entry for milestone 2F.
 
 For each issue include a minimal synthetic reproduction, expected behavior,
 actual behavior, scope and suggested regression coverage. Keep credentials

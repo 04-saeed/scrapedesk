@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import db
+from app import db, itemquery
 
 
 class View(BaseModel):
@@ -16,6 +16,7 @@ class View(BaseModel):
     value: str = Field(default="", max_length=300)
     sort: str = Field(default="", max_length=60)
     direction: Literal["asc", "desc"] = "asc"
+    numeric: bool = False  # sort by the number in a cell (1,512.50 after 137.50), not as text
     selected: list[int] = Field(default_factory=list, max_length=100)
 
     def query(self, run_id, search, columns):
@@ -38,23 +39,26 @@ class View(BaseModel):
                 where += (f" AND instr(lower({cell}), lower(?)) > 0" if self.match == "contains"
                           else f" AND {cell} = ? COLLATE NOCASE")
                 params.append(self.value)
-        order = "id"
-        if self.sort:
+        order, order_params = "id", []
+        if self.sort and self.numeric:
+            order, order_params = itemquery.order_by(self.sort, self.direction, numeric=True)
+        elif self.sort:
             order = cell + " COLLATE NOCASE " + ("DESC" if self.direction == "desc" else "ASC") + ", id"
-        return where, params, order
+            order_params = [self.sort]
+        return where, params, order, order_params
 
     def page(self, run_id, search, columns, offset, limit):
-        where, params, order = self.query(run_id, search, columns)
+        where, params, order, order_params = self.query(run_id, search, columns)
         with db.connect() as conn:
             conn.execute("BEGIN")
             total = conn.execute(f"SELECT COUNT(*) FROM items WHERE {where}", params).fetchone()[0]
-            args = params + ([self.sort] if self.sort else []) + [limit, offset]
+            args = params + order_params + [limit, offset]
             rows = conn.execute(f"SELECT id, data FROM items WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", args).fetchall()
         return {"columns": columns, "total": total, "ids": [r[0] for r in rows],
                 "rows": [json.loads(r[1]) for r in rows]}
 
     def completeness(self, run_id, search, columns):
-        where, params, _ = self.query(run_id, search, columns)
+        where, params, _, _ = self.query(run_id, search, columns)
         present = dict.fromkeys(columns, 0)
         total = 0
         with db.connect() as conn:
@@ -68,11 +72,10 @@ class View(BaseModel):
             for key, count in present.items()]}
 
     def stream(self, run_id, search, columns):
-        where, params, order = self.query(run_id, search, columns)
+        where, params, order, order_params = self.query(run_id, search, columns)
         if not self.field and not self.selected and not self.sort:
             return db.iter_items(run_id, search)
-        if self.sort:
-            params.append(self.sort)
+        params.extend(order_params)
 
         def rows():
             with db.connect() as conn:
@@ -83,5 +86,7 @@ class View(BaseModel):
 
 def options(field: str = Query("", max_length=60), match: Literal["contains", "equals", "empty", "present"] = "contains",
             value: str = Query("", max_length=300), sort: str = Query("", max_length=60),
-            direction: Literal["asc", "desc"] = "asc", selected: list[int] | None = Query(None, max_length=100)):
-    return View(field=field, match=match, value=value, sort=sort, direction=direction, selected=selected or [])
+            direction: Literal["asc", "desc"] = "asc", numeric: bool = False,
+            selected: list[int] | None = Query(None, max_length=100)):
+    return View(field=field, match=match, value=value, sort=sort, direction=direction, numeric=numeric,
+                selected=selected or [])

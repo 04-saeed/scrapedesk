@@ -42,11 +42,24 @@ erDiagram
         BLOB ciphertext
         TEXT created_at
     }
+    files {
+        TEXT id PK
+        TEXT name
+        INTEGER size
+        TEXT sha256
+        TEXT created_at
+    }
     meta {
         TEXT key PK
         TEXT value
     }
 ```
+
+`files` lists uploaded data files. The file itself is `data/uploads/<id>`,
+with a random id that is also the primary key. A scraper refers to it by
+`file_id` inside its config, with no foreign key, so deleting a scraper
+never deletes an upload. The table was added without touching another
+table and without a migration step.
 
 ## Constraints and retention
 

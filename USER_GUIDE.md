@@ -82,7 +82,9 @@ browser. **Documentation** includes a downloadable copy of this guide.
 Open **Datasets**, choose **Explore rows**, then **Filter, sort and display**.
 Search covers all columns. A column filter narrows that search. **Apply
 view** runs the filter and alphabetical sort across the dataset. Equal
-values stay in collection order. Numbers sort as text. **Filled** counts
+values stay in collection order. Numbers sort as text unless you tick
+**Sort numbers by value**, which orders cells such as 1,512.50, $825.00
+and 20% as numbers and puts anything else after them. **Filled** counts
 nonblank extracted fields, excluding source URL and collection time.
 It does not check accuracy.
 
@@ -125,7 +127,7 @@ change Repeat, then Save to update a schedule without launching a run.
    immediate run. Open **Clean** or select columns in **Data** for export.
 
 For manual controls on one page choose **New scraper**. Choosing an API
-connector opens a fresh manual draft. File import remains pending.
+connector opens a fresh manual draft. Choosing a data file address opens Data file mode.
 
 Use **Menu** to expand or collapse navigation. Escape closes the menu
 when focus is inside. On small screens the menu starts closed. **Theme**
@@ -260,6 +262,24 @@ when records require permitted interaction. For structured APIs use the JSON
 tree, select the repeating array and choose paths relative to a single row.
 Test pagination on a small sample. Avoid mixing page numbers and cursor
 rules. See [source examples](README.md) for details.
+
+## Load a data file
+
+Choose **Data file** on **New scraper** when the data already sits in a
+CSV, Excel, JSON, XML, ZIP or PDF file. Drop the file on the box or paste
+the address of a file. ScrapeDesk shows what it found: kind, size, rows,
+columns with examples and the first rows. Change a guess (encoding,
+separator, header row, sheet, ZIP member, PDF pages) and the preview
+follows. Keep, rename and reorder columns, add up to ten filters (a row
+must pass all of them), pick how repeated rows are treated and a row
+limit, then **Test on the first rows** and **Save and run**.
+
+A page that only links to files lists them; choose one. Pictures, web
+pages, old `.xls` workbooks and password-protected files are refused
+with a reason, and nothing is kept. Scanned PDFs need the optional
+Tesseract program. **Earlier uploads** lists files in `data/uploads`
+and deletes those no scraper uses; nothing is deleted automatically.
+Limits and their `.env` names are in `.env.example`.
 
 ## When a job needs attention
 

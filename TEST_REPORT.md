@@ -1,5 +1,51 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Data file importer integration after 8f4133e (Linux, not Windows)
+Ubuntu, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright 1.63.0
+with Chromium 158, requirements-dev.txt pins (pypdf 7.4.2, reportlab
+5.0.1, pillow 13.0.0), two cores. The merged tree collects 1,585 tests
+(724 new). Full suite before the Smart Mode and explorer changes: 1,584
+passed, 1 failed in 19 min 56 s. The failure was
+tests/test_migrations.py sending dir where the explorer's API takes
+direction; the test was corrected and the file ended 14 passed.
+
+After the explorer got numeric sort and Smart Mode got Data file mode,
+test_smart_files, test_smart_sources, test_engine, test_end_to_end,
+test_api_ui, test_files_ui, test_explorer, test_single_door,
+test_migrations, test_dependency_exceptions and test_api_files ended 254
+passed, 1 failed in 397.98 s. The failure was order dependence: a screen
+test left an upload behind and a listing test saw it. The fixtures now
+clean before and after (tests/filesupport.py). Then
+tests/test_files_ui.py with tests/test_api_files.py, in the order that
+had failed, ended 100 passed in 183 s, and tests/test_smart_files.py 17
+passed in 14 s.
+
+Eight screen tests written for the cloud workspace's results table
+(header-click sort, Add a filter on the results, its own empty-state
+wording) were rewritten for this branch's dataset explorer with the same
+intent: sort as text or by number and reverse, a filter narrows rows and
+the download follows, search and an empty filter, paging restarts, the
+value box appears only when the condition needs one, the ten-filter
+limit on the import filters, and a refused view explained where the rows
+would be. No existing test of this branch was removed or loosened.
+
+Advisories. scripts/check_advisories.py could not run here: it ignores
+the proxy settings and every one of its 25 lookups ended in a connection
+error (api.osv.dev is also blocked). The same PyPI JSON query run
+through the proxy checked 25 pins and flagged pypdf 6.17.0 (fixed by the
+7.4.2 pin) and pillow 13.0.0 (open, no fixed release, documented as an
+exception).
+
+Not run: Windows, the project .venv, live portals, OCR of a scanned PDF
+(Tesseract is not installed here, so the OCR path is checked with a
+stand-in), a very large file (generated files only), and the advisory
+script. To run them on Windows, from the project folder:
+
+    .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+    .venv\Scripts\python.exe -m playwright install chromium
+    .venv\Scripts\python.exe -m pytest -q --tb=line -rs
+    .venv\Scripts\python.exe scripts\check_advisories.py
+
 ## Recovery order and SQLite isolation after 5b60769 (Linux, not Windows)
 Ubuntu, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright 1.63.0 with
 Chromium 158, requirements-dev.txt pins, two cores. Recovery race: a copy

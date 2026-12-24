@@ -4,6 +4,12 @@ Every requirement of `DEVELOPMENT_PLAN.md`, in the plan's own words, one row eac
 
 Keep it current with `python scripts/checklist.py` (summary, next, set, milestone, check). Do not edit rows by hand unless the tool cannot do it.
 
+> **Reconciliation note (2026-12-24).** Milestones 2F and 2C were brought up to date by hand-checking each row
+> against the code and the tests. The rows of Phases 3 to 7 were not maintained while those phases were built
+> (2026-12-19 to 2026-12-24) and still read "Not started" for work that exists; `PROGRESS.md` and `TEST_REPORT.md`
+> describe that work accurately. They are being reconciled phase by phase; until a phase says so here, trust
+> `PROGRESS.md`, not its rows.
+
 ## Status words
 
 | Status | Meaning |
@@ -165,19 +171,19 @@ Status: **In progress** (plan, line 291)
 | 2C-13 | Use for: Filters. | Not started | form interaction belongs to 3A/3D |
 | 2C-14 | Use for: Infinite scrolling. | Tested | infinite scroll and Load more: test_end_to_end |
 | 2C-15 | Use for: Load More buttons. | Tested | infinite scroll and Load more: test_end_to_end |
-| 2C-16 | Use for: REST APIs. | In progress | the API engine works (2E); Smart Mode only reports JSON and does not choose it yet |
-| 2C-17 | Use for: Authorized GraphQL APIs. | In progress | the API engine works (2E); Smart Mode only reports JSON and does not choose it yet |
-| 2C-18 | Use for: JSON responses. | In progress | the API engine works (2E); Smart Mode only reports JSON and does not choose it yet |
-| 2C-19 | Use for: JSON-LD. | In progress | the API engine works (2E); Smart Mode only reports JSON and does not choose it yet |
-| 2C-20 | Use for: Embedded structured data. | In progress | the API engine works (2E); Smart Mode only reports JSON and does not choose it yet |
-| 2C-21 | Use for: Official third-party APIs. | Not started | official connectors arrive in 5D |
-| 2C-22 | Use for: CSV. | Not started | file importer is milestone 2F |
-| 2C-23 | Use for: XLSX. | Not started | file importer is milestone 2F |
-| 2C-24 | Use for: JSON. | Not started | file importer is milestone 2F |
-| 2C-25 | Use for: XML. | Not started | file importer is milestone 2F |
-| 2C-26 | Use for: ZIP. | Not started | file importer is milestone 2F |
-| 2C-27 | Use for: PDF. | Not started | file importer is milestone 2F |
-| 2C-28 | Use for: TSV. | Not started | file importer is milestone 2F |
+| 2C-16 | Use for: REST APIs. | Tested | Linux only; an address that returns JSON is sent to the API engine: test_engine, test_smart_sources::test_reuse_first_response |
+| 2C-17 | Use for: Authorized GraphQL APIs. | In progress | GraphQL works in JSON / API mode (2E) with a confirmed POST; Smart Mode cannot recognise a GraphQL endpoint from a GET probe, and does not try |
+| 2C-18 | Use for: JSON responses. | Tested | Linux only; test_engine, test_smart_sources |
+| 2C-19 | Use for: JSON-LD. | Tested | Linux only; JSON-LD found in a page: test_smart_sources |
+| 2C-20 | Use for: Embedded structured data. | Tested | Linux only; a list inside a script: test_smart_sources |
+| 2C-21 | Use for: Official third-party APIs. | In progress | official connectors are chosen in the guided setup (5D); Smart Mode does not map an address to a connector |
+| 2C-22 | Use for: CSV. | Tested | Linux only; a CSV address goes to Data file mode: test_smart_files, test_files_ui |
+| 2C-23 | Use for: XLSX. | Tested | Linux only; an Excel address goes to Data file mode: test_smart_files |
+| 2C-24 | Use for: JSON. | Tested | Linux only; an address that answers with JSON goes to the API engine (test_engine); Data file mode also reads .json, .jsonl and GeoJSON files and lists .json links on a download page: test_files_json, test_api_files, test_smart_files |
+| 2C-25 | Use for: XML. | Tested | Linux only; an .xml address or an XML content type goes to Data file mode: test_smart_files, test_files_xml |
+| 2C-26 | Use for: ZIP. | Tested | Linux only; test_smart_files, test_files_safezip |
+| 2C-27 | Use for: PDF. | Tested | Linux only; test_smart_files, test_files_pdf |
+| 2C-28 | Use for: TSV. | Tested | Linux only; test_smart_files, test_files_csv |
 | 2C-29 | Smart Mode should: 1. Analyze the supplied URL. | Tested | app/engine/smart.py: test_engine |
 | 2C-30 | Smart Mode should: 2. Check applicable access restrictions. | Tested | app/engine/smart.py: test_engine |
 | 2C-31 | Smart Mode should: 3. Identify the content type. | Tested | app/engine/smart.py: test_engine |
@@ -185,14 +191,14 @@ Status: **In progress** (plan, line 291)
 | 2C-33 | Smart Mode should: 5. Attempt lightweight HTTP extraction where appropriate. | Tested | app/engine/smart.py: test_engine |
 | 2C-34 | Smart Mode should: 6. Detect whether JavaScript rendering is required. | Tested | app/engine/smart.py: test_engine |
 | 2C-35 | Smart Mode should: 7. Switch to browser rendering when technically necessary and permitted. | Tested | app/engine/smart.py: test_engine |
-| 2C-36 | Smart Mode should: 8. Identify structured data. | In progress | JSON is recognised; JSON-LD and embedded data are not yet reported by Smart Mode |
-| 2C-37 | Smart Mode should: 9. Detect downloadable datasets. | Tested | reported only; running them is 2F |
-| 2C-38 | Smart Mode should: 10. Recommend official APIs when available. | Not started | no "official API" recommendation yet |
-| 2C-39 | Smart Mode should: 11. Select the appropriate extraction engine. | In progress | chooses between Fast and Browser; API and File engines are added after 2E/2F |
+| 2C-36 | Smart Mode should: 8. Identify structured data. | Tested | Linux only; JSON, JSON-LD and embedded lists are reported and selected: test_smart_sources, test_engine |
+| 2C-37 | Smart Mode should: 9. Detect downloadable datasets. | Tested | Linux only; a file address or a page of download links switches to Data file mode and says why: test_smart_files, test_files_ui |
+| 2C-38 | Smart Mode should: 10. Recommend official APIs when available. | Tested | Linux only; a link to a service description or alternate JSON feed, and the homepage and directory messages, point to the publisher's API: test_smart_sources, test_smart_files |
+| 2C-39 | Smart Mode should: 11. Select the appropriate extraction engine. | Tested | Linux only; Fast, Browser, API and Data file engines are chosen: test_end_to_end, test_smart_sources, test_smart_files |
 | 2C-40 | Smart Mode should: 12. Explain the selection to the user. | Tested | the wizard shows the reason |
 | 2C-41 | Do not switch engines to evade explicit access restrictions. | Tested | blocks and CAPTCHAs stop the run: test_engine |
-| 2C-42 | Detect when a page is merely a homepage, navigation menu or download directory instead of an actual data listing. | Not started | no warning for homepages, menus or download directories yet |
-| 2C-43 | Test and commit the milestone. | In progress | complete after the missing rows above |
+| 2C-42 | Detect when a page is merely a homepage, navigation menu or download directory instead of an actual data listing. | Tested | Linux only; homepage, menu and download-directory pages are named: test_smart_sources, test_smart_files |
+| 2C-43 | Test and commit the milestone. | In progress | rows 2C-11 to 2C-13 (forms, drop-down menus, filters) and 2C-17 and 2C-21 are still open; see their notes |
 
 ## Milestone 2D: Advanced pagination
 
@@ -259,41 +265,41 @@ Status: **In progress** (plan, line 395)
 
 ## Milestone 2F: File and dataset extraction
 
-Status: **Not started** (plan, line 437)
+Status: **Tested** (plan, line 437)
 
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
-| 2F-01 | Implement local file uploads and authorized remote dataset imports. | Not started |  |
-| 2F-02 | Support: CSV. | Not started |  |
-| 2F-03 | Support: XLSX. | Not started |  |
-| 2F-04 | Support: JSON. | Not started |  |
-| 2F-05 | Support: XML. | Not started |  |
-| 2F-06 | Support: ZIP. | Not started |  |
-| 2F-07 | Support: PDF. | Not started |  |
-| 2F-08 | Support: TSV. | Not started |  |
-| 2F-09 | Provide: File preview. | Not started |  |
-| 2F-10 | Provide: Column selection. | Not started |  |
-| 2F-11 | Provide: Search. | Not started |  |
-| 2F-12 | Provide: Filtering. | Not started |  |
-| 2F-13 | Provide: Sorting. | Not started |  |
-| 2F-14 | Provide: Deduplication. | Not started |  |
-| 2F-15 | Provide: Field mapping. | Not started |  |
-| 2F-16 | Provide: Data export. | Not started |  |
-| 2F-17 | Provide: Large dataset processing. | Not started |  |
-| 2F-18 | Provide: Encoding detection. | Not started |  |
-| 2F-19 | Provide: CSV delimiter detection. | Not started |  |
-| 2F-20 | Provide: Multiple worksheet selection. | Not started |  |
-| 2F-21 | Provide: ZIP archive file selection. | Not started |  |
-| 2F-22 | Provide: PDF text and table extraction. | Not started |  |
-| 2F-23 | Protect against: ZIP bombs. | Not started |  |
-| 2F-24 | Protect against: Path traversal. | Not started |  |
-| 2F-25 | Protect against: Malicious archives. | Not started |  |
-| 2F-26 | Protect against: Oversized downloads. | Not started |  |
-| 2F-27 | Protect against: Unsafe XML processing. | Not started |  |
-| 2F-28 | Protect against: Spreadsheet formula injection. | Not started |  |
-| 2F-29 | Protect against: Excessive memory consumption. | Not started |  |
-| 2F-30 | Allow importing government datasets without treating download pages as ordinary HTML listings. | Not started |  |
-| 2F-31 | Test and commit the milestone. | Not started |  |
+| 2F-01 | Implement local file uploads and authorized remote dataset imports. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: uploads: test_files_store, test_api_files; web files: test_files_fetch, test_files_discover; screens: test_files_ui |
+| 2F-02 | Support: CSV. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_csv, test_files_importer, test_api_files |
+| 2F-03 | Support: XLSX. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_xlsx, test_files_importer |
+| 2F-04 | Support: JSON. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: JSON, JSON Lines and GeoJSON: test_files_json |
+| 2F-05 | Support: XML. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_xml |
+| 2F-06 | Support: ZIP. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_safezip, test_files_prepare, test_files_ui (member menu) |
+| 2F-07 | Support: PDF. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: text lines and tables: test_files_pdf; scanned pages need the optional Tesseract (not installed here, so the OCR path is checked with a stand-in only) |
+| 2F-08 | Support: TSV. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_csv, test_files_prepare, test_files_importer |
+| 2F-09 | Provide: File preview. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_prepare, test_api_files (inspect), test_files_ui |
+| 2F-10 | Provide: Column selection. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: keep, rename, reorder: test_files_models, test_files_importer, test_files_ui |
+| 2F-11 | Provide: Search. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: the dataset explorer's search covers a file run: test_api_files |
+| 2F-12 | Provide: Filtering. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: up to 10 row filters while importing: test_itemquery, test_files_importer, test_files_ui; the results view has one filter: test_explorer, test_api_files |
+| 2F-13 | Provide: Sorting. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: text order, and numbers by value with numeric=true: test_explorer, test_api_files, test_files_ui |
+| 2F-14 | Provide: Deduplication. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: none, whole row or chosen columns: test_files_importer, test_itemquery |
+| 2F-15 | Provide: Field mapping. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: renaming and reordering columns, name clashes refused: test_files_models, test_files_ui |
+| 2F-16 | Provide: Data export. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: the explorer's export in every format follows the view: test_api_files; formulas as text: test_api_files |
+| 2F-17 | Provide: Large dataset processing. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: files are read row by row with a row limit and a memory cap: test_files_csv, test_files_importer, test_files_guards, test_files_worker; generated files only, no benchmark of a very large file |
+| 2F-18 | Provide: Encoding detection. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_prepare, test_files_csv (UTF-8, UTF-16, Windows-1256 and others) |
+| 2F-19 | Provide: CSV delimiter detection. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_csv |
+| 2F-20 | Provide: Multiple worksheet selection. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_xlsx, test_files_ui (sheet menu) |
+| 2F-21 | Provide: ZIP archive file selection. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_safezip, test_files_ui (file inside the ZIP menu) |
+| 2F-22 | Provide: PDF text and table extraction. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: test_files_pdf |
+| 2F-23 | Protect against: ZIP bombs. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: declared size, real expansion, ratio and entry count: test_files_safezip |
+| 2F-24 | Protect against: Path traversal. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: ../, absolute paths, drive letters, links, backslashes, repeated names: test_files_safezip |
+| 2F-25 | Protect against: Malicious archives. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: overlapping and self-referencing archives, password-protected files: test_files_safezip, test_files_prepare |
+| 2F-26 | Protect against: Oversized downloads. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: cut off while it arrives; an announced size over the limit is refused first: test_files_fetch, test_api_files |
+| 2F-27 | Protect against: Unsafe XML processing. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: entity bombs, external entities and DTDs, also inside workbooks: test_files_xml, test_files_xlsx |
+| 2F-28 | Protect against: Spreadsheet formula injection. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: formulas are never run and exports write them as text: test_files_xlsx, test_files_csv, test_api_files |
+| 2F-29 | Protect against: Excessive memory consumption. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: an import runs in its own process with memory and time limits: test_files_guards, test_files_worker, test_files_importer |
+| 2F-30 | Allow importing government datasets without treating download pages as ordinary HTML listings. | Tested | Linux only, practice portal and generated files; not Windows, not a live site: a page of download links or a dataset description lists the files instead of being scraped: test_files_discover, test_files_ui, test_smart_files |
+| 2F-31 | Test and commit the milestone. | Tested | full suite of 1,585 tests ran once on Linux: 1,584 passed, the one failure (an old results parameter in test_migrations) was fixed and rerun; after the Smart Mode and explorer changes the affected test files ran again on Linux: 254 passed and 1 failed (a leftover upload from a screen test, fixed by cleaning before and after), then 100 passed in the order that had failed, then the 17 Smart Mode file tests passed; Windows and live portals not run (PC_TEST_GUIDE.md section F) |
 
 ## P2 - Phase 2 acceptance criteria
 

@@ -1,8 +1,11 @@
 """Starts scraping processes, runs the schedule and stops jobs."""
 
+import hashlib
+import hmac
 import json
 import logging
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -14,9 +17,11 @@ from pathlib import Path
 from app import config, db, processes, redact, vault
 from app.engine import apirequest
 from app.engine.extract import NOT_FOUND, looks_like_challenge
+from app.files import prepare
 
 log = logging.getLogger("scrapedesk")
 FETCH_TIMEOUT = 90
+INSPECT_TIMEOUT = 300  # a data file preview: downloading, unpacking and reading the first rows
 RATE_LIMITED = ("The server answered HTTP 429 (too many requests). Wait a while and try again, or ask the site for "
                 "an official API or data export.")
 
@@ -30,6 +35,16 @@ FETCH_FIELDS = {"start_url", "mode", "obey_robots", "use_proxy", "scroll_times",
 
 class FetchError(Exception):
     pass
+
+
+_CACHE_KEY = secrets.token_bytes(32)  # lives only as long as the app: the previews it names are short-lived too
+
+
+def cache_token(options: "prepare.Options") -> str:
+    """A name for the downloaded copy of a remote file, the same for the same address, parameters and headers and
+    different for anything else. It is a keyed hash, so it reveals nothing about a key that is part of the request."""
+    description = json.dumps([options.url, sorted(options.params.items()), sorted(options.headers.items())])
+    return hmac.new(_CACHE_KEY, description.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
 
 def worker_command(*arguments: str) -> list[str]:
@@ -94,6 +109,33 @@ def fetch_page(source, wait_for: str = "") -> dict:
     if status >= 400:
         raise FetchError(f"The site returned error {status}.")
     return page
+
+
+def inspect_file(options: "prepare.Options") -> dict:
+    """Preview a data file in a worker process (the file is not trusted, so it is never read inside the dashboard).
+    `options` carries the real login headers and parameters; they reach the worker on its standard input."""
+    secret_values = [part for value in (*options.headers.values(), *options.params.values())
+                     for part in redact.secret_parts(value)]
+    keys = json.dumps({"headers": options.headers, "params": options.params}).encode("utf-8")
+    with tempfile.TemporaryDirectory() as folder:
+        request_file, result_file = Path(folder, "request.json"), Path(folder, "result.json")
+        request_file.write_text(json.dumps({"options": options.without_secrets()}), encoding="utf-8")
+        worker = processes.start(worker_command("inspect", str(request_file), str(result_file)), kind="inspect",
+                                 ident=uuid.uuid4().hex[:12], cwd=config.ROOT, environment=worker_environment(),
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            try:
+                _, stderr_bytes = worker.process.communicate(input=keys, timeout=INSPECT_TIMEOUT)
+            except subprocess.TimeoutExpired as error:
+                worker.stop()
+                raise FetchError("Reading the file took too long, so it was stopped.") from error
+        finally:
+            worker.clean_up()
+        if not result_file.exists():
+            stderr = redact.redact(stderr_bytes.decode("utf-8", errors="replace"), extra=secret_values)
+            (config.LOG_DIR / "last_test.log").write_text(stderr, encoding="utf-8")
+            raise FetchError("The file reader stopped unexpectedly. See data/logs/last_test.log.")
+        return json.loads(result_file.read_text(encoding="utf-8"))
 
 
 class Dispatcher:

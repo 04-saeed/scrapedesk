@@ -5,6 +5,12 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Data file mode (milestone 2F), a fourth way to load data next to Fast, Browser and JSON / API. Upload a CSV, TSV, Excel workbook, JSON, JSON Lines, GeoJSON, XML, ZIP, `.gz` or PDF (text lines or tables), or give the address of a file on the web. The screen shows what is in the file before saving, with guesses for encoding, separator, header row, sheet, ZIP member and PDF pages that can be changed, and lets you keep, rename and reorder columns, set up to ten row filters and a duplicate rule, and test on the first rows. Pages of download links and `schema.org/Dataset` descriptions list the files they point to instead of being scraped. Scanned PDFs can be read with the optional Tesseract program. Hostile files (ZIP bombs, path tricks, XML entity bombs, password-protected files, formulas) are refused or neutralised, uploads and downloads are cut off at `MAX_UPLOAD_MB` / `MAX_DOWNLOAD_MB` while they arrive, and an import runs in its own process with memory and time limits. New table `files` for uploads, a practice open-data portal at `/demo/data`, and new `.env` settings (`MAX_UPLOAD_MB`, `MAX_UNPACKED_MB`, `MAX_ARCHIVE_MEMBERS`, `MAX_COMPRESSION_RATIO`, `MAX_IMPORT_ROWS`, `MAX_IMPORT_MEMORY_MB`, `MAX_IMPORT_SECONDS`, `MAX_PDF_PAGES`, `MAX_OCR_PAGES`, `MAX_JSON_MB`, `TESSERACT_PATH`). New dependencies: `pdfplumber`, `pillow`, `defusedxml`, `charset-normalizer` (tests only: `reportlab`, `pypdf`).
+
+- The dataset explorer can sort numbers by value (**Sort numbers by value**), reading cells such as 1,512.50, $825.00 and 20% as numbers with anything else after them; the default order is still text. A view the server refuses is explained where the rows would be instead of leaving "Loading rows…" on screen.
+
+- Imports save rows only while their run is still running, so a run that startup recovery marked interrupted takes no more rows from an import that was still going.
+
 - Starting and closing the app now mark running jobs interrupted before their workers are asked to exit, and a worker told to exit leaves its run resumable instead of recording it as completed.
 
 - Tests close their SQLite connections and read the server's database files in a child process; a guard fails any test that leaves the server database open (the cause of the intermittent "database disk image is malformed" test failures).

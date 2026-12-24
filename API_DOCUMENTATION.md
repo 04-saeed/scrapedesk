@@ -162,11 +162,37 @@ with JSON objects and columns(position, name) in display order. XML uses
 record elements with named field children. A private temporary file is
 written before transfer and removed when the response closes.
 
+Items, export and completeness accept one view: field (a column), match
+(contains, equals, empty or present), value, sort (a column), direction
+(asc or desc), numeric and selected row ids. `numeric=true` sorts cells
+such as 1,512.50, $825.00 and 20% by their number, with other cells after
+the numbers in saved order. Without it values sort as text.
+
 For historical comparisons use `GET /runs/42/changes?baseline=15&field=price&field=stock`.
 The baseline must be an earlier completed run of the same scraper.
 Omit field to compare all non-metadata columns. The response includes
 columns and up to 500 earlier history entries. Added and removed counts
 are independent of the selected fields.
+
+## Data files
+
+A scraper whose mode is `file` reads a data file instead of loading pages.
+Set `file_id` (an upload) or `start_url` (a file address or a page of
+download links). Optional choices are `file_member` (ZIP member),
+`file_sheet`, `file_encoding`, `file_delimiter`, `file_header`,
+`file_skip_rows`, `file_item_path`, `file_pdf_mode`, `file_pdf_strategy`,
+`file_pages`, `file_ocr`, `file_columns`, `file_filters` (up to 10 of
+column, op and value), `file_dedupe` (none, exact or key with
+`file_dedupe_keys`) and `file_row_limit`. Rows are saved only while the run
+is running, so a recovered run takes no more rows from an import.
+
+| Method and path | Purpose |
+|---|---|
+| POST /files/upload?name= | Body is the file. It is counted while it arrives. Over MAX_UPLOAD_MB the answer is 413 and nothing is kept. A page, picture or unreadable kind is refused with 415 and not kept. Returns id, name, size, sha256 and kind |
+| GET /files | Uploads, each with the scrapers that use it |
+| DELETE /files/{id} | Deletes an upload. 409 while a scraper uses it, 404 if unknown |
+| POST /files/inspect | Kind, size, choices, columns with examples and first rows of an upload or file address. A page of download links answers page true with its links. Nothing is saved |
+| GET /files/ocr | Whether the optional Tesseract program is installed, and its languages |
 
 ## Cleaning a copy
 

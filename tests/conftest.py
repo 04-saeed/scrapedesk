@@ -52,6 +52,24 @@ def keep_out_of_the_real_data_folder(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", folder)
     monkeypatch.setattr(config, "DB_PATH", folder / "scrapedesk.db")
     monkeypatch.setattr(config, "LOG_DIR", folder / "logs")
+    monkeypatch.setattr(config, "UPLOAD_DIR", folder / "uploads")  # uploaded data files, downloads kept for a preview,
+    monkeypatch.setattr(config, "CACHE_DIR", folder / "cache")  # and the working space of imports
+    monkeypatch.setattr(config, "TEMP_DIR", folder / "tmp")
+
+
+@pytest.fixture
+def allow(monkeypatch):
+    """Let the network guard reach throw-away test servers on this computer (and only those). Call it with the `Site`
+    objects the test started; they are stopped afterwards."""
+    sites = []
+
+    def add(*new_sites):
+        sites.extend(new_sites)
+        monkeypatch.setenv("SCRAPEDESK_TEST_ALLOW_LOCAL", ",".join([TEST_ALLOW_LOCAL, *(s.allow for s in sites)]))
+
+    yield add
+    for site in sites:
+        site.stop()
 
 
 def free_port() -> int:

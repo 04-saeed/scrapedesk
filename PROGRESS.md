@@ -1,5 +1,59 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 2F data files integrated after 8f4133e
+The milestone 2F importer was not in this repository: no branch, stash
+or reflog entry held it, only uncommitted files of the earlier cloud
+workspace (kept as scrapedesk-2F-cloud-backup.tar.gz next to the project
+folder, outside the repo, not committed). They are merged in now, file
+by file. Data file mode is a fourth engine beside Fast, Browser and
+JSON/API. It reads an uploaded or downloaded CSV, TSV, Excel, JSON, JSON
+Lines, GeoJSON, XML, ZIP or PDF file (app/files, 18 modules), previews
+it, and applies the person's choice of columns (keep, rename, order), up
+to ten row filters, de-duplication and a row limit. A page that only
+links to files is listed instead of scraped. An import runs in its own
+process with memory and time limits; the ZIP, XML, size, address and
+spreadsheet-formula protections have their own tests
+(tests/test_files_*.py).
+
+Merge notes. New: the files table and /api/files endpoints (upload,
+list, delete, inspect, OCR check), FileSettings in app/models.py,
+app/itemquery.py, app/demo/datafiles.py with an open-data practice
+portal at /demo/data, and app/static/file-tools.js. The importer also
+stops cleanly when a run is stopped (RunNotRunning). The dataset
+explorer gained Sort numbers by value (numeric=true) and shows a refused
+view where the rows would be. Smart Mode now picks Data file mode for a
+file address or a page of download links and says why. Left out on
+purpose: the cloud streaming export (this branch's export stays) and the
+update-package scripts with their test.
+
+Dependencies. New pins: pdfplumber, pillow, defusedxml and
+charset-normalizer (runtime); reportlab and pypdf 7.4.2 (tests; 6.17.0
+carried about 35 advisories). Pillow 13.0.0 is flagged GHSA-rr9w-vmjp-9cg9 and
+has no fixed release. Only PIL.ImageMath is affected and nothing here
+uses it; tests/test_dependency_exceptions.py fails if app/ ever does,
+and SECURITY.md records the exception. scripts/check_advisories.py could
+not run in the Linux sandbox (it ignores the proxy), so an equivalent
+PyPI query was used. Run it on the PC.
+
+Tests, Linux with CPython 3.14.6 only. 724 tests were added (1,585
+collected, 861 before). The full suite on the merged tree ended 1,584
+passed and 1 failed (tests/test_migrations.py still sent the old results
+parameter; fixed, the file then passed). After the Smart Mode and
+explorer changes the affected files ran again: 254 passed and 1 failed
+(a leftover upload from a screen test; fixed by cleaning before and
+after), then 100 passed in the order that had failed, then 17 Smart Mode
+file tests. Not run: Windows, the project .venv, live portals, OCR of a
+scanned PDF with a real Tesseract.
+
+Resume here. Before the next Windows test run, execute
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt for the
+new pins. CHECKLIST.md rows of Phases 3 to 7 still read Not started
+although that work exists; reconcile them phase by phase against the
+code, then close the real gaps: 2B-13 explicit external domains, 2C-11
+to 2C-13 forms and filters, 2C-17 and 2C-21 in Smart Mode, several
+filters in the explorer, streaming export. Phase 2 stays open until
+then.
+
 ## Phase 7C recovery order and test isolation after 5b60769
 Dispatcher.start and Dispatcher.shutdown now mark running runs interrupted
 before they ask workers to exit, so a worker that finishes its page while

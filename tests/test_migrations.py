@@ -1,8 +1,10 @@
 """Upgrading from a version that saved API keys as plain text: they must end up encrypted, and nowhere else."""
 
+import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -281,6 +283,74 @@ def test_the_app_starts_on_an_old_database_and_the_scraper_still_works(tmp_path)
     assert "demo-secret-key" not in output and HEADER_KEY not in output
     stored = b"".join(path.read_bytes() for path in data.glob("scrapedesk.db*"))
     assert not any(secret.encode() in stored for secret in ("demo-secret-key", HEADER_KEY, PARAM_KEY, OLD_KEY))
+
+
+def test_a_database_from_before_data_files_keeps_everything_and_gets_the_new_table(tmp_path):
+    """Milestone 2F added one table (`files`). A database made without it must open as it is, keep every scraper, run and
+    row byte for byte, show the old run with the new sorting and exports, and take its first upload."""
+    port = free_port()
+    data = tmp_path / "data"
+    (data / "logs").mkdir(parents=True)
+    before_2f = re.sub(r"CREATE TABLE IF NOT EXISTS files \(.*?\n\);\n", "", db.SCHEMA, flags=re.DOTALL)
+    assert "CREATE TABLE IF NOT EXISTS files" not in before_2f and "CREATE TABLE IF NOT EXISTS items" in before_2f
+    settings = {"name": "shop", "mode": "http", "start_url": "https://shop.example.test/", "item_selector": ".product",
+                "fields": [{"name": "title", "selector": "h2", "type": "text"}, {"name": "price", "selector": ".price", "type": "text"}]}
+    rows = [{"title": f"Item {number}", "price": f"{number}.50"} for number in (1, 2, 3)]
+    connection = sqlite3.connect(data / "scrapedesk.db")
+    connection.executescript(before_2f)
+    connection.execute("PRAGMA user_version = 1")
+    connection.execute("INSERT INTO scrapers (config, created_at, updated_at) VALUES (?, 'x', 'x')", (json.dumps(settings),))
+    connection.execute("INSERT INTO runs (scraper_id, config, source, status, created_at, started_at, finished_at, pages, items)"
+                       " VALUES (1, ?, 'manual', 'completed', 'x', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:05+00:00', 1, 3)",
+                       (json.dumps(settings),))
+    for row in rows:
+        digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+        connection.execute("INSERT INTO items (run_id, data, hash) VALUES (1, ?, ?)", (json.dumps(row), digest))
+    connection.commit()
+
+    def old_tables(handle) -> list:
+        return [tuple(entry) for table in ("scrapers", "runs", "items") for entry in handle.execute(f"SELECT * FROM {table} ORDER BY 1")]
+
+    saved = old_tables(connection)
+    connection.close()
+
+    environment = {**os.environ, "PORT": str(port), "DATA_DIR": str(data), "OPEN_BROWSER": "0", "HOST": "127.0.0.1"}
+    app = subprocess.Popen([sys.executable, "run.py"], cwd=ROOT, env=environment, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    try:
+        client = httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-ScrapeDesk": "1"}, timeout=60, trust_env=False)
+        for _ in range(150):
+            try:
+                client.get("/api/meta").raise_for_status()
+                break
+            except httpx.HTTPError:
+                time.sleep(0.2)
+        else:
+            raise AssertionError("the app did not start on the database from before data files")
+        scrapers = client.get("/api/scrapers").json()
+        assert [entry["config"]["name"] for entry in scrapers] == ["shop"]
+        assert scrapers[0]["source_label"] == "https://shop.example.test/" and scrapers[0]["config"]["mode"] == "http"
+        listed = client.get("/api/runs/1/items", params={"sort": "title", "direction": "desc"}).json()
+        assert listed["total"] == 3 and [row["title"] for row in listed["rows"]] == ["Item 3", "Item 2", "Item 1"]
+        assert client.get("/api/runs/1/items", params={"q": "Item 2"}).json()["total"] == 1
+        exported = client.get("/api/runs/1/export", params={"format": "csv"}).text.lstrip("\ufeff").splitlines()
+        assert exported[0].split(",")[:2] == ["title", "price"] and len(exported) == 4
+        assert client.get("/api/runs/1/changes").json() == {"previous_run": None}
+        assert client.get("/api/files").json() == []
+        sent = client.post("/api/files/upload", params={"name": "first.csv"}, content=b"id,city\n1,Irbid\n")
+        assert sent.status_code == 201
+        assert [entry["name"] for entry in client.get("/api/files").json()] == ["first.csv"]
+    finally:
+        app.terminate()
+        app.communicate(timeout=30)
+    connection = sqlite3.connect(data / "scrapedesk.db")
+    try:
+        tables = {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert "files" in tables and {"scrapers", "runs", "items", "secrets", "meta"} <= tables
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1  # nothing was migrated: the table is only added
+        assert old_tables(connection) == saved
+    finally:
+        connection.close()
 
 
 def test_start_up_explains_a_problem_with_the_secret_store_in_one_sentence(tmp_path):

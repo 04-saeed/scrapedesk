@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from app import config
+from app import config, itemquery
 
 SECRET_MARKER = "********"  # what a saved API key looks like in settings; the value is in the secrets table
 
@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS files (          -- data files the person uploaded (the file itself is in data/uploads)
+    id         TEXT PRIMARY KEY,            -- 32 random hex characters: also the name of the file on disk
+    name       TEXT NOT NULL,               -- the name it had on the person's computer, for display only
+    size       INTEGER NOT NULL,
+    sha256     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -59,12 +66,14 @@ def now(offset_minutes: int = 0) -> str:
 
 
 @contextmanager
-def connect(secure: bool = False):
+def connect(secure: bool = False, across_threads: bool = False):
     """A connection that commits on success. `secure` overwrites deleted data with zeros, for
-    changes that remove saved secrets."""
-    connection = sqlite3.connect(config.DB_PATH, timeout=30)
+    changes that remove saved secrets. `across_threads` is for a generator that streams rows while the web server
+    asks a different thread for each piece: the connection is still only ever used by one caller at a time."""
+    connection = sqlite3.connect(config.DB_PATH, timeout=30, check_same_thread=not across_threads)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    itemquery.register(connection)  # fold() and numval(), used to filter and sort results
     if secure:
         connection.execute("PRAGMA secure_delete = ON")
     try:
@@ -465,6 +474,42 @@ def add_item(run_id: int, row: dict) -> bool:
     return added
 
 
+class RunNotRunning(Exception):
+    """The run was paused, stopped or recovered while its worker was still writing. Nothing more may be saved."""
+
+
+def add_items(run_id: int, rows: list[dict], dedupe: str = "exact", key_fields: tuple[str, ...] = (),
+              first_ordinal: int = 0) -> int:
+    """Save many rows at once (a file import). Returns how many were new.
+
+    dedupe: "exact" drops a row identical to one saved before (as add_item does), "key" drops a row whose key
+    columns match one saved before (the first one is kept), "none" keeps every row.
+
+    Like save_page and add_item this writes only while the run is running, so a worker that was told to stop, or whose
+    run was marked interrupted when the app started again, cannot add to it. It raises RunNotRunning then."""
+    records = []
+    for offset, row in enumerate(rows):
+        if dedupe == "none":
+            data = json.dumps(row, ensure_ascii=False)
+            digest = hashlib.sha256(f"row {first_ordinal + offset}".encode()).hexdigest()
+        elif dedupe == "key":
+            data = json.dumps(row, ensure_ascii=False)
+            digest = hashlib.sha256(json.dumps([row.get(name, "") for name in key_fields],
+                                               ensure_ascii=False).encode()).hexdigest()
+        else:
+            data, digest = _item_values(row)
+        records.append((run_id, data, digest))
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM runs WHERE id=? AND status='running'", (run_id,)).fetchone():
+            raise RunNotRunning(run_id)
+        added = db.executemany("INSERT INTO items (run_id, data, hash) VALUES (?, ?, ?) "
+                               "ON CONFLICT(run_id, hash) DO NOTHING", records).rowcount
+        count_duplicates(db, run_id, len(records) - added)
+        db.execute("UPDATE runs SET items = items + ? WHERE id = ?", (added, run_id))
+    return added
+
+
 def record_failure(run_id: int, url: str, reason: str):
     entry = json.dumps({"url": url, "reason": reason}, ensure_ascii=False)
     key = f"failure:{run_id}:" + hashlib.sha256(entry.encode()).hexdigest()
@@ -488,21 +533,50 @@ def item_filter(run_id: int, search: str):
     return where, values
 
 
-def get_items(run_id: int, search: str = "", offset: int = 0, limit: int = 50) -> tuple[int, list[dict]]:
+def _filtered(run_id: int, search: str, conditions) -> tuple[str, list]:
+    """The WHERE clause for a run's rows: the text search over every column, and conditions on single columns."""
     where, values = item_filter(run_id, search)
+    extra, extra_values = itemquery.where(list(conditions))
+    if extra:
+        where += f" AND {extra}"
+        values += extra_values
+    return where, values
+
+
+def get_items(run_id: int, search: str = "", offset: int = 0, limit: int = 50, conditions=(),
+              sort: str | None = None, direction: str = "asc", numeric: bool = False) -> tuple[int, list[dict]]:
+    """A page of a run's rows: filtered (a text search over every column, and conditions on single columns) and
+    sorted by one column (saved order by default). Returns how many rows match and the page."""
+    where, values = _filtered(run_id, search, conditions)
+    order, order_values = itemquery.order_by(sort, direction, numeric)
     with connect() as db:
         total = db.execute(f"SELECT COUNT(*) FROM items WHERE {where}", values).fetchone()[0]
-        rows = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY id LIMIT ? OFFSET ?",
-                          [*values, limit, offset])
+        rows = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                          [*values, *order_values, limit, offset])
         return total, [json.loads(r["data"]) for r in rows]
 
 
-def iter_items(run_id: int, search: str = ""):
-    where, values = item_filter(run_id, search)
+def iter_items(run_id: int, search: str = "", conditions=(), sort: str | None = None, direction: str = "asc",
+               numeric: bool = False, chunk: int = 1000):
+    """All of a run's rows that match, one at a time, so an export of a million rows never sits in memory."""
+    where, values = _filtered(run_id, search, conditions)
+    order, order_values = itemquery.order_by(sort, direction, numeric)
+    with connect(across_threads=True) as db:
+        cursor = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY {order}", [*values, *order_values])
+        while batch := cursor.fetchmany(chunk):
+            for row in batch:
+                yield json.loads(row["data"])
+
+
+def count_items(run_id: int) -> int:
     with connect() as db:
-        rows = db.execute(f"SELECT data FROM items WHERE {where} ORDER BY id", values)
-        for row in rows:
-            yield json.loads(row["data"])
+        return db.execute("SELECT COUNT(*) FROM items WHERE run_id = ?", (run_id,)).fetchone()[0]
+
+
+def first_item(run_id: int) -> dict | None:
+    with connect() as db:
+        row = db.execute("SELECT data FROM items WHERE run_id = ? ORDER BY id LIMIT 1", (run_id,)).fetchone()
+        return json.loads(row["data"]) if row else None
 
 
 def all_items(run_id: int) -> list[dict]:
@@ -521,6 +595,42 @@ def previous_completed_run(scraper_id: int, before_id: int) -> dict | None:
         return _row(db.execute(
             "SELECT * FROM runs WHERE scraper_id = ? AND id < ? AND status = 'completed' "
             "ORDER BY id DESC LIMIT 1", (scraper_id, before_id)).fetchone())
+
+
+# ---------------------------------------------------------------- uploaded files
+
+def add_file(file_id: str, name: str, size: int, sha256: str) -> dict:
+    with connect() as db:
+        db.execute("INSERT INTO files (id, name, size, sha256, created_at) VALUES (?, ?, ?, ?, ?)",
+                   (file_id, name, size, sha256, now()))
+    return get_file(file_id)
+
+
+def get_file(file_id: str) -> dict | None:
+    with connect() as db:
+        row = db.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_files() -> list[dict]:
+    with connect() as db:
+        return [dict(r) for r in db.execute("SELECT * FROM files ORDER BY created_at DESC, id")]
+
+
+def delete_file_row(file_id: str) -> None:
+    with connect() as db:
+        db.execute("DELETE FROM files WHERE id = ?", (file_id,))
+
+
+def scrapers_using_file(file_id: str) -> list[dict]:
+    """The scrapers that read this uploaded file: {id, name}."""
+    with connect() as db:
+        found = []
+        for row in db.execute("SELECT id, config FROM scrapers"):
+            settings = json.loads(row["config"])
+            if settings.get("file_id") == file_id:
+                found.append({"id": row["id"], "name": settings.get("name", "")})
+        return found
 
 
 # ---------------------------------------------------------------- overview

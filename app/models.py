@@ -2,15 +2,18 @@
 
 import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator,
+                      model_validator)
 
-from app import netguard, profiles
+from app import itemquery, netguard, profiles
 from app.engine import apirequest, details
 from app.engine.api_extract import check_json_path
 from app.engine.extract import check_selector, increment_page
 from app.engine.workflow import Step
+from app.files import pdffile, store, text
+from app.files.errors import FileProblem
 
 # What a header name may look like (RFC 9110 "token"), and the headers ScrapeDesk or the network layer
 # must control: letting a typed-in value replace them could smuggle requests or change where they go.
@@ -68,15 +71,99 @@ class BrowserOptions(BaseModel):
     concurrency: int = Field(default=2, ge=1, le=2)
 
 
-class PageSource(BaseModel):
+class FileColumn(BaseModel):
+    """One column of a data file: which one, what it is called in the results, and whether to keep it."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    source: str = Field(min_length=1, max_length=60)  # the column's name in the file, as the preview shows it
+    name: str = Field(min_length=1, max_length=60)
+    include: bool = True
+
+
+class RowFilter(BaseModel):
+    """Keep only rows where a column passes a test (see app/itemquery.py)."""
+
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    column: str = Field(min_length=1, max_length=100)
+    op: Literal["contains", "not_contains", "equals", "not_equals", "starts_with", "ends_with", "empty", "not_empty",
+                "gt", "ge", "lt", "le"]
+    value: str = Field(default="", max_length=itemquery.MAX_VALUE_CHARS)
+
+
+# Text kept exactly as typed or chosen: every other setting is trimmed, but a tab or a space is a real separator, and a
+# sheet or a file inside a ZIP is found by its exact name.
+Verbatim = Annotated[str, StringConstraints(strip_whitespace=False)]
+
+
+class FileSettings(BaseModel):
+    """How to read a data file (CSV, Excel, JSON, XML, PDF, ZIP): the choices the preview offers. Empty means that
+    ScrapeDesk works it out from the file."""
+
+    file_id: str = Field(default="", max_length=32)  # an uploaded file (see app/files/store.py); else start_url is used
+    file_member: Verbatim = Field(default="", max_length=500)  # which file of a ZIP
+    file_sheet: Verbatim = Field(default="", max_length=100)  # which sheet of an Excel workbook
+    file_encoding: str = Field(default="", max_length=40)
+    file_delimiter: Verbatim = Field(default="", max_length=1)
+    file_header: Literal["auto", "yes", "no"] = "auto"  # is the first row the column names?
+    file_skip_rows: int | None = Field(default=None, ge=0, le=10_000)  # lines above the table; None = find the table
+    file_item_path: Verbatim = Field(default="", max_length=300)  # where the records are: a JSON path, or an XML element
+    file_pdf_mode: Literal["", "tables", "text"] = ""
+    file_pdf_strategy: Literal["lines", "text"] = "lines"
+    file_pages: str = Field(default="", max_length=200)  # PDF pages, like 1-5,8
+    file_ocr: bool = False
+    file_ocr_language: str = Field(default="eng", max_length=60)
+    file_columns: list[FileColumn] = Field(default_factory=list, max_length=1000)
+    file_filters: list[RowFilter] = Field(default_factory=list, max_length=itemquery.MAX_CONDITIONS)
+    file_dedupe: Literal["none", "exact", "key"] = "exact"
+    file_dedupe_keys: list[str] = Field(default_factory=list, max_length=10)
+    file_row_limit: int = Field(default=100_000, ge=1, le=50_000_000)
+
+    @field_validator("file_id")
+    @classmethod
+    def upload_id(cls, value):
+        if value and not store.valid_id(value):
+            raise ValueError("That isn't an uploaded file. Upload the file again.")
+        return value
+
+    @field_validator("file_delimiter")
+    @classmethod
+    def one_separator(cls, value):
+        if value and value in "\r\n\"":
+            raise ValueError("The separator can't be a quote or a line break.")
+        return value
+
+    @field_validator("file_encoding")
+    @classmethod
+    def known_encoding(cls, value, info: ValidationInfo):
+        if value and not (info.context and info.context.get("stored")):
+            try:
+                text.check_name(value)
+            except FileProblem as problem:
+                raise ValueError(problem.message) from None
+        return value
+
+    @field_validator("file_ocr_language")
+    @classmethod
+    def ocr_language(cls, value):
+        try:
+            pdffile.check_language(value)
+        except FileProblem as problem:
+            raise ValueError(problem.message) from None
+        return value
+
+
+class PageSource(FileSettings):
     """What is needed to load a page."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    start_url: str = Field(max_length=2000)
     # "auto" (Smart Mode) is only meaningful while finding data - resolved to a
     # concrete engine before anything is saved, see ScraperConfig.mode below.
-    mode: Literal["http", "browser", "auto", "api"] = "auto"
+    # (mode comes first: the checks on start_url depend on it.)
+    mode: Literal["http", "browser", "auto", "api", "file"] = "auto"
+    start_url: str = Field(default="", max_length=2000)  # empty only when the scraper reads an uploaded file
     obey_robots: bool = True
     use_proxy: bool = False
     restrict_redirects_to_origin: bool = False
@@ -124,6 +211,8 @@ class PageSource(BaseModel):
         applies the same rules at run time and explains a refusal."""
         if info.context and info.context.get("stored"):
             return value
+        if info.data.get("mode") == "file" and not value:
+            return value  # a scraper that reads an uploaded file has no address (checked in ScraperConfig)
         try:
             netguard.check_url(value)
         except netguard.BlockedDestination as problem:
@@ -131,6 +220,13 @@ class PageSource(BaseModel):
                 raise ValueError("Enter a full address starting with http:// or https://") from None
             raise ValueError(problem.message) from None
         return value
+
+    @model_validator(mode="after")
+    def has_an_address(self, info: ValidationInfo):
+        """Every scraper but one that reads an uploaded file needs the address of a page."""
+        if self.mode != "file" and not self.start_url and not (info.context and info.context.get("stored")):
+            raise ValueError("Enter a full address starting with http:// or https://")
+        return self
 
     @field_validator("api_embedded_selector")
     @classmethod
@@ -165,13 +261,14 @@ class PageSource(BaseModel):
     def request_rules(self, info: ValidationInfo):
         """API requests: the method, body and authentication have to fit together (what was typed now - saved
         settings always load and are checked again when they run)."""
-        if self.mode != "api" or (info.context and info.context.get("stored")):
+        if self.mode not in ("api", "file") or (info.context and info.context.get("stored")):
             return self
-        try:
-            apirequest.check_request(self.api_method, self.api_body_type, self.api_body, self.api_variables,
-                                     self.api_operation, self.api_post_authorized)
-        except apirequest.RequestProblem as problem:
-            raise ValueError(str(problem)) from None
+        if self.mode == "api":
+            try:
+                apirequest.check_request(self.api_method, self.api_body_type, self.api_body, self.api_variables,
+                                         self.api_operation, self.api_post_authorized)
+            except apirequest.RequestProblem as problem:
+                raise ValueError(str(problem)) from None
         wanted = {"bearer": ("api_headers", "Authorization", "Enter the bearer token."),
                   "basic": ("api_headers", "Authorization", "Enter the user name and password."),
                   "api_key_header": ("api_headers", self.api_auth_name, "Enter the name of the header and the key."),
@@ -191,7 +288,7 @@ class ScraperConfig(PageSource):
     is repeatable and the dashboard always shows which engine is actually used.
     """
 
-    mode: Literal["http", "browser", "api"] = "http"
+    mode: Literal["http", "browser", "api", "file"] = "http"
     name: str = Field(default="Untitled scraper", max_length=100)
     # Required for http/browser mode, not for api mode - see consistent() below.
     item_selector: str = Field(default="", max_length=500)
@@ -259,7 +356,10 @@ class ScraperConfig(PageSource):
 
     @model_validator(mode="after")
     def consistent(self):
-        if self.mode == "api":
+        file_names: list[str] = []
+        if self.mode == "file":
+            file_names = self.check_file_settings()
+        elif self.mode == "api":
             if not self.api_fields:
                 raise ValueError("Add at least one field to read from the JSON")
             if self.api_pagination == "cursor_path" and not self.api_cursor_path:
@@ -284,7 +384,8 @@ class ScraperConfig(PageSource):
                 raise ValueError("Enter an item selector")
             if not self.fields:
                 raise ValueError("Add at least one column")
-        names = [field.name for field in self.fields] or [field.name for field in self.api_fields]
+        names = file_names if self.mode == "file" else (
+            [field.name for field in self.fields] or [field.name for field in self.api_fields])
         detail_names = [field.name for field in self.detail_fields]
         if len(names) != len(set(names)):
             raise ValueError("Each field needs a different name")
@@ -293,8 +394,8 @@ class ScraperConfig(PageSource):
         reserved = {"source_url", "scraped_at"}
         if reserved & set(names) or reserved & set(detail_names):
             raise ValueError("'source_url' and 'scraped_at' are added automatically and can't be used as a field name")
-        if self.key_field and self.key_field not in names:
-            raise ValueError("The key field must be one of the fields")
+        if self.key_field and (names or self.mode != "file") and self.key_field not in names:
+            raise ValueError("The key field must be one of the fields")  # a file's columns may not be chosen yet
         if 0 < self.schedule_minutes < 15:
             raise ValueError("Scheduled runs must be at least 15 minutes apart")
         if self.schedule_once and self.schedule_minutes:
@@ -311,6 +412,35 @@ class ScraperConfig(PageSource):
         return self
 
 
+    def check_file_settings(self) -> list[str]:
+        """A scraper that reads a data file: where the file is, and that the column choices fit together. Returns the
+        names the results will have (empty if the columns are not chosen yet)."""
+        if bool(self.file_id) == bool(self.start_url):
+            raise ValueError("Upload a file, or enter the address of a data file (not both).")
+        if self.detail_depth or self.detail_link_selector or self.detail_fields:
+            raise ValueError("Detail pages don't apply to data files.")
+        kept = [column for column in self.file_columns if column.include]
+        if self.file_columns and not kept:
+            raise ValueError("Keep at least one column.")
+        names = [column.name for column in kept]
+        if len(names) != len(set(names)):
+            raise ValueError("Each kept column needs a different name.")
+        if len({column.source for column in self.file_columns}) != len(self.file_columns):
+            raise ValueError("A column of the file is listed twice.")
+        if self.file_dedupe == "key":
+            if not self.file_dedupe_keys:
+                raise ValueError("Choose the column(s) that identify a duplicate row.")
+            if names and any(key not in names for key in self.file_dedupe_keys):
+                raise ValueError("The duplicate-detection columns must be columns you keep.")
+        try:
+            itemquery.parse([filter_.model_dump() for filter_ in self.file_filters], names or None)
+        except itemquery.BadCondition as problem:
+            raise ValueError(str(problem)) from None
+        if self.file_ocr and self.file_pdf_mode == "tables":
+            raise ValueError("OCR reads text lines, not tables. Choose 'text lines' for scanned pages.")
+        return names
+
+
 class DetectRequest(PageSource):
     wanted: str = Field(default="", max_length=500)
 
@@ -323,6 +453,12 @@ class PickerRequest(PageSource):
     def item_element(cls, value):
         check_selector(value)
         return value
+
+
+class InspectRequest(PageSource):
+    """Preview of a data file, before the scraper is saved."""
+
+    mode: Literal["file"] = "file"
 
 
 class AIRequest(PageSource):

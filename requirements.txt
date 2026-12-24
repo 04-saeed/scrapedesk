@@ -16,3 +16,7 @@ keyring==25.7.0
 psutil==7.2.2
 certifi==2026.10.18
 graphql-core==3.3.2
+pdfplumber==0.11.10
+pillow==13.0.0
+defusedxml==0.7.1
+charset-normalizer==3.5.1

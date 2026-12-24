@@ -36,6 +36,9 @@ const FORM_LABELS = {
   start_url: 'Page address', item_selector: 'Item selector', next_selector: '“Next page” selector',
   max_pages: 'Pages to visit', max_items: 'Rows to collect', delay: 'Seconds between requests',
   scroll_times: 'Scroll times', wanted: 'Description', fields: 'Column',
+  file_id: 'File', file_columns: 'Columns', file_filters: 'Filters', file_dedupe_keys: 'Duplicate columns',
+  file_row_limit: 'Row limit', file_member: 'File inside the ZIP', file_sheet: 'Sheet', file_pages: 'Pages',
+  file_delimiter: 'Separator', file_encoding: 'Encoding', file_item_path: 'Where the records are',
 };
 
 // What the server sends instead of a saved API key; the key itself never leaves the server.
@@ -102,6 +105,7 @@ const badge = status => h('span', { class: `badge ${status}` },
   h('i', { 'aria-hidden': 'true', text: STATUS[status]?.[0] ?? '?' }), STATUS[status]?.[1] ?? status);
 const isActive = status => status === 'queued' || status === 'running';
 const when = iso => iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '–';
+const LOADS_WITH = { browser: 'Browser', api: 'JSON/API', http: 'Fast', file: 'Data file' };
 const SCHEDULES = [[0, 'Only when I press Run'], [15, 'Every 15 minutes'], [60, 'Every hour'],
   [360, 'Every 6 hours'], [1440, 'Every day'], [10080, 'Every week']];
 const scheduleName = minutes => SCHEDULES.find(s => s[0] === minutes)?.[1] ?? `Every ${minutes} minutes`;
@@ -311,8 +315,8 @@ async function scrapersPage(id) {
     const run = scraper.last_run;
     const runButton = h('button', { class: 'btn small primary', type: 'button', text: 'Run', onclick: () => busy(runButton, 'Starting…', () => startRun(scraper.id)) });
     return h('tr', {},
-      h('td', {}, h('strong', { dir: 'auto', text: scraper.config.name }), h('span', { class: 'sub', text: scraper.config.start_url })),
-      h('td', { text: { browser: 'Browser', api: 'JSON/API', http: 'Fast' }[scraper.config.mode] }),
+      h('td', {}, h('strong', { dir: 'auto', text: scraper.config.name }), h('span', { class: 'sub', dir: 'auto', text: scraper.source_label ?? scraper.config.start_url })),
+      h('td', { text: LOADS_WITH[scraper.config.mode] }),
       h('td', { text: scraper.config.schedule_once ? 'Once ' + when(scraper.next_run_at) :
         scraper.config.schedule_minutes ? scheduleName(scraper.config.schedule_minutes) : '–' }),
       h('td', {}, run ? h('a', { href: `#/run/${run.id}` }, badge(run.status), h('span', { class: 'sub', text: `${number(run.items)} rows, ${when(run.created_at)}` })) : 'Never run'),
@@ -355,6 +359,7 @@ const newDraft = () => ({
   api_page_size: 20, api_cursor_path: '', api_page_in: 'query', api_embedded_selector: '',
   api_method: 'GET', api_post_authorized: false, api_body_type: 'none', api_body: '', api_variables: '',
   api_operation: '', api_auth_type: 'none', api_auth_name: '', api_continue_path: '',
+  ...fileDefaults(),
 });
 
 // Backfill keys a scraper saved before a feature existed won't have. Pydantic
@@ -515,10 +520,12 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   }
   if (duplicate) {
     scraperId = null;
-    const address = new URL(draft.start_url);
-    address.search = address.hash = address.username = address.password = '';
-    if (draft.profile_id) address.pathname = '/';
-    draft.start_url = address.href;
+    if (draft.start_url) {  // a scraper that reads an uploaded file has no page address
+      const address = new URL(draft.start_url);
+      address.search = address.hash = address.username = address.password = '';
+      if (draft.profile_id) address.pathname = '/';
+      draft.start_url = address.href;
+    }
     draft.obey_robots = true;
     draft.api_post_authorized = false;
     draft.api_auth_type = 'none';
@@ -534,6 +541,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     draft.api_body = draft.api_variables = '';
   }
   const controls = {};  // inputs that other code needs to update
+  let fileBuilder = null;  // the "Data file" parts of the page (app/static/file-tools.js), made once the address box exists
   let apiTree = null;   // the clickable JSON tree, once a request has been sent
   let apiItemChosen = Boolean(scraperId) || draft.api_item_path !== '';  // has the list of items been picked?
   // Saved API keys are only markers on screen: tell the server which scraper they belong to.
@@ -580,7 +588,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   const keySelect = h('select', { onchange: () => { draft.key_field = keySelect.value; } });
 
   function renderKeyOptions() {
-    const names = draft.fields.map(f => f.name).filter(Boolean);
+    const names = draft.mode === 'file' && fileBuilder ? fileBuilder.keptNames() : draft.fields.map(f => f.name).filter(Boolean);
     if (!names.includes(draft.key_field)) draft.key_field = '';
     keySelect.replaceChildren(h('option', { value: '', text: 'Choose automatically' }),
       ...names.map(name => h('option', { value: name, text: name })));
@@ -621,11 +629,10 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   }
 
   const engineNote = h('p', { class: 'hint', hidden: true });
-  const ENGINE_LABELS = { http: 'Fast', browser: 'Browser', api: 'JSON/API extraction' };
+  const ENGINE_LABELS = { http: 'Fast', browser: 'Browser', api: 'JSON/API extraction', file: 'Data file mode' };
   function showEngineNote(engine) {
     engineNote.hidden = !engine;
-    if (engine) engineNote.textContent = engine.mode === 'file' ? engine.reason
-      : `Smart Mode picked ${ENGINE_LABELS[engine.mode] ?? engine.mode}. ${engine.reason}`;
+    if (engine) engineNote.textContent = `Smart Mode picked ${ENGINE_LABELS[engine.mode] ?? engine.mode}. ${engine.reason}`;
   }
 
   function showSuggestions(list, engine) {
@@ -651,11 +658,17 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   }
 
   const findButton = h('button', { class: 'btn primary', type: 'submit', text: 'Find data' });
+  const findLabel = () => draft.mode === 'file' ? 'Look at the file' : draft.mode === 'api' ? 'Send request' : 'Find data';
   const advice = h('div', { 'aria-live': 'polite' });
   const findData = (description = '') => {
     if (guided && !description) description = wanted.value.trim();
     if (findButton.disabled) return;
     advice.replaceChildren();
+    if (draft.mode === 'file') {
+      if (!draft.start_url && !draft.file_id) { controls.start_url.focus(); toast('Choose a file, or enter the address of one.', 'error'); return; }
+      busy(findButton, 'Looking…', () => fileBuilder.inspect());
+      return;
+    }
     if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return; }
     busy(findButton, 'Looking…', async () => {
       suggestions.replaceChildren();
@@ -682,6 +695,17 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
         draft.mode = result.engine.mode;
         controls[`mode_${result.engine.mode}`].checked = true;
         showModeOptions();
+      }
+      if (result.engine?.mode === 'file') {
+        // A data file, or a page that links to data files: carry on in Data file mode with the same address, which
+        // shows what is inside (or lists the files to choose from) before anything is saved.
+        showEngineNote(result.engine);
+        draft.mode = 'file';
+        controls.mode_file.checked = true;
+        fileBuilder.chooseWebAddress(draft.start_url);
+        showModeOptions();
+        await fileBuilder.inspect();
+        return;
       }
       if (result.load_more_selector && !draft.load_more_selector && !draft.html_page_param && !draft.next_button_selector) {
         draft.load_more_selector = result.load_more_selector;
@@ -713,7 +737,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
               detailLinkInput.focus();
             } })));
       }
-    });
+    }).then(() => { findButton.textContent = findLabel(); });  // Smart Mode may have changed the engine meanwhile
   };
 
   const modeChoice = (value, label) => {
@@ -736,6 +760,20 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
       controls.next_button_selector.value = draft.next_button_selector = '';
       controls.scroll_times.value = draft.scroll_times = 0;
       controls[`mode_${mode}`].checked = true;
+      showModeOptions();
+      findData();
+    },
+  });
+
+  // The practice open-data portal (app/demo/datafiles.py): the same table in every format, to try the file reader on.
+  const practiceFile = (label, path) => h('button', {
+    class: 'btn small', type: 'button', text: label, onclick: () => {
+      workflow.invalidate();
+      draft.mode = 'file';
+      draft.name = `Practice: ${label}`;
+      controls.name.value = draft.name;
+      controls.mode_file.checked = true;
+      fileBuilder.chooseWebAddress(location.origin + path);
       showModeOptions();
       findData();
     },
@@ -816,9 +854,11 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     embeddedPicker.replaceChildren(list.length ? labeled('Scripts found with data in them', picker) : '');
   }
 
+  const apiLoginSlot = h('div');
   const apiRequestPanel = h('div', { class: 'step-body api-request', 'aria-label': 'The request' },
     h('div', { class: 'api-grid' }, labeled('Method', methodSelect), labeled('Where the JSON is', apiSourceSelect)),
-    embeddedRow, postBlock, login.node);
+    embeddedRow, postBlock, apiLoginSlot);
+  apiLoginSlot.append(login.node);
 
   const apiResponse = h('div', { 'aria-live': 'polite' });
   const apiTreeBox = h('div', { class: 'step-body' });
@@ -902,6 +942,19 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     apiFieldsEditor.render();
   }
 
+  // Request headers and query parameters (where API keys go). API mode and data files both use them, so the block moves
+  // to whichever of the two is showing.
+  const keysBlock = h('div', { class: 'step-body' },
+    h('div', {}, h('strong', { text: 'Request headers' }), h('small', { class: 'hint', text: ' e.g. Authorization: Bearer your-token' })),
+    h('small', { class: 'hint', text: secretStoreNote(meta.secret_store) }),
+    apiHeadersEditor.node,
+    h('div', {}, h('button', { class: 'btn small', type: 'button', text: 'Add header', onclick: () => apiHeadersEditor.add() })),
+    h('div', {}, h('strong', { text: 'Query parameters' }), h('small', { class: 'hint', text: ' e.g. an API key sent as ?api_key=...' })),
+    apiParamsEditor.node,
+    h('div', {}, h('button', { class: 'btn small', type: 'button', text: 'Add parameter', onclick: () => apiParamsEditor.add() })));
+  const apiKeysSlot = h('div');
+  apiKeysSlot.append(keysBlock);
+
   const apiFieldsSection = h('div', { class: 'step-body' },
     apiTreeBox,
     labeled('Item path (JMESPath)', apiItemPathInput, 'Where the list of items is in the JSON'),
@@ -910,13 +963,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
       h('button', { class: 'btn small', type: 'button', text: 'Add API field', onclick: () => apiFieldsEditor.add() })),
     h('details', {}, h('summary', { text: 'Headers, parameters and pagination' }),
       h('div', { class: 'step-body' },
-        h('div', {}, h('strong', { text: 'Request headers' }), h('small', { class: 'hint', text: ' e.g. Authorization: Bearer your-token' })),
-        h('small', { class: 'hint', text: secretStoreNote(meta.secret_store) }),
-        apiHeadersEditor.node,
-        h('button', { class: 'btn small', type: 'button', text: 'Add header', onclick: () => apiHeadersEditor.add() }),
-        h('div', {}, h('strong', { text: 'Query parameters' }), h('small', { class: 'hint', text: ' e.g. an API key sent as ?api_key=...' })),
-        apiParamsEditor.node,
-        h('button', { class: 'btn small', type: 'button', text: 'Add parameter', onclick: () => apiParamsEditor.add() }),
+        apiKeysSlot,
         labeled('Pagination', apiPaginationSelect),
         labeled('USD per 1,000 API requests (optional)',
           input('api_usd_per_1000', { type: 'number', min: 0, max: 1000000, step: 'any' }),
@@ -962,28 +1009,41 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
         browserCheck('block_images', 'Skip images'),
         browserCheck('block_media', 'Skip audio and video'),
         browserCheck('block_fonts', 'Skip web fonts'))));
+  const urlInput = input('start_url', { type: 'url', class: 'mono', placeholder: 'https://example.com/products', 'aria-label': 'Page address' });
+  const addressRow = h('div', { class: 'address' }, urlInput, findButton);
+  fileBuilder = makeFileBuilder({
+    draft, scraperId, forThisScraper, urlInput, addressRow, findButton, limits: meta.limits,
+    refreshKeyOptions: renderKeyOptions, nameBox: value => { controls.name.value = value; },
+  });
+  const fileStepBox = h('div', { class: 'step-body' }, fileBuilder.sourceNode, fileBuilder.answerNode);
+  const scrollLabel = labeled('Scroll to the bottom this many times', input('scroll_times', { type: 'number', min: 0, max: 50 }), 'Browser mode, for endless lists');
+  const proxyCheck = checkbox('use_proxy', meta.proxy_configured ? 'Send requests through the proxy' : 'Use a proxy (configure Proxy settings first)', { disabled: !meta.proxy_configured && !draft.use_proxy });
+  const pageTitle = h('h2', { text: 'The page' });
+  const pageDemos = h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
+    practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'),
+    practice('Next button', '/demo/shop-next', 'browser'), practice('Job table', '/demo/jobs', 'http'));
+  const fileDemos = h('div', { class: 'demo-links' }, 'Practice data files:', practiceFile('Permits (CSV)', '/demo/data/permits.csv'),
+    practiceFile('Permits (Excel)', '/demo/data/permits.xlsx'), practiceFile('Permits (PDF)', '/demo/data/permits.pdf'),
+    practiceFile('Open-data portal', '/demo/data'));
   const pageStep = h('form', { class: 'step', novalidate: true, onsubmit: event => { event.preventDefault(); findData(); } },
     h('div', { class: 'step-number', text: '1' }),
     h('div', { class: 'step-body' },
-      h('h2', { text: 'The page' }),
-      h('div', { class: 'address' }, input('start_url', { type: 'url', class: 'mono', placeholder: 'https://example.com/products', 'aria-label': 'Page address' }), findButton),
-      h('div', { class: 'modes' }, modeChoice('auto', 'Smart: picks Fast, Browser or JSON/API (recommended)'),
+      pageTitle,
+      addressRow,
+      h('div', { class: 'modes' }, modeChoice('auto', 'Smart: picks Fast, Browser, JSON/API or a data file (recommended)'),
         modeChoice('http', 'Fast: reads the page as the server sends it'), modeChoice('browser', 'Browser: for pages built with JavaScript'),
-        modeChoice('api', 'JSON/API: for a REST API or a plain JSON address')),
+        modeChoice('api', 'JSON/API: for a REST API or a plain JSON address'),
+        modeChoice('file', 'Data file: CSV, Excel, JSON, XML, ZIP or PDF')),
+      fileStepBox,
       apiRequestPanel,
       apiResponse,
       browserSettings,
       profileRow,
       workflow.panel,
-      h('div', { class: 'demo-links' }, 'Practice pages:', practice('Shop', '/demo/shop', 'http'),
-        practice('JavaScript shop', '/demo/shop-js', 'browser', '#more'),
-        practice('Next button', '/demo/shop-next', 'browser'), practice('Job table', '/demo/jobs', 'http')),
+      pageDemos, fileDemos,
       h('details', {}, h('summary', { text: 'Loading options' }),
-        h('div', { class: 'grid' },
-          labeled('Scroll to the bottom this many times', input('scroll_times', { type: 'number', min: 0, max: 50 }), 'Browser mode, for endless lists'),
-          h('div', { class: 'step-body' },
-            checkbox('obey_robots', 'Follow the site’s robots.txt rules'),
-            checkbox('use_proxy', meta.proxy_configured ? 'Send requests through the proxy' : 'Use a proxy (configure Proxy settings first)', { disabled: !meta.proxy_configured && !draft.use_proxy })))),
+        h('div', { class: 'grid' }, scrollLabel,
+          h('div', { class: 'step-body' }, checkbox('obey_robots', 'Follow the site’s robots.txt rules'), proxyCheck))),
       engineNote,
       suggestions));
 
@@ -1010,6 +1070,11 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
       toast('Switch back to Browser mode to run or remove the saved workflow steps.', 'error');
       return false;
     }
+    if (draft.mode === 'file') {
+      const problem = fileBuilder.ready();
+      if (problem) toast(problem, 'error');
+      return !problem;
+    }
     if (!draft.start_url) { controls.start_url.focus(); toast('Enter a page address first.', 'error'); return false; }
     if (draft.mode === 'api') {
       if (!draft.api_fields.length) { toast('Add at least one API field first.', 'error'); return false; }
@@ -1022,6 +1087,11 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     class: 'btn', type: 'button', text: 'Test on first page', onclick: () => ready() && busy(testButton, 'Testing…', async () => {
       const snapshot = JSON.stringify(draft);
       verified = null;
+      if (draft.mode === 'file') {
+        const tried = await fileBuilder.test();
+        if (id === pageId && tried?.count > 0 && snapshot === JSON.stringify(draft)) verified = snapshot;
+        return;
+      }
       const result = await api(forThisScraper('/preview'), { method: 'POST', body: draft });
       if (id !== pageId) return;
       if (snapshot !== JSON.stringify(draft)) throw new Error('Settings changed. Test again to refresh the preview.');
@@ -1104,17 +1174,22 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
       h('button', { class: 'btn', type: 'button', text: 'Add column', onclick: () => fieldsEditor.add() }), pickColumn),
     detailSection);
 
+  const dataTitle = h('h2', { text: 'What to collect' });
+  const askRow = h('div', { class: 'ask-ai' }, wanted, localButton, meta.ai_enabled && aiButton);
+  const askHint = h('p', { class: 'hint', text: 'Local suggestions use the source and your description without contacting an AI provider.' });
+  const fileDataBox = h('div', { class: 'step-body' }, fileBuilder.mappingNode);
   const dataStep = h('section', { class: 'step' },
     h('div', { class: 'step-number', text: '2' }),
     h('div', { class: 'step-body' },
-      h('h2', { text: 'What to collect' }),
-      h('div', { class: 'ask-ai' }, wanted, localButton, meta.ai_enabled && aiButton),
-      h('p', { class: 'hint', text: 'Local suggestions use the source and your description without contacting an AI provider.' }),
+      dataTitle,
+      askRow,
+      askHint,
       advice,
       htmlFieldsSection,
       apiFieldsSection,
+      fileDataBox,
       testButton,
-      preview));
+      preview, fileBuilder.previewNode));
 
   // Step 3: how to run
   const loadMore = labeled('“Load more” button selector', input('load_more_selector', { class: 'mono', placeholder: 'button.load-more' }), 'Clicked until it disappears or the page limit is reached');
@@ -1123,18 +1198,38 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   const nextButton = labeled('JavaScript Next button', input('next_button_selector', { class: 'mono', placeholder: 'button.next' }),
     'For a button that replaces the results in place. Verify the selector before running.');
   function showModeOptions() {
+    const isFile = draft.mode === 'file';
     profileRow.hidden = draft.mode !== 'browser';
     workflow.panel.hidden = draft.mode !== 'browser';
     browserSettings.hidden = !['auto', 'browser'].includes(draft.mode);
     nextButton.hidden = draft.mode !== 'browser';
-    pageParameter.hidden = draft.mode === 'api';
+    pageParameter.hidden = draft.mode === 'api' || isFile;
     loadMore.hidden = draft.mode !== 'browser';
-    htmlFieldsSection.hidden = draft.mode === 'api';
-    pickColumn.hidden = draft.mode === 'api';
+    htmlFieldsSection.hidden = draft.mode === 'api' || isFile;
+    pickColumn.hidden = draft.mode === 'api' || isFile;
     apiFieldsSection.hidden = draft.mode !== 'api';
     apiRequestPanel.hidden = draft.mode !== 'api';
     apiResponse.hidden = draft.mode !== 'api';
-    findButton.textContent = draft.mode === 'api' ? 'Send request' : 'Find data';
+    findButton.textContent = findLabel();
+    // a data file is not crawled: no pages, no waiting between requests, no scrolling, no selectors
+    fileStepBox.hidden = !isFile;
+    fileDataBox.hidden = !isFile;
+    fileBuilder.previewNode.hidden = !isFile;
+    preview.hidden = isFile;
+    pageDemos.hidden = isFile;
+    fileDemos.hidden = !isFile;
+    for (const box of [...crawlOnly, nextBox, scrollLabel, proxyCheck]) box.hidden = isFile;
+    askRow.hidden = askHint.hidden = isFile;
+    advice.hidden = isFile;
+    pageTitle.textContent = isFile ? 'The file' : 'The page';
+    dataTitle.textContent = isFile ? 'Which columns and rows to keep' : 'What to collect';
+    testButton.textContent = isFile ? 'Test on the first rows' : 'Test on first page';
+    // the login helper and the request headers and parameters (where a key goes) are shared with API mode
+    (isFile ? fileBuilder.loginSlot : apiLoginSlot).append(login.node);
+    (isFile ? fileBuilder.keysSlot : apiKeysSlot).append(keysBlock);
+    login.render();
+    fileBuilder.show(isFile);
+    renderKeyOptions();
   }
 
   const save = (button, andRun) => ready() && busy(button, 'Saving…', async () => {
@@ -1175,26 +1270,31 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   }
   scheduleChanged();
 
+  const pagesBox = labeled('Pages to visit, at most', input('max_pages', { type: 'number', min: 1, max: 500 }));
+  const rowsBox = labeled('Rows to collect, at most', input('max_items', { type: 'number', min: 1 }));
+  const delayBox = labeled('Seconds between requests', input('delay', { type: 'number', min: 0, max: 60, step: 0.5 }), 'Slower is kinder to the site');
+  const crawlOnly = [pagesBox, rowsBox, delayBox];  // settings that only mean something when pages are crawled
+  const nextBox = labeled('“Next page” selector', input('next_selector', { class: 'mono', placeholder: 'leave empty to find it' }));
   const runStep = h('section', { class: 'step' },
     h('div', { class: 'step-number', text: '3' }),
     h('div', { class: 'step-body' },
       h('h2', { text: 'How to run it' }),
       h('div', { class: 'grid' },
         labeled('Name', input('name', { placeholder: 'My scraper', maxlength: 100 })),
-        labeled('Pages to visit, at most', input('max_pages', { type: 'number', min: 1, max: 500 })),
-        labeled('Rows to collect, at most', input('max_items', { type: 'number', min: 1 })),
+        pagesBox, rowsBox,
         labeled('Time limit in seconds', input('max_runtime_seconds', { type: 'number', min: 0, max: 604800 }),
           '0 means no time limit. Stopping keeps rows already saved.'),
-        labeled('Seconds between requests', input('delay', { type: 'number', min: 0, max: 60, step: 0.5 }), 'Slower is kinder to the site'),
+        delayBox,
         labeled('Repeat', schedule, 'Runs only while ScrapeDesk is open'), dateBox, intervalBox,
         labeled('Compare runs by', keySelect, 'The column that identifies one item'),
-        labeled('“Next page” selector', input('next_selector', { class: 'mono', placeholder: 'leave empty to find it' })),
+        nextBox,
         pageParameter, loadMore, nextButton),
       h('div', { class: 'actions' }, saveRunButton, saveButton)));
 
   controls.start_url.addEventListener('input', workflow.invalidate);
   showModeOptions();
   view.replaceChildren(h('h1', { text: scraperId ? 'Edit scraper' : 'New scraper' }), pageStep, dataStep, runStep);
+  if ((scraperId || duplicate) && draft.mode === 'file') fileBuilder.inspect().catch(error => toast(error.message, 'error'));
   if (duplicate) pageStep.before(h('p', { class: 'notice', text:
     'Review this copy before use. Schedules, login sessions, permissions, URL parameters, API headers and bodies were cleared. Check the address, proxy choice and workflow values.' }));
   if (entry === 'workflow') {
@@ -1333,8 +1433,8 @@ async function runPage(id, runId, initialTab = 'data') {
             download: '', text,
           })))),
       h('dl', { class: 'facts' },
-        fact('Status', badge(run.status)), fact('Rows', number(run.items)), fact('Pages', String(run.pages)),
-        fact('Engine', { api: 'JSON/API', http: 'Fast', browser: 'Browser' }[run.config.mode] || run.config.mode),
+        fact('Status', badge(run.status)), fact('Rows', number(run.items)), run.config.mode !== 'file' && fact('Pages', String(run.pages)),
+        fact('Engine', LOADS_WITH[run.config.mode] || run.config.mode),
         meter && meter.origin && fact('Last request origin', meter.origin),
         meter && run.status === 'running' && fact('Stage', meter.stage),
         meter && fact('HTTP successes', number(meter.success)),
@@ -1353,7 +1453,9 @@ async function runPage(id, runId, initialTab = 'data') {
         run.resources && fact('Worker processes', String(run.resources.processes)),
         run.resources && fact('Memory (RSS)', `${(run.resources.rss_bytes / 1048576).toFixed(1)} MiB`),
         run.resources && fact('CPU time', `${run.resources.cpu_seconds} s`),
-        fact('Page', h('a', { href: run.config.start_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open' }))),
+        run.config.mode === 'file' && !run.config.start_url
+          ? fact('File', h('span', { dir: 'auto', text: (run.source_label ?? '').replace(/^Uploaded file: /, '') || 'An uploaded file' }))
+          : fact(run.config.mode === 'file' ? 'File' : 'Page', h('a', { href: run.config.start_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open' }))),
       isActive(run.status) && h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Scraping' }),
       run.recent?.length && h('section', { class: 'sheet' }, h('h2', { text: 'Latest rows' }),
         dataTable(Object.keys(run.recent[0]), run.recent, [])),
@@ -1368,7 +1470,11 @@ async function runPage(id, runId, initialTab = 'data') {
   const explorer = datasetExplorer(() => {
     state.offset = 0;
     results.replaceChildren(h('p', { role: 'status', text: 'Loading rows…' }));
-    renderData().catch(e => toast(e.message, 'error'));
+    renderData().catch(e => {
+      // say why where the rows would be, so "Loading rows…" is not left on screen; Reset view undoes the choice
+      results.replaceChildren(h('p', { class: 'notice bad', role: 'alert', text: e.message }));
+      toast(e.message, 'error');
+    });
   });
   explorer.format = deskPreference('format');
   let searchTimer;
@@ -1380,7 +1486,13 @@ async function runPage(id, runId, initialTab = 'data') {
   async function renderData() {
     const request = ++state.request;
     const query = new URLSearchParams({ q: state.search, offset: state.offset, limit: PAGE_SIZE, ...explorer.options });
-    const data = await api(`/runs/${runId}/items?${query}`);
+    let data;
+    try {
+      data = await api(`/runs/${runId}/items?${query}`);
+    } catch (e) {
+      if (request !== state.request || id !== pageId) return;  // an older search failing must not cover a newer one
+      throw e;
+    }
     if (request !== state.request || id !== pageId) return;  // a newer search won
     explorer.init(data.columns);
     if (!data.total) {

@@ -7,6 +7,7 @@ process, and a crash here cannot take down the dashboard).
     python -m app.engine.worker fetch <request.json> <result.json>
 """
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -17,7 +18,11 @@ from app import config, db, netguard, profiles, redact, tls, vault
 from app.engine import browserguard, guard, proxy
 from app.engine.api_spider import ApiSpider
 from app.engine.spider import ListingSpider, Outcome, crawl_settings
+from app.files import guards, importer, prepare, store
+from app.files.limits import Limits
 from app.models import PageSource, ScraperConfig
+
+INSPECT_SECONDS = 240  # a preview that takes longer than this is stopped
 
 
 class ExitAwareCrawlerProcess(CrawlerProcess):
@@ -150,6 +155,31 @@ def with_keys(source, keys: dict | None):
     return None if vault.MARKER in values else source
 
 
+def import_file(run_id: int, source, outcome: Outcome) -> None:
+    """A scraper that reads a data file: no browser, no crawler. A watchdog stops the import if it uses more memory or
+    time than the limits in .env allow."""
+    limits = Limits.current()
+
+    def trip(message: str) -> None:
+        db.finish_run(run_id, "failed", message)
+        guards.exit_now()
+
+    watchdog = guards.Watchdog(limits, trip)
+    watchdog.start()
+    try:
+        result = importer.run_import(run_id, source, prepare.Options.from_settings(source), limits)
+    finally:
+        watchdog.stop()
+    if result.stopped:  # the run was paused, stopped or recovered while this worker was still reading: it says nothing
+        outcome.terminated = True
+        return
+    outcome.pages = 1 if result.opened else 0
+    outcome.rows = result.saved
+    outcome.error = result.error
+    notes = " ".join(result.notes)
+    outcome.note = (result.summary() + (" " + notes if notes else ""))[:497]
+
+
 def run(run_id: int) -> None:
     record = db.get_run(run_id)
     source = ScraperConfig.model_validate(record["config"], context={"stored": True})
@@ -177,7 +207,10 @@ def run(run_id: int) -> None:
                 db.pause_run(run_id, "interrupted", "Cannot unlock this checkpoint. Restore the original key.")
                 return
     try:
-        crawl(source, outcome)
+        if source.mode == "file":
+            import_file(run_id, source, outcome)
+        else:
+            crawl(source, outcome)
     except Exception as error:
         db.finish_run(run_id, "failed", "Signed-in worker stopped." if source.profile_id else f"The scraper crashed: {error}")
         raise
@@ -194,6 +227,41 @@ def run(run_id: int) -> None:
         db.pause_run(run_id, outcome.waiting, outcome.error or message)
     else:
         db.finish_run(run_id, "partial" if status == "completed" and outcome.error else status, message)
+
+
+def inspect(request_file: str, result_file: str) -> None:
+    """Preview a data file: what it is, its choices, its columns and its first rows. Runs apart from the dashboard
+    because the file is not trusted."""
+    request = json.loads(Path(request_file).read_text(encoding="utf-8"))
+    options = prepare.Options(**request["options"])
+    keys = read_keys()
+    if keys is not None:
+        options.headers, options.params = dict(keys.get("headers") or {}), dict(keys.get("params") or {})
+    secrets = [part for value in (*options.headers.values(), *options.params.values())
+               for part in redact.secret_parts(value)]
+    redact.register(*secrets)
+    limits = dataclasses.replace(Limits.current(), seconds=INSPECT_SECONDS)
+    target = Path(result_file)
+
+    def write(answer: dict) -> None:
+        target.write_text(json.dumps(redact.redact_data(answer, extra=secrets)), encoding="utf-8")
+
+    def trip(message: str) -> None:
+        write({"ok": False, "error": {"message": message, "code": "too_large"}})
+        guards.exit_now()
+
+    watchdog = guards.Watchdog(limits, trip)
+    watchdog.start()
+    work = store.work_folder("inspect")
+    try:
+        answer = prepare.inspect(options, work, limits)
+    except Exception as error:  # a reader met something it was not written for: say so, don't crash the preview
+        answer = {"ok": False, "error": {"message": f"The preview failed ({type(error).__name__}). The file may be damaged.",
+                                         "code": "damaged"}}
+    finally:
+        watchdog.stop()
+        prepare.clean_up(work)
+    write(answer)
 
 
 def fetch(request_file: str, result_file: str) -> None:
@@ -220,5 +288,7 @@ if __name__ == "__main__":
         run(int(arguments[0]))
     elif command == "fetch":
         fetch(*arguments)
+    elif command == "inspect":
+        inspect(*arguments)
     else:
         sys.exit(f"Unknown command: {command}")

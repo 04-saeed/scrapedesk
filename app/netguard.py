@@ -565,7 +565,10 @@ def _fetch(url: str, *, headers: dict[str, str] | None, limit: int, setting: str
     redirects: list[str] = []
     first_origin = None
     current = url
-    with httpx.Client(trust_env=False, follow_redirects=False, timeout=timeout) as client:
+    # HTTPS certificates are always verified, against exactly the list app/tls.py describes (the public authorities,
+    # plus anything the owner added with CA_BUNDLE). There is no way to switch the check off.
+    trusted = ssl.create_default_context(cafile=tls.bundle_file())
+    with httpx.Client(trust_env=False, follow_redirects=False, timeout=timeout, verify=trusted) as client:
         for _ in range(max_redirects + 1):
             target = check_url(current, policy)  # every hop is checked, redirects included
             first_origin = first_origin or target.origin

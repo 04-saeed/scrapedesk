@@ -64,8 +64,9 @@ download directories and publisher links to API documentation. Check
 the suggested columns against the preview. Choose JSON/API manually
 for configured credentials or POST requests.
 
-File detection currently provides guidance only. The local importer
-is pending recovery.
+A data file address (CSV, Excel, JSON, XML, ZIP or PDF), or a page that mostly links to data
+files, switches to Data file mode and the screen says why. Smart Mode never switches engines to
+get past a block.
 
 ## JSON and API sources
 
@@ -89,6 +90,37 @@ then **Add as column** on the values you want.
   site asks, up to `RATE_LIMIT_MAX_WAIT_SECONDS`, slows down, and stops after
   `RATE_LIMIT_RETRIES` tries with a plain message.
 
+## Data files
+
+Choose **Data file** when the data is already in a file: a CSV or TSV, an Excel workbook, JSON,
+XML, a ZIP that holds one of those, or a PDF with a table in it. **Upload** a file from your
+computer (drop it on the box), or paste the address of a file that a site offers for download
+(open-data portals, government and university sites). ScrapeDesk looks at the file and shows its
+columns and first rows. You choose which columns to keep, rename and reorder, which rows to keep
+(up to ten filters), how to treat repeated rows and, if you want, how many rows to take. Then
+**Save and run**: the result has the same search, filter and sort view, downloads and **Changes**
+tab as any other run (tick **Sort numbers by value** for columns of amounts or dates in numbers).
+
+- **What the file is** is decided by what is inside it, not by its name. HTML pages and pictures
+  are refused. Old Excel (`.xls`), OpenDocument and Word files are not read; the screen says how
+  to save them as `.xlsx` or CSV.
+- **Guesses you can change.** The text encoding, the separator of a CSV, the sheet of a workbook,
+  the file inside a ZIP, the pages and the table of a PDF. The preview follows each change.
+- **A page that only links to files.** If you paste the address of a download page, ScrapeDesk
+  lists the files it found there, and you pick one. It does not scrape the page as if it were a
+  list of items.
+- **Scanned PDFs** need the free Tesseract program for OCR
+  (<https://github.com/UB-Mannheim/tesseract/wiki>). Without it, ScrapeDesk says so; everything
+  else works.
+- **Safety.** A file is checked before it is read. ZIP files that unpack into something huge or
+  hold paths such as `../../x` are refused, XML that tries to load other files is refused, a size
+  limit applies while a file uploads or downloads, and an import that uses too much memory or time
+  is stopped (limits in `.env.example`). In downloads, a cell that starts with `=`, `+`, `-` or
+  `@` is always text, never a formula. A file from a web address goes through the same address
+  checks as every other page, including robots.txt. Uploaded files stay on your computer in
+  `data/uploads`; **Earlier uploads** on the scraper page lists them and deletes the ones you no
+  longer need.
+
 ## Practice pages (work offline)
 
 The app includes a small website at <http://127.0.0.1:8000/demo>: a shop with several pages,
@@ -102,6 +134,10 @@ without a real service. Their logins are public on purpose and only work here: A
 (`/demo/api/search`, a POST search) and user `demo` with password `demo-password`
 (`/demo/api/basic`). `/demo/api/nested` has awkward names, `/demo/embedded` hides its data in a
 script and `/demo/api/limited` answers "too many requests" on purpose.
+
+`/demo/data` is a practice open-data portal: permits as CSV, Excel, JSON, XML, ZIP and PDF, a
+scanned PDF, a file that needs a key, a page of download links and a few files that are broken
+on purpose. The **Data file** screen has buttons that fill in the addresses.
 
 ## Optional extras
 
@@ -295,6 +331,8 @@ python -m pytest
   `http://localhost/...` or `http://192.168.0.1/...`), and it does not follow a redirect to
   one. This keeps a website from using ScrapeDesk to reach things inside your network. The
   practice pages above are the one exception.
+- It reads a data file once, each time the scraper runs. It does not watch a file or a folder for
+  changes, and it does not open password-protected files. Excel macros are never run.
 - Auto-detect is a good first guess, not a guarantee. Unusual layouts need manual selectors.
 - Schedules run only while the app is open.
 - It has no user accounts. Keep it on your own computer and do not expose it to the internet.

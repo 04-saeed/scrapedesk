@@ -16,6 +16,9 @@ ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localh
 DATA_DIR = Path(os.getenv("DATA_DIR") or ROOT / "data")
 DB_PATH = DATA_DIR / "scrapedesk.db"
 LOG_DIR = DATA_DIR / "logs"
+UPLOAD_DIR = DATA_DIR / "uploads"  # files the person uploaded (kept until they delete them)
+CACHE_DIR = DATA_DIR / "cache"  # downloads kept for a short time while a file is being previewed
+TEMP_DIR = DATA_DIR / "tmp"  # working space of imports; emptied at start-up
 
 MAX_CONCURRENT_RUNS = int(os.getenv("MAX_CONCURRENT_RUNS", "2"))
 USER_AGENT = os.getenv("USER_AGENT", "ScrapeDesk/1.0 (student project)")
@@ -56,6 +59,26 @@ MAX_REDIRECTS = int(_limit("MAX_REDIRECTS", 5, 0, 20))
 # after waiting, and the longest wait ScrapeDesk accepts (a site that asks for more stops the run).
 RATE_LIMIT_RETRIES = int(_limit("RATE_LIMIT_RETRIES", 3, 0, 10))
 RATE_LIMIT_MAX_WAIT_SECONDS = int(_limit("RATE_LIMIT_MAX_WAIT_SECONDS", 120, 1, 3600))
+
+# Data files (CSV, Excel, JSON, XML, ZIP, PDF - app/files). Every one of these protects the computer from a file that is
+# huge on purpose or by accident:
+#   an uploaded file; one file taken out of a ZIP or .gz; how many entries a ZIP may list; how much a file may expand
+#   compared with its compressed size; how many rows one import keeps; memory and time one import may use; how many
+#   pages of a PDF are read (and how many of them are read with OCR); the biggest JSON document that is read whole.
+MAX_UPLOAD_MB = _limit("MAX_UPLOAD_MB", 300, 1, 10240)
+MAX_UNPACKED_MB = _limit("MAX_UNPACKED_MB", 1024, 1, 51200)
+MAX_ARCHIVE_MEMBERS = int(_limit("MAX_ARCHIVE_MEMBERS", 5000, 1, 100000))
+MAX_COMPRESSION_RATIO = int(_limit("MAX_COMPRESSION_RATIO", 250, 10, 100000))
+MAX_IMPORT_ROWS = int(_limit("MAX_IMPORT_ROWS", 1_000_000, 1, 50_000_000))
+MAX_IMPORT_MEMORY_MB = _limit("MAX_IMPORT_MEMORY_MB", 1536, 256, 65536)
+MAX_IMPORT_SECONDS = int(_limit("MAX_IMPORT_SECONDS", 3600, 10, 86400))
+MAX_PDF_PAGES = int(_limit("MAX_PDF_PAGES", 500, 1, 20000))
+MAX_OCR_PAGES = int(_limit("MAX_OCR_PAGES", 50, 1, 2000))
+MAX_JSON_MB = _limit("MAX_JSON_MB", 64, 1, 2048)
+# The Changes tab holds both runs in memory to compare them, so it only compares runs up to this many rows:
+
+# Optional OCR for scanned PDFs: the full path of the Tesseract program, if it is not found on its own.
+TESSERACT_PATH = os.getenv("TESSERACT_PATH", "").strip().strip('"')
 
 MAX_RESPONSE_BYTES = int(MAX_RESPONSE_MB * 1024 * 1024)
 MAX_DOWNLOAD_BYTES = int(MAX_DOWNLOAD_MB * 1024 * 1024)

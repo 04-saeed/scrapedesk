@@ -97,6 +97,7 @@ def index():
 <li><a href="/demo/shop-scroll">Shop that loads more as you scroll</a> (Browser mode, infinite scroll)</li>
 <li><a href="/demo/jobs">Job table</a></li>
 <li><a href="/demo/directory">Business directory with detail pages</a> (deep scraping: phone, email, address)</li>
+<li><a href="/demo/data">Open data portal: files in every format to import</a> (CSV, Excel, JSON, XML, ZIP, PDF)</li>
 <li><a href="/demo/private">A page robots.txt disallows</a></li>
 <li><a href="/demo/blocked">A page that refuses scrapers</a></li></ul>""")
 
@@ -350,7 +351,7 @@ def blocked():
 
 @router.get("/robots.txt")
 def robots():
-    return PlainTextResponse("User-agent: *\nDisallow: /demo/private\n")
+    return PlainTextResponse("User-agent: *\nDisallow: /demo/private\nDisallow: /demo/data/private/\n")
 
 
 # ---- More practice endpoints for the API milestone. Everything here only READS the demo data above; the keys

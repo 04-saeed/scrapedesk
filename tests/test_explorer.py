@@ -28,6 +28,35 @@ def test_key_binding_sort_and_stream():
         explorer.View(sort="unknown").page(run, "", [field], 0, 10)
 
 
+def test_numeric_sort_compares_the_number_in_a_cell_and_text_sort_is_unchanged():
+    db.init()
+    scraper = db.create_scraper({}, None)
+    run = db.create_run(scraper, {}, "manual")
+    assert db.mark_running(run)
+    for index, price in enumerate(["1,512.50", "137.50", "$825.00", "n/a", "", "20%", "9"]):
+        assert db.add_item(run, {"price": price, "index": index})
+    columns = ["price", "index"]
+
+    def prices(**view):
+        return [row["price"] for row in explorer.View(sort="price", **view).page(run, "", columns, 0, 20)["rows"]]
+
+    # the default is still the text order, where "1,512.50" comes before "137.50" and "9" after "20%"
+    assert prices() == ["", "$825.00", "1,512.50", "137.50", "20%", "9", "n/a"]
+    # by value, numbers come first in the chosen direction and what is not a number follows in saved order
+    assert prices(numeric=True) == ["9", "20%", "137.50", "$825.00", "1,512.50", "n/a", ""]
+    assert prices(numeric=True, direction="desc") == ["1,512.50", "$825.00", "137.50", "20%", "9", "n/a", ""]
+    # a paged read and a download see the same order
+    view = explorer.View(sort="price", numeric=True)
+    assert [r["price"] for r in view.page(run, "", columns, 2, 2)["rows"]] == ["137.50", "$825.00"]
+    assert [r["price"] for r in view.stream(run, "", columns)] == prices(numeric=True)
+    # a column name that is not an ordinary key is passed as a value, never written into the SQL
+    odd = "quote'$.col\"x"
+    assert db.add_item(run, {odd: "3"}) and db.add_item(run, {odd: "10"})
+    assert [r[odd] for r in explorer.View(sort=odd, numeric=True).page(run, "", [odd], 0, 20)["rows"][:2]] == ["3", "10"]
+    with pytest.raises(HTTPException):
+        explorer.View(sort="unknown", numeric=True).page(run, "", columns, 0, 10)
+
+
 def test_completeness_matches_missing_filter_and_selection():
     db.init()
     scraper = db.create_scraper({}, None)

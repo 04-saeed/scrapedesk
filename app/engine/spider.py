@@ -94,6 +94,7 @@ class Outcome:
     # politely and returns as if the crawl had ended. What was scraped so far is real, but the run did not finish, so it
     # must not be recorded as a result.
     terminated: bool = False
+    note: str = ""  # what a completed run tells the person (file imports: how many rows were read, skipped...)
 
     def verdict(self) -> tuple[str, str]:
         if self.blocked:
@@ -102,7 +103,7 @@ class Outcome:
                 "Check whether the site offers an API or a data export."
             )
         if self.rows:
-            return "completed", f"Stopped early: {self.error}" if self.error else ""
+            return "completed", f"Stopped early: {self.error}" if self.error else self.note
         if self.error:
             return "failed", self.error
         if self.pages:

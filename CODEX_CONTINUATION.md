@@ -22,8 +22,9 @@ or commit secrets or private datasets. Respect authorization, site terms,
 robots, rate limits and data restrictions. No bypasses, spoofing, private
 contact harvesting or fabricated data. Manual verification only.
 
-Do not access Claude's private environment. Defer overlapping importer
-work pending recovery. Continue independent work. Test the actual browser
+Do not access Claude's private environment. The cloud importer (milestone
+2F) was integrated into this branch (see PROGRESS.md); a backup of the
+original cloud files is outside the repository. Continue independent work. Test the actual browser
 UI, avoid placeholders, preserve tests and distinguish local, mock, live
 and unverified results. Finish graduation documentation and review before
 claiming completion. See AGENTS.md for checkpoints.
