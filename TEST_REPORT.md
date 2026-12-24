@@ -1,5 +1,14 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7A full regression at 13804cf
+
+Windows command `.venv\Scripts\python.exe -m pytest -q --tb=line -rs -x`
+completed with exit code 0. **809 passed, 0 failed, 2 skipped in 960.56 s**.
+The two skips were tests/test_process_cleanup.py line 248 (SIGKILL)
+and tests/test_vault.py line 163 (Unix permissions). The opt-in benchmark
+ran separately. This verifies the collected suite only. File imports,
+live third-party compatibility and release acceptance remain unverified.
+
 ## Phase 7C controlled Windows benchmark after f2952ec
 
 Run `python -m pytest -q -s tests/benchmark_workflows.py` in the project

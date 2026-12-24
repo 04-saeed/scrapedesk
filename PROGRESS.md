@@ -1,5 +1,12 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7A Windows regression at 13804cf
+Full pytest exited successfully after 960.56 s. 809 passed, 2 platform
+skips and no failures. Updated TEST_REPORT, CHANGELOG and this ledger.
+No code changes during the run. Next verify authorized real-world sources
+under 7B and continue the security and feature gap audit. File import
+coverage remains pending. No release action authorized.
+
 ## Phase 7C controlled benchmarks after f2952ec
 Added tests/benchmark_workflows.py and updated TEST_REPORT and LIMITATIONS.
 Two checks passed in 89.96 s including engine parity, cursor API, recovery,
