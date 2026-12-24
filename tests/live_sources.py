@@ -72,3 +72,34 @@ def test_public_source(server, url, mode, expected, options):
             assert any(row.get(field["name"]) for row in rows)
     finally:
         server.client.delete(f"/api/scrapers/{scraper}")
+
+
+@pytest.mark.parametrize("case", ["detail", "scroll"])
+def test_navigation(server, case):
+    if case == "detail":
+        url = "https://books.toscrape.com/"
+        options = dict(mode="http", item_selector="article.product_pod", max_items=1,
+                       fields=[dict(name="title", selector="h3 a")], detail_depth=1,
+                       detail_link_selector="h3 a", max_detail_pages=1,
+                       detail_fields=[dict(name="upc", selector="table.table tr:first-child td")])
+    else:
+        url = "https://quotes.toscrape.com/scroll"
+        options = dict(mode="browser", item_selector=".quote", max_items=30, scroll_times=2,
+                       fields=[dict(name="quotation", selector=".text"), dict(name="author", selector=".author")])
+    permitted(url)
+    response = server.client.post("/api/scrapers", json=dict(start_url=url, delay=2, max_pages=1,
+                                                            obey_robots=True, use_proxy=False, **options))
+    response.raise_for_status()
+    scraper = response.json()["id"]
+    try:
+        start = time.perf_counter()
+        run = server.run_to_end(scraper, timeout=150)
+        print(case, run["status"], run["pages"], run["items"], round(time.perf_counter()-start, 2))
+        assert run["status"] == "completed" and run["pages"] == 1
+        rows = server.client.get(f"/api/runs/{run['id']}/items").json()["rows"]
+        if case == "detail":
+            assert len(rows) == 1 and rows[0]["title"] and rows[0]["upc"]
+        else:
+            assert len(rows) > 10 and all(r["quotation"] and r["author"] for r in rows)
+    finally:
+        server.client.delete(f"/api/scrapers/{scraper}")

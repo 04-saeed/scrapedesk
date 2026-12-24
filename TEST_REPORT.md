@@ -1,5 +1,18 @@
 # ScrapeDesk Windows verification, 2026-12-19
 
+## Phase 7B navigation after 84cad33
+
+Both opt-in navigation tests passed in 119.03 s with robots checks.
+The [practice source](https://toscrape.com/) permits scraping exercises.
+
+| Source | Engine and fields | Expected | Observed | Job seconds |
+|---|---|---|---|---:|
+| https://books.toscrape.com/ | HTTP listing title and detail table UPC | One complete merged row | 1 listing, 1 detail, 1 complete row | 62.68 |
+| https://quotes.toscrape.com/scroll | Chromium quotation and author | More than 10 after two scrolls | 1 rendered page, 30 complete rows | 18.28 |
+
+Elapsed time includes dispatch. The page counter counts listings only.
+The single slow detail observation cannot identify a bottleneck.
+
 ## Phase 7B public sources after df65044
 
 Opt-in command `python -m pytest -x -s tests/live_sources.py` passed
