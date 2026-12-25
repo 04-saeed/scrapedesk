@@ -4,10 +4,18 @@ import re
 
 from app.engine import details
 from app.engine.detect import menu_only
-from app.engine.extract import find_next_url
+from app.engine.extract import extract_rows, find_next_url
+from app.models import FieldRule
+
+CHECKED_ROWS = 500  # how many records are looked at for values that are missing from some of them
 
 GROUPS = {
     "name": {"name", "title", "headline", "company"},
+    "score": {"point", "score", "vote"},
+    "comments": {"comment", "reply", "replies", "discussion"},
+    "author": {"author", "user", "username", "creator", "submitter"},
+    "age": {"age", "time", "timestamp", "date", "posted"},
+    "description": {"description", "snippet", "summary"},
     "price": {"price", "cost", "amount"},
     "phone": {"phone", "telephone", "tel"},
     "email": {"email", "mail"},
@@ -57,6 +65,25 @@ def request_terms(text):
     return keywords(include) - excluded, excluded
 
 
+def _partly_empty(item, page, mode):
+    """(name, empty records, records) for each column that has a value in some records and not in others.
+
+    Looks at every record on the page (up to CHECKED_ROWS), not just the few shown as a sample."""
+    fields, rows = item["fields"], item["rows"]
+    if mode != "api" and page.get("html") and item.get("item_selector"):
+        try:
+            rows = extract_rows(page["html"], page["url"], item["item_selector"],
+                                [FieldRule(**field) for field in fields])[:CHECKED_ROWS]
+        except (ValueError, KeyError, TypeError):
+            rows = item["rows"]
+    found = []
+    for field in fields:
+        blank = sum(1 for row in rows if not row.get(field["name"]))
+        if rows and 0 < blank < len(rows):
+            found.append((field["name"], blank, len(rows)))
+    return found
+
+
 def advise(answer, wanted, page, mode):
     words, excluded = request_terms(wanted)
     requested = {key for key, group in GROUPS.items() if words & group}
@@ -101,6 +128,14 @@ def advise(answer, wanted, page, mode):
             steps.append("No requested names matched. Review the remaining detected columns.")
         if missing:
             steps.append("Not identified in this sample — " + ", ".join(sorted(missing)) + ".")
+            steps.append("Why: no repeating value in these records is named, labelled or marked like that, so nothing was "
+                         "guessed. The page may not show it in the list, or it may only be on each item's own page.")
+            steps.append("What to do: pick the value yourself with the visual sample, or open each item's page (deep "
+                         "scraping) if the site allows it.")
+        if partly := _partly_empty(first, page, mode):
+            steps.append("Not filled in for every record — " + ", ".join(
+                f"{name} (empty in {blank} of {total})" for name, blank, total in partly) + ". Records without a "
+                "value keep an empty cell; nothing is filled in from another record.")
         if first["detail_candidate"]:
             steps.append("Distinct links on this site may lead to details. Verify permission and preview a sample.")
         if answer.get("next_button_selector"):

@@ -51,7 +51,7 @@ def record(url, engine, fields, expected, limitations, *, run=None, seconds=None
         file.write("| " + " | ".join(cell(value) for value in row) + " |\n")
 
 
-def permitted(url, engine, fields, expected, limitations):
+def permitted(url, engine, fields, expected, limitations, *, delay=2):
     def skip(reason):
         record(url, engine, fields, expected, limitations, result="not run", actual=reason)
         pytest.skip(reason)
@@ -67,9 +67,9 @@ def permitted(url, engine, fields, expected, limitations):
         skip(f"Robots returned {result.status} for {robots}")
     rules = RobotFileParser()
     rules.parse(result.body.decode("utf8", "replace").splitlines())
-    if not rules.can_fetch(config.USER_AGENT, url) or (rules.crawl_delay(config.USER_AGENT) or 0) > 2:
+    if not rules.can_fetch(config.USER_AGENT, url) or (rules.crawl_delay(config.USER_AGENT) or 0) > delay:
         skip("Robots restrictions for " + url)
-    time.sleep(2)
+    time.sleep(delay)
 
 
 # What each source cannot show, written down before the run so a good result is not over-read.

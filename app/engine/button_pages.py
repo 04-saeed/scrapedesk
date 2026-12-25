@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from playwright.async_api import Error
 
 from app import config, db
+from app.engine import rendered
 from app.engine.extract import extract_rows_with_links, looks_like_challenge
 
 
@@ -34,7 +35,7 @@ async def collect(page, source, run_id):
     page.on("response", check_response)
     try:
         for number in range(1, source.max_pages + 1):
-            html = await page.content()
+            html = await rendered.content(page)
             if batches.blocked or looks_like_challenge(html):
                 batches.blocked = True
                 break
@@ -66,7 +67,7 @@ async def collect(page, source, run_id):
             if not await button.is_visible() or not await button.is_enabled():
                 break
             await asyncio.sleep(source.delay)
-            if batches.blocked or looks_like_challenge(await page.content()):
+            if batches.blocked or looks_like_challenge(await rendered.content(page)):
                 batches.blocked = True
                 break
             clicked = await button.evaluate("""el => {
@@ -83,7 +84,7 @@ async def collect(page, source, run_id):
                 await asyncio.sleep(0.25)
                 if batches.blocked:
                     break
-                updated = await page.content()
+                updated = await rendered.content(page)
                 if updated == previous:
                     continue
                 previous = updated

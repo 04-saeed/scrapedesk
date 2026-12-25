@@ -14,19 +14,37 @@ from scrapy_playwright.page import PageMethod
 
 from app import config, db, netguard, processes, profiles, redact, tls, vault
 from app.engine.browsercap import check_session
-from app.engine import button_pages, details, guard, proxy, snapshot, workflow
+from app.engine import button_pages, details, guard, proxy, rendered, snapshot, workflow
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
 
 # Shared by both page scripts below: wait for content to settle after it changes.
-PAGE_HELPERS = """
+PAGE_HELPERS = rendered.ROOTS + """
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const find = selector => { try { return document.querySelector(selector); } catch (e) { return null; } };
+  const hasComponents = () => [...document.querySelectorAll('*')].some(e => e.shadowRoot);
+  const composed = """ + rendered.COMPOSE + """;
+  const find = selector => { try {
+    if (/[ >+~]/.test(selector) && hasComponents()) {
+      return composed(""" + str(config.MAX_RESPONSE_BYTES) + """, selector);
+    }
+    for (const root of roots()) {
+      const match = root.querySelector(selector);
+      if (match) return match;
+    }
+  } catch (e) { return null; } };
+  // A control inside a component is unavailable when the component holding it is (the host is outside its shadow tree).
+  const unavailable = node => {
+    for (; node; node = node.getRootNode().host) {
+      if (node.closest(':disabled, [disabled], [inert], [aria-disabled="true" i], .disabled, .is-disabled')) return true;
+    }
+    return false;
+  };
   const settle = async () => {
     let last = 0, stable = 0;
-    for (let i = 0; i < 40 && stable < 5; i++) {
+    const components = [...document.querySelectorAll('*')].some(e => e.localName.includes('-'));
+    for (let i = 0; i < 40 && stable < (components ? 10 : 5); i++) {
       await sleep(250);
-      const count = document.getElementsByTagName('*').length;
+      const count = countNodes();
       stable = count === last ? stable + 1 : 0;
       last = count;
     }
@@ -45,8 +63,7 @@ async ({waitFor, scrolls, loadMore, clicks}) => {
   }
   for (let i = 0; loadMore && i < clicks; i++) {
     const button = find(loadMore);
-    if (!button || button.disabled || button.offsetParent === null ||
-        button.closest(':disabled, [disabled], [inert], [aria-disabled="true" i], .disabled, .is-disabled')) break;
+    if (!button || button.disabled || button.offsetParent === null || unavailable(button)) break;
     button.click();
     await settle();
   }

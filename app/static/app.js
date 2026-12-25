@@ -605,15 +605,21 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   const fieldsEditor = fieldEditor(draft.fields, { labelPrefix: 'Column', onChange: renderKeyOptions });
   const detailFieldsEditor = fieldEditor(draft.detail_fields, { labelPrefix: 'Detail column' });
 
-  function renderPreview(rows, count, detailLimit = 0) {
+  function renderPreview(rows, count, detailLimit = 0, gaps = {}) {
     const columns = draft.mode === 'api' ? draft.api_fields
       : detailLimit ? [...draft.fields, ...draft.detail_fields] : draft.fields;
+    const empty = count ? gaps.empty_columns ?? [] : [];
+    const partly = count ? gaps.partly_empty_columns ?? [] : [];
     preview.replaceChildren(
       h('p', {}, h('mark', { class: 'hl', text: `${count} ${count === 1 ? 'item' : 'items'}` }), ' found on the first page.',
         !count && draft.mode === 'api' && ' Check the item path, or the address itself.',
         !count && draft.mode !== 'api' && ' Check the item selector, or try Browser mode if the page is built with JavaScript.'),
       detailLimit > 0 && count > 0 ? h('p', { class: 'hint', text:
         `Detail-page columns are filled in for the first ${Math.min(detailLimit, count)} row(s) only, to keep the test quick.` }) : '',
+      empty.length ? h('p', { class: 'hint', role: 'status', text:
+        `No value was found for: ${empty.join(', ')}. Compare each column's selector with the visual sample, or look on the item's own page if the value is only there.` }) : '',
+      partly.length ? h('p', { class: 'hint', text:
+        `Some items have no value for: ${partly.map(c => `${c.name} (${c.empty} of ${c.of})`).join(', ')}. Those cells stay empty.` }) : '',
       count ? dataTable(columns.map(f => f.name), rows.slice(0, 5), columns) : '');
   }
 
@@ -1105,7 +1111,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
       if (snapshot !== JSON.stringify(draft)) throw new Error('Settings changed. Test again to refresh the preview.');
       if (result.count > 0) verified = snapshot;
       if (result.response) apiResponse.replaceChildren(responseBar(result.response));
-      renderPreview(result.rows, result.count, result.detail_preview_limit);
+      renderPreview(result.rows, result.count, result.detail_preview_limit, result);
     }),
   });
 

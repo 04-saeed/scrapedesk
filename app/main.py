@@ -452,6 +452,7 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
     link_selector = settings.detail_link_selector if settings.detail_depth else ""
     pairs = extract_rows_with_links(page["html"], page["url"], settings.item_selector, settings.fields, link_selector)
     rows = [row for row, _ in pairs]
+    read_details = set()  # the rows whose detail page was really read, the only ones a detail column can be judged on
     if settings.detail_depth and settings.detail_fields:
         origins = details.external_origins(settings.detail_origins)
         visited = {details.clean_link(page["url"])}
@@ -479,8 +480,25 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
                     break
                 visited.add(details.clean_link(result["url"]))
                 rows[index], detail_url = details.merge(result["html"], result["url"], rows[index], settings, level)
+                read_details.add(index)
     return {"count": len(rows), "rows": rows[:10],
-            "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0}
+            "detail_preview_limit": PREVIEW_DETAIL_LIMIT if settings.detail_depth else 0,
+            **preview_gaps(rows, settings, [rows[index] for index in sorted(read_details)])}
+
+
+def preview_gaps(rows: list[dict], settings, detailed: list[dict]) -> dict:
+    """Which columns came back empty on this page, so that a missing value is explained and not just blank.
+
+    A detail column is judged on the rows whose detail page was read, and on no others."""
+    empty, partly = [], []
+    for fields, sample in ((settings.fields, rows), (settings.detail_fields, detailed)):
+        for field in fields:
+            blank = sum(1 for row in sample if not row.get(field.name))
+            if sample and blank == len(sample):
+                empty.append(field.name)
+            elif sample and blank:
+                partly.append({"name": field.name, "empty": blank, "of": len(sample)})
+    return {"empty_columns": empty, "partly_empty_columns": partly}
 
 
 def file_options(settings) -> prepare.Options:

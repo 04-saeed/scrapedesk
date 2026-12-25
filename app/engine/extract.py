@@ -163,7 +163,8 @@ def extract_value(item: Selector, rule, base_url: str) -> str:
         if anchor is not None and anchor.get("href", "").lower().startswith("tel:"):
             return normalize_phone(unquote(anchor.get("href")[len("tel:"):]))
         return find_phone(visible_text(element))
-    return element.get(rule.attribute, "").strip()
+    value = element.get(rule.attribute, "").strip()
+    return safe_url(base_url, value) if rule.attribute.lower() == "href" else value
 
 
 def first_link(page: Selector, selector: str, base_url: str) -> str:
@@ -308,6 +309,16 @@ def looks_like_challenge(html: str) -> bool:
 SPA_SHELL_MARKERS = ('id="root"', "id='root'", 'id="app"', "id='app'", "ng-version", "data-reactroot", "__next")
 
 
+def has_empty_component(html: str) -> bool:
+    """True if the page has a script and a web component (a tag name with a dash) that holds nothing yet: the usual
+    sign of a component that draws its own content after the page has loaded."""
+    body = Selector(text=html).css("body")
+    return bool("<script" in html.lower() and body and any(
+        isinstance(el.tag, str) and "-" in el.tag and not len(el) and not (el.text or "").strip()
+        and not any(parent.tag in ("svg", "math") for parent in el.iterancestors())  # <font-face> and the like
+        for el in body[0].root.iter()))
+
+
 def looks_js_rendered(html: str) -> bool:
     """True if a plain HTTP fetch probably won't see this page's real content -
     an (almost) empty shell that a JavaScript framework fills in client-side.
@@ -317,6 +328,8 @@ def looks_js_rendered(html: str) -> bool:
     lowered = html.lower()
     body = Selector(text=html).css("body")
     text_length = len(visible_text(body[0].root)) if body else 0
+    if has_empty_component(html):
+        return True
     if text_length >= 200:
         return False
     # Sparse text plus any script at all is enough: a real content page this

@@ -109,6 +109,7 @@ def index():
 <li><a href="/demo/shop-offset">Shop paged by a start position, with no Next link</a> (Fast mode, page parameter with a step)</li>
 <li><a href="/demo/shop-js">Shop built by JavaScript with a "Load more" button</a> (Browser mode)</li>
 <li><a href="/demo/shop-scroll">Shop that loads more as you scroll</a> (Browser mode, infinite scroll)</li>
+<li><a href="/demo/components">Open data catalogue built from web components</a> (Browser mode, open Shadow DOM, "Load more" inside a component, detail pages; add ?paging=next for a Next button)</li>
 <li><a href="/demo/jobs">Job table</a></li>
 <li><a href="/demo/directory">Business directory with detail pages</a> (deep scraping: phone, email, address)</li>
 <li><a href="/demo/places">Business listings with every contact column, some of them missing</a> (names, phone, email, address, social links)</li>
@@ -255,6 +256,102 @@ def shop_scroll_script():
   showMore();
   setTimeout(checkScroll, 300);
 })();
+"""
+    return Response(script, media_type="text/javascript")
+
+
+# A catalogue of made-up open datasets, drawn by web components that keep their content in open Shadow DOM trees (three
+# levels deep: catalogue -> card -> panel). Nothing here is real data; it exists so that component support can be tried,
+# and tested, without a third-party website.
+TOPICS = ["Library branches", "Bus stops", "Park facilities", "Public art", "Recycling sites", "Road closures",
+          "School zones", "Bike lanes", "Water quality", "Street lights", "Playgrounds", "Farmers markets",
+          "Community centres", "Charging stations", "Trail heads", "Fire stations", "Polling places", "Tree inventory"]
+PUBLISHERS = ["City Library", "Transit Office", "Parks Department", "Arts Council", "Waste Services", "Public Works"]
+
+
+def catalogue() -> list[dict]:
+    return [{"id": number, "title": f"{topic} (practice data)",
+             "snippet": f"Made-up records about {topic.lower()}, for practising web-component scraping.",
+             "publisher": PUBLISHERS[number % len(PUBLISHERS)], "updated": f"2026-{1 + number % 9:02d}-{10 + number:02d}",
+             "records": str(120 + number * 37), "licence": "Practice data, free to use",
+             "description": f"Every row describes one invented entry in the {topic.lower()} list."}
+            for number, topic in enumerate(TOPICS, start=1)]
+
+
+@router.get("/demo/components")
+def components_page():
+    return page("Open data catalogue (web components)",
+                '<data-catalogue></data-catalogue><footer-note></footer-note>'
+                '<script src="/demo/components.js"></script>')
+
+
+@router.get("/demo/components/dataset/{identifier}")
+def component_dataset(identifier: int):
+    match = next((d for d in catalogue() if d["id"] == identifier), None)
+    if not match:
+        return PlainTextResponse("Not found", status_code=404)
+    return page("Dataset " + str(identifier), '<dataset-detail></dataset-detail>'
+                '<script src="/demo/components-detail.js"></script>')
+
+
+COMPONENT_HELPERS = """
+const items = %s;
+const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+"""
+
+
+@router.get("/demo/components.js")
+def components_script():
+    script = COMPONENT_HELPERS % json.dumps(catalogue()) + """
+// ?delay=1500 draws the catalogue that many milliseconds late, like a page that loads its data after it opens.
+// ?paging=next replaces the cards by the next six, with a "Next page" button, instead of adding them below.
+const query = new URLSearchParams(location.search);
+const delay = Math.min(Math.max(Number(query.get('delay')) || 0, 0), 3000);
+const replace = query.get('paging') === 'next';
+const card = item => {
+  const host = document.createElement('dataset-card');           // level 2: one open shadow root per card
+  const outer = host.attachShadow({mode: 'open'});
+  const panel = document.createElement('panel-card');             // level 3: a component with slots, like a UI-library card
+  outer.appendChild(panel);
+  panel.attachShadow({mode: 'open'}).innerHTML =
+    '<article><header><slot name="title"></slot></header><div><slot></slot></div></article>';
+  panel.innerHTML = `<h3 slot="title" class="title"><a href="/demo/components/dataset/${item.id}">${esc(item.title)}</a></h3>` +
+    `<div class="snippet">${esc(item.snippet)}</div>` +
+    `<dl><dt>Updated</dt><dd class="updated">${esc(item.updated)}</dd><dt>Records</dt><dd class="records">${esc(item.records)}</dd></dl>`;
+  return host;
+};
+setTimeout(() => {
+  const root = document.querySelector('data-catalogue').attachShadow({mode: 'open'});   // level 1
+  root.innerHTML = '<p class="count" role="status"></p><div class="results"></div><button type="button" class="more"></button>';
+  const results = root.querySelector('.results'), count = root.querySelector('.count'), more = root.querySelector('.more');
+  more.textContent = replace ? 'Next page' : 'Load more';
+  let shown = 0;
+  const show = () => {
+    if (replace) results.replaceChildren();
+    for (const item of items.slice(shown, shown + 6)) results.appendChild(card(item));
+    shown = Math.min(shown + 6, items.length);
+    count.textContent = `${shown} of ${items.length} datasets`;
+    if (replace) more.disabled = shown >= items.length;
+    else more.hidden = shown >= items.length;
+  };
+  more.addEventListener('click', show);
+  show();
+  // A closed shadow root cannot be read by any page script but its own, and ScrapeDesk does not try.
+  document.querySelector('footer-note').attachShadow({mode: 'closed'}).innerHTML = '<p>Closed component text</p>';
+}, delay + 300);
+"""
+    return Response(script, media_type="text/javascript")
+
+
+@router.get("/demo/components-detail.js")
+def components_detail_script():
+    script = COMPONENT_HELPERS % json.dumps(catalogue()) + """
+const item = items.find(entry => entry.id === Number(location.pathname.split('/').pop()));
+const root = document.querySelector('dataset-detail').attachShadow({mode: 'open'});
+root.innerHTML = `<h2 class="name">${esc(item.title)}</h2><p class="description">${esc(item.description)}</p><fact-list></fact-list>`;
+root.querySelector('fact-list').attachShadow({mode: 'open'}).innerHTML =
+  `<dl><dt>Publisher</dt><dd class="publisher">${esc(item.publisher)}</dd>` +
+  `<dt>Updated</dt><dd class="updated">${esc(item.updated)}</dd><dt>Licence</dt><dd class="licence">${esc(item.licence)}</dd></dl>`;
 """
     return Response(script, media_type="text/javascript")
 

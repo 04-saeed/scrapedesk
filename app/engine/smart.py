@@ -16,7 +16,7 @@ from parsel import Selector
 
 from app.engine import api_extract
 from app.engine.detect import detect
-from app.engine.extract import looks_js_rendered, looks_like_challenge
+from app.engine.extract import has_empty_component, looks_js_rendered, looks_like_challenge
 
 FILE_EXTENSIONS = (".csv", ".tsv", ".xlsx", ".xls", ".xml", ".zip", ".pdf")
 FILE_CONTENT_TYPES = (
@@ -127,6 +127,10 @@ def decide(status: int, content_type: str, url: str, html: str) -> SmartDecision
         return SmartDecision("http", "The publisher advertises an API or alternate JSON feed. Check its documentation "
                              "and permissions before using JSON/API mode.", "api_available")
     if looks_js_rendered(html):
+        if has_empty_component(html):
+            return SmartDecision("browser", "A plain fetch found no repeating list, and the page has web components "
+                                 "that are empty until JavaScript fills them in - switching to Browser mode.",
+                                 "js_rendered")
         return SmartDecision("browser", "A plain fetch found almost no content, and the page looks like it "
                              "builds its content with JavaScript - switching to Browser mode.", "js_rendered")
 
