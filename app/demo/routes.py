@@ -52,6 +52,19 @@ BUSINESSES = [
      "address": "Khalda, Amman"},
 ]
 DIR_PER_PAGE = 4
+# Public business listings with every usual contact column. The three records are made up on purpose: the first has
+# every column, the others leave some out, so the page also shows what a scraper does with a value that is not there.
+PLACES = [
+    {"name": "Cedar Labs Consulting", "phone": "+962 7 9012 3456", "email": "contact@cedarlabs.test",
+     "website": "https://cedarlabs.test", "street": "12 Rainbow St", "city": "Amman", "state": "Amman Governorate",
+     "zip": "11181", "country": "Jordan", "industry": "Technology", "category": "Software",
+     "description": "Software consulting for small firms.", "product": "Systems audit", "price": "250 JOD",
+     "rating": "4.6 / 5", "social": ["https://social.example.test/cedarlabs", "https://social.example.test/cedarlabs-news"]},
+    {"name": "Wadi Studio", "email": "studio@wadistudio.test", "street": "University St", "city": "Irbid",
+     "state": "Irbid Governorate", "zip": "21110", "country": "Jordan", "industry": "Creative", "category": "Design",
+     "description": "Brand and print design."},
+    {"name": "Aqaba Systems", "phone": "+962 3 201 7744", "city": "Aqaba", "country": "Jordan", "category": "IT support"},
+]
 STYLE = """<style>
 body{font-family:system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#1d2b28}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
@@ -93,10 +106,12 @@ def card(product: dict) -> str:
 def index():
     return page("Practice pages", """<ul>
 <li><a href="/demo/shop">Shop with 3 pages</a> (Fast mode)</li>
+<li><a href="/demo/shop-offset">Shop paged by a start position, with no Next link</a> (Fast mode, page parameter with a step)</li>
 <li><a href="/demo/shop-js">Shop built by JavaScript with a "Load more" button</a> (Browser mode)</li>
 <li><a href="/demo/shop-scroll">Shop that loads more as you scroll</a> (Browser mode, infinite scroll)</li>
 <li><a href="/demo/jobs">Job table</a></li>
 <li><a href="/demo/directory">Business directory with detail pages</a> (deep scraping: phone, email, address)</li>
+<li><a href="/demo/places">Business listings with every contact column, some of them missing</a> (names, phone, email, address, social links)</li>
 <li><a href="/demo/data">Open data portal: files in every format to import</a> (CSV, Excel, JSON, XML, ZIP, PDF)</li>
 <li><a href="/demo/private">A page robots.txt disallows</a></li>
 <li><a href="/demo/blocked">A page that refuses scrapers</a></li></ul>""")
@@ -111,6 +126,14 @@ def shop(page_number: int = 1):
     next_link = (f'<a rel="next" href="/demo/shop?page_number={page_number + 1}">Next</a>'
                  if page_number < pages else "")
     return page("Tech shop", f'<div class="grid">{cards}</div><p>Page {page_number} of {pages} {next_link}</p>')
+
+
+@router.get("/demo/shop-offset")
+def shop_offset(offset: int = 0):
+    """The same shop, paged by where the page starts (?offset=6, 12 ...) and with no Next link at all."""
+    offset = max(offset, 0)
+    cards = "".join(card(p) for p in products()[offset:offset + PER_PAGE])
+    return page("Tech shop, paged by start position", f'<div class="grid">{cards}</div><p>Starting at record {offset + 1}</p>')
 
 
 @router.get("/demo/shop-js")
@@ -308,6 +331,34 @@ def business_location(identifier: int):
     if not match:
         return PlainTextResponse("Not found", status_code=404)
     return page("Location", f'<p class="city">{escape(match["city"])}</p>')
+
+
+def place_card(place: dict) -> str:
+    """Only what the record has is written on the page, so a missing value is simply not there."""
+    def span(css: str, key: str) -> str:
+        return f'<span class="{css}">{escape(place[key])}</span> ' if place.get(key) else ""
+
+    contact = ""
+    if place.get("phone"):
+        contact += f'<a class="phone" href="tel:{escape(place["phone"])}">{escape(place["phone"])}</a> '
+    if place.get("email"):
+        contact += f'<a class="email" href="mailto:{escape(place["email"])}">{escape(place["email"])}</a> '
+    if place.get("website"):
+        contact += f'<a class="website" href="{escape(place["website"])}">Website</a> '
+    social = "".join(f'<li><a href="{escape(link)}">{escape(link.rsplit("/", 1)[-1])}</a></li>' for link in place.get("social", []))
+    offer = span("product", "product") + span("price", "price") + span("rating", "rating")
+    return (f'<article class="place"><h3 class="name">{escape(place["name"])}</h3>'
+            f'<p>{span("industry", "industry")}{span("category", "category")}</p>'
+            + (f'<p class="description">{escape(place["description"])}</p>' if place.get("description") else "")
+            + f'<address>{span("street", "street")}{span("city", "city")}{span("state", "state")}'
+              f'{span("zip", "zip")}{span("country", "country")}</address>'
+            + (f'<p>{contact}</p>' if contact else "") + (f'<p>{offer}</p>' if offer else "")
+            + (f'<ul class="social">{social}</ul>' if social else "") + "</article>")
+
+
+@router.get("/demo/places")
+def places():
+    return page("Business listings", '<div class="listings">' + "".join(place_card(p) for p in PLACES) + "</div>")
 
 
 # ---- A small JSON API, for testing REST/JSON extraction. The listing demo data

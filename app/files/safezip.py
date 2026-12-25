@@ -122,7 +122,9 @@ def _name_problem(name: str) -> str:
 
 
 def _member_problem(info: zipfile.ZipInfo, limits: Limits) -> str:
-    problem = _name_problem(info.filename)
+    # Check the literal directory entry before ZipInfo normalizes Windows
+    # separators or truncates a name at a NUL.
+    problem = _name_problem(info.orig_filename)
     if problem:
         return problem
     if info.flag_bits & 0x1:
@@ -175,7 +177,7 @@ def list_members(path: Path, limits: Limits | None = None) -> list[Member]:
         for index, info in enumerate(infos):
             if info.filename.endswith("/"):
                 continue
-            members.append(Member(index, info.filename, info.file_size, info.compress_size,
+            members.append(Member(index, info.orig_filename, info.file_size, info.compress_size,
                                   kind_from_name(info.filename), _member_problem(info, limits)))
         return members
 

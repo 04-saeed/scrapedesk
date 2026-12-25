@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -28,7 +28,7 @@ from app import diagnostics, explorer, itemquery
 from app.login import LoginWindow
 from app.demo.datafiles import router as demo_data_router
 from app.demo.routes import router as demo_router
-from app.engine import ai, api_extract, assistant, details, picker, proxy, smart
+from app.engine import ai, api_extract, assistant, details, picker, proxy, smart, snapshot
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
 from app.files import importer, pdffile, prepare, sniff, store
@@ -63,6 +63,10 @@ app.include_router(demo_data_router)
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
+    # A direct ASGI launch can bypass run.py. Host validation alone cannot
+    # establish that the connection came from this machine.
+    if not config.ALLOW_REMOTE and (not request.client or request.client.host not in config.LOOPBACK_HOSTS):
+        return JSONResponse({"detail": "Local connections only."}, status_code=403)
     # Other websites open in your browser cannot add this header without permission
     # (which we never give), so they can't start or delete your scrapers.
     changes_data = request.method not in ("GET", "HEAD", "OPTIONS")
@@ -328,6 +332,7 @@ def delete_scraper(scraper_id: int):
                 dispatcher.stop_and_wait(run["id"])
             with suppress(OSError):  # Windows keeps a log open while its process is ending
                 (config.LOG_DIR / f"run_{run['id']}.log").unlink(missing_ok=True)
+            snapshot.forget(run["id"])
         db.delete_scraper(scraper_id)
 
 
@@ -688,6 +693,7 @@ def get_run(run_id: int):
     if rate is not None and run["meter"] and run["meter"].get("api_attempts"):
         run["meter"]["api_estimated_usd"] = run["meter"]["api_attempts"] * rate / 1000
     run["diagnosis"] = diagnostics.guidance(run)
+    run["screenshot_at"] = snapshot.taken_at(run_id)
     if run["config"].get("use_proxy"):
         run["proxy_usage"] = proxy.usage(run_id)
     if run["status"] == "running":
@@ -698,6 +704,17 @@ def get_run(run_id: int):
             safe = redact.redact_data(sample, extra=vault.values_for(run["scraper_id"]))
             run["recent"] = [{k: value[:160] for k, value in row.items()} for row in safe]
     return run
+
+
+@app.get("/api/runs/{run_id}/screenshot")
+def run_screenshot(run_id: int):
+    """The latest picture the browser took of a Browser-mode run (never of a signed-in run). Local use only."""
+    require_run(run_id)
+    picture = snapshot.read(run_id)
+    if picture is None:
+        raise HTTPException(404, "No browser picture was kept for this run.")
+    return Response(picture, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @app.post("/api/runs/{run_id}/retry")
@@ -833,7 +850,10 @@ def workspace_sources(kind: workspace.Kind, before: int | None = Query(None, ge=
 
 @app.post("/api/workspaces/{kind}")
 def merge_workspace(kind: workspace.Kind, request: workspace.Request, format: export.Format | None = None,
-                    offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
+                    crm: workspace.CRM | None = None, offset: int = Query(0, ge=0),
+                    limit: int = Query(25, ge=1, le=100)):
+    if crm and (kind != "business" or format not in ("csv", "xlsx")):
+        raise HTTPException(422, "CRM column names apply to business data exported as CSV or Excel.")
     runs = {source.run_id: require_run(source.run_id) for source in request.sources}
     if any(r["status"] not in ("completed", "partial", "stopped") for r in runs.values()):
         raise HTTPException(409, "Select finished datasets only.")
@@ -843,6 +863,9 @@ def merge_workspace(kind: workspace.Kind, request: workspace.Request, format: ex
         raise HTTPException(422, str(error)) from error
     with closing(sqlite3.connect("")) as work:
         counts = workspace.prepare(work, kind, request, runs)
+        if format and crm:
+            return download(next(iter(runs.values())), workspace.crm_rows(workspace.results(work), crm),
+                            workspace.crm_headers(crm), format, f"{kind}-{crm}")
         if format:
             return download(next(iter(runs.values())), workspace.results(work), columns, format, kind)
         return {"columns": columns, "counts": counts, "rows": list(workspace.results(work, limit, offset))}

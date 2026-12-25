@@ -185,6 +185,85 @@ validation checks syntax only. Original values remain on conversion errors.
 Edits require a new preview. Leaving the run discards the recipe. The
 database keeps the original run intact.
 
+## Counting pages by number or by offset
+
+Some sites count pages (`?page=2`), others count records (`?offset=20`, then
+`?offset=40`). Under **Page number parameter** enter the name of that address
+parameter. Leave **Page parameter step** at 1 for page numbers. For an offset,
+enter how many records one page holds: with a step of 20 the second page is
+`offset=20`, then 40, 60 and so on, and an address without the parameter counts as
+offset 0. The step only changes the address. Other kinds of paging, such as a
+Next link or a button, are not affected by it. Try the practice page
+`/demo/shop-offset` to see it work.
+
+## Workflow map
+
+The **Workflow map** on the scraper form lists what a run will do, in order:
+open the page, browser steps, extract listings, follow detail links, extract
+details, go to the next page, download a dataset, transform and export. Each
+stage says Ready, Missing, Off or After the run, and has a button that takes
+you to the setting. It changes as you fill in the form. It summarizes the
+settings; it is not a second editor.
+
+![The Workflow builder after Find data was pressed for the practice shop: the first and third stages are Ready, and the page opens on the map](docs/screenshots/workflow.png)
+
+## Watching a browser run
+
+A run in Browser mode shows a **Browser view** on its page: the page as the
+browser last saw it, with the time of the picture. It is a small JPEG kept on
+this computer. A new picture replaces the old one, at most every two seconds,
+and the picture is deleted with the scraper. Use it to see why a run is stuck
+on a cookie banner, a sign-in page or an empty list. A fast (HTTP) run has no
+browser and so no picture, and a run that uses a saved sign-in session never
+takes one. The picture shows whatever was on the page, so look at it before
+you share it.
+
+## Overview and the run page
+
+**Overview** shows what the saved history gives: scrapers, runs, rows stored
+and runs that succeeded; runs that are queued or running, completed and
+failed, and the average duration; a 14-day chart with **Show as a table**;
+which engines were used; recorded service usage; and recent runs. A run's page
+shows its status, rows, pages, engine, the origin of the last request (never
+the full address), stage, successful responses, failed requests, duplicate
+rows, bytes received, requests per second, time to the page limit and time
+taken. While a run is going these numbers update without reloading. The
+**Log** tab is the raw crawler log.
+
+The **Scrapers** page lists every saved scraper with its engine, its last run and the
+buttons **Run**, **Edit**, **Duplicate** and **Delete**.
+
+![The Scrapers page with five saved example scrapers, each finished](docs/screenshots/scrapers.png)
+
+The pages fit a phone-sized window: the menu folds away behind **Menu** and the numbers
+stack in two columns.
+
+![The Overview in a window 390 pixels wide](docs/screenshots/overview-phone.png)
+
+The pictures in this guide were taken from the running dashboard on Linux, in Chromium,
+with practice data only (`scripts/make_screenshots.py`). On Windows and macOS the fonts and
+window borders may look a little different.
+
+## When a page has no records
+
+Auto-detect and the suggestions need a repeating list. If the page is only a
+navigation menu or a list of links to other pages, ScrapeDesk says "This page
+looks like a navigation menu or an index of links, not a list of records. Open
+the page that lists the items you want." Open that page and try again. For any
+other page without repeating items it says "No repeated records found. Try a
+results page or an authorized API."
+
+## Saved sign-in sessions
+
+**Browser sessions** shows each saved session with one of these states.
+**Active**: the cookies are valid and a run can use the session. **Expired**:
+use Sign in again. **Authentication required**: the site asked for a sign-in or
+a check by a person; sign in again and finish any verification yourself.
+**Permission denied**: the site refused the session and ScrapeDesk stops
+there; ask the site for permission or use its official API. **Key
+unavailable**: the key that protects saved sessions is not available on this
+computer.
+
 ## Business and property workspaces
 
 Choose Businesses or Properties. Add up to 20 finished runs. Map the
@@ -208,6 +287,14 @@ uses parcel, county, state and country. Missing identifying information
 falls back to comparing all mapped fields. Review duplicate counts before
 downloading. Choosing CSV produces a flat table for CRM field mapping.
 Keep the source URL, run ID and collection time for audit purposes.
+
+To load the businesses into a customer system, choose **Column names**
+before downloading: ScrapeDesk column names (the default), **Generic CRM
+import** or **HubSpot companies**. A customer-system layout downloads as
+Excel, so phone numbers stay exactly as collected. HubSpot needs a company name
+or a website to create a company. Industry and category are left out of the
+HubSpot layout, because HubSpot accepts only its own list of industries.
+ScrapeDesk has not imported a file into HubSpot, so try a few rows first.
 
 Business contact completeness gives 25 points each for presence of phone,
 email, website and address. Quality reports the rounded percentage of six
@@ -280,6 +367,18 @@ with a reason, and nothing is kept. Scanned PDFs need the optional
 Tesseract program. **Earlier uploads** lists files in `data/uploads`
 and deletes those no scraper uses; nothing is deleted automatically.
 Limits and their `.env` names are in `.env.example`.
+
+## Data imports page
+
+Choose **Data imports** in the menu. **Upload a file** takes a CSV, Excel,
+JSON, XML, ZIP, .gz or PDF file by drag and drop or from a file chooser. A
+file over the size limit is refused before it is sent. **Uploaded files**
+lists each file with its size, the time and the scrapers that read it.
+**New scraper from this file** opens Data file mode with the file chosen.
+**Delete** removes the file from this computer after you confirm, and is
+disabled while a scraper still reads it. **Scrapers that read a data file**
+shows each one with its last run and a **Run** button. Guided setup can start
+from an uploaded file too.
 
 ## When a job needs attention
 

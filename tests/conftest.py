@@ -49,7 +49,11 @@ def keep_out_of_the_real_data_folder(tmp_path_factory, monkeypatch):
 
     folder = tmp_path_factory.mktemp("in-process-data")  # not inside a test's own tmp_path: tests list that folder
     (folder / "logs").mkdir()
+    # Engine probes spawn a fresh interpreter, so config overrides alone
+    # cannot keep their generated TLS bundles out of the owner's folder.
+    monkeypatch.setenv("DATA_DIR", str(folder))
     monkeypatch.setattr(config, "DATA_DIR", folder)
+    monkeypatch.setattr(config, "SCREEN_DIR", folder / "screens")
     monkeypatch.setattr(config, "DB_PATH", folder / "scrapedesk.db")
     monkeypatch.setattr(config, "LOG_DIR", folder / "logs")
     monkeypatch.setattr(config, "UPLOAD_DIR", folder / "uploads")  # uploaded data files, downloads kept for a preview,

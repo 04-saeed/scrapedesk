@@ -63,6 +63,11 @@ def open_when_ready(port: int) -> None:
 
 
 def main() -> None:
+    allowed, notice = config.bind_check()
+    if not allowed:
+        sys.exit(notice)
+    if notice:
+        print(notice, file=sys.stderr)
     show = os.getenv("OPEN_BROWSER", "1") == "1"
     port = running_port()
     if port:
@@ -88,7 +93,7 @@ def main() -> None:
     print(f"ScrapeDesk is running at http://127.0.0.1:{port}   (press Ctrl+C to stop)")
     if show:
         threading.Thread(target=open_when_ready, args=(port,), daemon=True).start()
-    uvicorn.run("app.main:app", host=config.HOST, port=port, log_level="warning")
+    uvicorn.run("app.main:app", host=config.HOST, port=port, log_level="warning", proxy_headers=False)
 
 
 if __name__ == "__main__":

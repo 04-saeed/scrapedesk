@@ -1,9 +1,10 @@
 # Checks that only your PC can do
 
-Everything in the automated test suite runs on Linux in the cloud workspace, against local servers and ScrapeDesk's
-own practice website. Nothing there has touched Windows or a real website. This file lists the checks that need
-your PC, with the exact steps and what a good result looks like. Run them when you have a few minutes, and tell me
-what you see (a short description or a screenshot is enough; **never paste a password or key**).
+Part of the automated suite has been run on Windows by earlier sessions on your PC, at the commits named in
+`TEST_REPORT.md`. Everything newer, and everything run in the cloud workspace, ran on Linux against local servers
+and ScrapeDesk's own practice website. This file lists the checks that need your PC, with the exact steps and what
+a good result looks like. Run them when you have a few minutes, and tell me what you see (a short description or a
+screenshot is enough; **never paste a password or key**).
 
 Nothing here is required for the work to continue. The results are written into `PROGRESS.md` when you report them.
 
@@ -125,3 +126,77 @@ ScrapeDesk says that OCR needs it and that nothing else is affected; with it, a 
 pictures with OCR** appears and the text of the scan shows in the preview ("PERMIT 4471 APPROVED"
 and two more lines for the practice file). Set `TESSERACT_PATH` in `.env` if ScrapeDesk does not
 find it.
+
+## G. Checks added after the last Windows run (Phase 7)
+
+Checks: the whole suite and the newer features on Windows, the opt-in rehearsals, Git itself, the
+dependency list and a few real public sources. Use the project's own virtual environment (`.venv`),
+never the global Python. Open PowerShell in the project folder first.
+
+**G1. The whole suite.**
+`.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` then
+`.venv\Scripts\python.exe -m pytest -q --tb=line -rs`
+Good result: no failures. Skips are listed with their reasons (a forced-kill test and a Unix
+permissions test are skipped on Windows). Send me the last lines and any failing test name. This is the
+first Windows run of the data file importer and of everything added since the last Windows regression.
+
+**G2. Git and the ignore rules.** `git status --short` should list only files you expect (no `.env`, no
+`data\`, no `.venv`). The security tests include a check that runs only inside a Git checkout:
+`.venv\Scripts\python.exe -m pytest -q tests/test_security_basics.py -rs`
+Good result: no failures and no skip that says "needs a Git checkout".
+
+**G3. Clean installation.**
+`.venv\Scripts\python.exe -m pytest -q tests/windows_install.py`
+This needs the internet and takes a few minutes. It builds a second environment in a temporary folder and does not
+touch your data. Good result: both tests pass. (A Linux version, `tests/linux_install.py`, passed once in the
+cloud on Ubuntu 24.04.)
+
+**G4. Dependency check.**
+`.venv\Scripts\python.exe scripts\check_advisories.py --installed`
+The script could not reach the internet from the cloud workspace, so it has not been run on the current list.
+Good result: no flagged version, except possibly Pillow 13.0.0 (advisory GHSA-rr9w-vmjp-9cg9, no fixed release, only
+`PIL.ImageMath`, which nothing here uses; see `SECURITY.md`). Send me the output.
+
+**G5. The refusal to start on a network address.** This does not change your files:
+```
+$env:HOST = "0.0.0.0"
+.venv\Scripts\python.exe run.py
+Remove-Item Env:HOST
+```
+Good result: the second line prints "ScrapeDesk will not start with HOST=0.0.0.0..." and returns to the prompt without
+opening a window. The third line restores your session.
+
+**G6. Public sources, one request at a time.**
+```
+$env:SCRAPEDESK_LIVE_REPORT = "live-results.md"
+.venv\Scripts\python.exe -m pytest -q tests/live_sources.py -rs
+```
+Each case reads the site's `robots.txt` first and is skipped, not forced, when it is not allowed; requests are two
+seconds apart. The sites are books.toscrape.com, quotes.toscrape.com, the USGS earthquake feed, the GitHub API and
+OpenStreetMap's Overpass service. Send me `live-results.md` (it holds addresses without their query parts, counts and
+timings, no secrets). Cases that cannot run are written as "not run", never as a pass. Delete the file afterwards if you like.
+
+**G7. Browser view.** Run a Browser-mode scraper on a practice page (for example **Shop (JavaScript)** from
+Guided setup), open the run and look for **Browser view**. Good result: a picture of the shop page with the time
+under the heading. Run an ordinary fast scraper: it has no **Browser view**.
+
+**G8. The saved examples.** With ScrapeDesk running (`start.bat`), open a second PowerShell in the project folder:
+```
+.venv\Scripts\python.exe scripts\load_examples.py --list
+.venv\Scripts\python.exe scripts\load_examples.py
+```
+Good result: the list shows eleven examples, the second command saves the eight that read the practice site
+("Saved: practice-shop ..." and so on) and refuses nothing. Running it again says "already saved" for each and
+changes nothing. In the dashboard, open **Scrapers**, run **Practice: shop** and compare with the table in
+`DEMO_WORKFLOWS.md` (3 pages, 18 rows). To try the three public-source examples (they need the internet and keep
+`robots.txt` on), run `.venv\Scripts\python.exe scripts\load_examples.py --all`, then run `real-books-toscrape`
+(2 pages, 40 rows) and `real-quotes-toscrape-js` (1 page, 10 rows). The examples are checked for shape by the tests,
+but no test has run the three public ones. Not run on Windows yet.
+
+**G9. The demonstration pictures.**
+`.venv\Scripts\python.exe scripts\make_screenshots.py --out screenshots-check`
+This starts a throw-away copy of ScrapeDesk on its own port with its own empty data folder (yours is not read or
+changed), runs five practice scrapers and takes ten pictures with the Chromium that Playwright installed. Good
+result: ten PNG files in `screenshots-check` and the last line says so. The ten pictures in `docs\screenshots`
+were taken on Linux; Windows pictures will differ in fonts and scrollbars, which is expected. Delete
+`screenshots-check` afterwards if you like. Not run on Windows yet.

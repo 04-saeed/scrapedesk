@@ -129,3 +129,18 @@ def test_copy_edit_and_test_prefix(server):
             assert server.client.get(f"/api/scrapers/{scraper}").json()["config"]["workflow"][0]["value"] == "Mouse"
         finally:
             browser.close()
+
+
+def test_a_scroll_step_loads_the_next_part_of_an_endless_list(server):
+    """The practice list adds six products each time the page is scrolled to the bottom: one scroll step is one more batch."""
+    def run_with(steps):
+        settings = {"name": f"scroll {len(steps)}", "start_url": server.url + "/demo/shop-scroll", "mode": "browser",
+                    "item_selector": "article.product-card", "fields": [{"name": "title", "selector": "h3"}],
+                    "workflow": steps, "workflow_authorized": bool(steps), "max_pages": 1, "delay": 0.1}
+        created = server.client.post("/api/scrapers", json=settings)
+        assert created.status_code == 201, created.text
+        return server.run_to_end(created.json()["id"])
+
+    none, one, two = run_with([]), run_with([{"action": "scroll"}]), run_with([{"action": "scroll"}, {"action": "scroll"}])
+    assert none["status"] == one["status"] == two["status"] == "completed"
+    assert none["items"] < one["items"] <= two["items"], (none["items"], one["items"], two["items"])

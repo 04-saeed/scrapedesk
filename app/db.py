@@ -643,7 +643,7 @@ def stats() -> dict:
         judged = sum(by_status.get(s, 0) for s in ("completed", "partial", "failed", "blocked"))
         engines = [dict(row) for row in db.execute("""
             SELECT CASE json_extract(config, '$.mode')
-                     WHEN 'api' THEN 'API' WHEN 'browser' THEN 'Browser'
+                     WHEN 'api' THEN 'API' WHEN 'browser' THEN 'Browser' WHEN 'file' THEN 'Data file'
                      WHEN 'http' THEN 'Static HTML' ELSE 'Other' END AS engine,
                    COUNT(*) AS runs, SUM(pages) AS pages
             FROM runs WHERE started_at IS NOT NULL GROUP BY engine ORDER BY runs DESC, engine

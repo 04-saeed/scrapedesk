@@ -135,6 +135,15 @@ with relative selectors. API fields use names and JSON paths. Use the
 dashboard's credential controls for authenticated sources. Treat previews
 and workflow tests as real requests to the source.
 
+For a listing with no Next link, html_page_param names the address parameter
+that holds the page. html_page_step (1 to 10000, default 1) says how far it
+moves each page: 1 for page numbers (page=2, 3), or the number of records one
+page holds for an offset (offset=20, 40). The first address counts as the
+first page. A step other than 1 needs html_page_param. A start address in
+which the parameter appears twice, or holds something other than a whole
+number of up to 12 digits, is refused with 422 when the configuration is
+saved or previewed.
+
 For one execution, set schedule_once to a future ISO timestamp with a UTC
 offset and schedule_minutes to zero. For recurring jobs leave schedule_once
 null and use 15 to 43,200 minutes. Zero minutes and null disable scheduling.
@@ -151,6 +160,7 @@ null and use 15 to 43,200 minutes. Zero minutes and null disable scheduling.
 | GET /runs/{id}/items | Search with q and zero-based offset. Limit defaults to 50 and cannot exceed 500. Returns total, columns and rows |
 | GET /runs/{id}/changes | Compare to the previous completed run. Returns counts and up to 200 added, removed and changed entries each. Null previous_run means comparison unavailable |
 | GET /runs/{id}/log | Redacted log tail of up to 20,000 characters |
+| GET /runs/{id}/screenshot | The latest picture the browser took of a Browser-mode run, as image/jpeg with no-store caching. Returns 404 when none was kept: a fast run has no browser, a run that uses a saved sign-in session is never photographed, and deleting the scraper removes the picture. The run object's screenshot_at holds the time of the picture, or null |
 | GET /runs/{id}/export | Download all saved rows or use q for search and repeat column for an ordered subset |
 | GET /runs/{id}/changes/export | Current versions of modified records, with the same baseline and field options as changes |
 | GET /runs/{id}/failures | Distinct recorded request failures with sanitized URL and reason |
@@ -242,6 +252,11 @@ For example, after checking authorization and actual source column names,
 Business requests can include suppression as a newline-separated string.
 Up to 20 finished run snapshots can be combined. Each output retains source
 metadata. Use the same request body to reproduce a preview or download.
+
+For business data, `crm=generic` or `crm=hubspot` renames the downloaded
+columns for a customer-system import and requires `format=csv` or `format=xlsx`;
+any other combination returns 422. The HubSpot layout drops industry and
+category. Without `crm` the downloaded columns keep the ScrapeDesk names.
 
 ## Manual sessions
 

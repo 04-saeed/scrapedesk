@@ -296,6 +296,8 @@ class ScraperConfig(PageSource):
     next_selector: str = Field(default="", max_length=500)
     next_button_selector: str = Field(default="", max_length=500)
     html_page_param: str = Field(default="", max_length=60, pattern=r"^[A-Za-z0-9_.~-]*$")
+    # 1 = the parameter is a page number (?page=2). More = it is an offset that grows by this many records (?offset=20).
+    html_page_step: int = Field(default=1, ge=1, le=10_000)
     load_more_selector: str = Field(default="", max_length=500)
     max_pages: int = Field(default=5, ge=1, le=500)
     max_items: int = Field(default=1000, ge=1, le=100_000)
@@ -376,10 +378,12 @@ class ScraperConfig(PageSource):
                     raise ValueError("Use the JavaScript Next button on its own, without other pagination options")
                 if self.next_button_selector.startswith(("/", "./", "(")) or "::" in self.next_button_selector:
                     raise ValueError("Use a CSS selector for the JavaScript Next button")
+            if self.html_page_step != 1 and not self.html_page_param:
+                raise ValueError("Enter the page parameter before choosing how far it moves each page")
             if self.html_page_param:
                 if self.next_selector or (self.mode == "browser" and self.load_more_selector):
                     raise ValueError("Use either a page parameter or a Next / Load more selector")
-                increment_page(self.start_url, self.html_page_param)
+                increment_page(self.start_url, self.html_page_param, self.html_page_step)
             if not self.item_selector:
                 raise ValueError("Enter an item selector")
             if not self.fields:

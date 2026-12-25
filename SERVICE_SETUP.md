@@ -47,6 +47,8 @@ presets default to one page. Inspect the endpoint before entering any key.
 The initial public queries require no paid account. Check current quotas,
 attribution and redistribution terms before running or exporting data.
 
+![The API connectors page: five starting points, none of which sends anything until a run is started](docs/screenshots/connectors.png)
+
 | Source and contract | Request and limits |
 | --- | --- |
 | [OpenStreetMap Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL) | Nearby library nodes only. No automatic paging. Include [attribution and licence](https://www.openstreetmap.org/copyright) with redistributed results. |

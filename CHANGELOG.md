@@ -5,6 +5,60 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Kept probe TLS caches and browser test images inside disposable folders.
+  A new HTTPS test verifies the child process uses the intended folder.
+
+- Verified 1,896 Windows regression checks and the clean installation.
+  Recorded 19 live cases including USDA demo authentication, one service
+  failure and one site-policy skip in LIVE_RESULTS.md.
+
+- Integrated the verified update for 528f7e7. Fixed Windows scan fixtures,
+  ZIP member validation, missing OCR status fields and monitor synchronization.
+- Checked HTTP peer addresses and file redirect permissions. Added live
+  coverage for tables, Load More, CSV, ZIP, PDF and NYC classifications.
+
+- `FINAL_REPORT.md`, the delivery report the authorization asks for: it says that the project is not complete, lists what is open and why, points to each item of the delivery list and shows the checklist counts. `test_the_final_report_quotes_the_checklist_counts_as_they_are` fails when the counts and CHECKLIST.md disagree, and `test_every_section_the_checklist_points_to_exists_in_the_document_it_names` fails when a note in the checklist cites a section that is not there.
+
+- Changed a test, not the application: `test_summary_and_next_describe_the_state` assumed that no milestone before 2F was In progress, which stopped being true as the checklist was brought up to date. It now builds the state it needs in its own copy and also checks that the earlier milestone is named first and that work under way comes before work not started.
+
+- Installation notes: a backup of the database does not include `data/uploads` (data files) or `data/screens` (the latest Browser view picture of each run); both are plain files in the data folder. `DATABASE_SCHEMA.md` describes where the pictures are kept.
+
+- Example scrapers: `examples/` holds eleven ready-made scrapers (eight for the built-in practice site, three for public real sources) and `scripts/load_examples.py` saves them in a running ScrapeDesk. The loader accepts only addresses on this computer and runs nothing. Tests check that every file is a valid scraper, that the real-site examples keep robots.txt on and wait at least two seconds, that none holds a real secret, and that each offline example gives the rows and pages it promises.
+
+- A demonstration script, `DEMO_WORKFLOWS.md`, with ten scenes and a table of the numbers each should give, and ten screenshots in `docs/screenshots` taken from the running dashboard by `scripts/make_screenshots.py`. The tool starts its own throw-away copy with every private setting blanked, so the owner's `.env` and data never appear in a picture. Tests re-run the scenes, compare the script's numbers with the examples and check the pictures. Linux and Chromium only.
+
+- Fixed: the Workflow builder opened scrolled down past the map of steps, because focusing the address box scrolled it into view. The box still has the keyboard focus, and the page now opens at the map. A test fails without the fix.
+
+- ARCHITECTURE.md describes the system as it is: modules grouped by job (server and storage, safety, collecting, after the run, dashboard), the data-file and API engines, the network guard, the dashboard's structure, and the security, testing and limitation sections brought up to date. A test fails when a module of `app/` or `app/engine/` is not named in it.
+
+- The launcher refuses to start when `HOST` is a network address (anything but 127.0.0.1, ::1 or localhost), because the dashboard has no login. It stops before creating a database or a port file. `SCRAPEDESK_ALLOW_REMOTE=1` opts in and prints a warning at each start. A server started by hand with `uvicorn --host 0.0.0.0` is not covered; the documents say so.
+
+- `.gitignore` also covers `venv/`, datasets, downloads, exports and the common data and key file types. Tests check that the rules work in a brand-new repository, that no tracked file is one the rules cover, and that no file that would be committed holds something shaped like a key, a private key or a login written into an address.
+
+- `tests/linux_install.py` (opt-in): installs a copy of the project in an empty folder with `start.sh`, a new virtual environment and the pinned requirements, opens the dashboard in Chromium and checks the database. Run once on Ubuntu 24.04 with Python 3.14.6, reusing an installed browser.
+
+- A **Data imports** page lists uploaded files and starts a new scraper from one. Guided setup and New scraper accept a data file, and a Data-file run shows as its own engine in the history.
+
+- Browser-mode runs keep a small picture of the page they last loaded and show it as a **Browser view** on the run page (`GET /api/runs/{id}/screenshot`, kept in `data/screens/`, replaced at most every two seconds, deleted with the scraper). Runs that use a saved sign-in session never take one.
+
+- A page parameter can count by position as well as by page number: **Page parameter step** (`html_page_step`) says how far the value moves each page, so `?offset=0`, `?offset=6`, `?offset=12` works. A step other than 1 needs the parameter. Practice page: `/demo/shop-offset`.
+
+- The Workflow builder shows a **Workflow map**: every stage of a run in order, each Ready, Missing, Off or After the run, with a button to the setting, kept in step with the form.
+
+- Scroll steps wait until the page has stopped loading and growing before they scroll and before the next step, so a list that is still being drawn is not cut short.
+
+- When a page is only a menu or an index of links, the advice says so and asks for the page that lists the items, instead of the generic "no repeated records".
+
+- Business data can be exported under a CRM's column names (`crm=generic|hubspot` on the workspace download): the generic profile, or HubSpot's company property names. It applies to business data as CSV or Excel, never guesses a value and leaves HubSpot's industry and category out. Nothing is sent to a CRM.
+
+- Shareable diagnostics explain data-file problems in fixed words (a web page instead of a file, a password-protected file, scans that need OCR, a file refused as unsafe, a size limit, an unsupported kind, a column that went missing) without repeating the file's name or address. The "restricted" advice now also suggests another authorized source.
+
+- The Browser sessions list names each state in plain words (Active, Expired, Authentication required, Permission denied, Key unavailable) with a legend and a tooltip saying what to do.
+
+- Practice page `/demo/places` lists businesses with every contact column and some of them missing, for the business fields and the Businesses page. The tests for it, for URL normalization, for evasion code (none may appear), for the real-site test report and for the Data imports page are new.
+
+- The opt-in benchmark (`tests/benchmark_workflows.py`) also times data-file imports: one trial each of a 50,000-row CSV, a 50,000-row JSON file and a 20,000-row Excel file through the real upload, worker and database (Linux; results in TEST_REPORT.md).
+
 - Data file mode (milestone 2F), a fourth way to load data next to Fast, Browser and JSON / API. Upload a CSV, TSV, Excel workbook, JSON, JSON Lines, GeoJSON, XML, ZIP, `.gz` or PDF (text lines or tables), or give the address of a file on the web. The screen shows what is in the file before saving, with guesses for encoding, separator, header row, sheet, ZIP member and PDF pages that can be changed, and lets you keep, rename and reorder columns, set up to ten row filters and a duplicate rule, and test on the first rows. Pages of download links and `schema.org/Dataset` descriptions list the files they point to instead of being scraped. Scanned PDFs can be read with the optional Tesseract program. Hostile files (ZIP bombs, path tricks, XML entity bombs, password-protected files, formulas) are refused or neutralised, uploads and downloads are cut off at `MAX_UPLOAD_MB` / `MAX_DOWNLOAD_MB` while they arrive, and an import runs in its own process with memory and time limits. New table `files` for uploads, a practice open-data portal at `/demo/data`, and new `.env` settings (`MAX_UPLOAD_MB`, `MAX_UNPACKED_MB`, `MAX_ARCHIVE_MEMBERS`, `MAX_COMPRESSION_RATIO`, `MAX_IMPORT_ROWS`, `MAX_IMPORT_MEMORY_MB`, `MAX_IMPORT_SECONDS`, `MAX_PDF_PAGES`, `MAX_OCR_PAGES`, `MAX_JSON_MB`, `TESSERACT_PATH`). New dependencies: `pdfplumber`, `pillow`, `defusedxml`, `charset-normalizer` (tests only: `reportlab`, `pypdf`).
 
 - The dataset explorer can sort numbers by value (**Sort numbers by value**), reading cells such as 1,512.50, $825.00 and 20% as numbers with anything else after them; the default order is still text. A view the server refuses is explained where the rows would be instead of leaving "Loading rows…" on screen.

@@ -299,11 +299,36 @@ def test_robots_txt_is_not_asked_for_when_the_person_unticked_the_option(allow, 
 
 
 def test_robots_txt_is_checked_for_the_address_that_was_typed(allow, folder):
-    """A redirect after that is the site's own business: it is not re-checked against robots.txt (the network guard
-    still checks every hop for safety)."""
-    site = with_robots("User-agent: *\nDisallow: /private/\n", extra={"/go": redirect("/private/data.csv")})
+    site = with_robots("User-agent: *\nDisallow: /private/\n", extra={"/go": redirect("/open/data.csv")})
     allow(site)
     assert get(site, "/go", folder=folder, obey_robots=True).size == len(CSV)
+
+
+def test_redirect_to_disallowed_file_is_refused(allow, folder):
+    site = with_robots("User-agent: *\nDisallow: /private/\n", extra={"/go": redirect("/private/data.csv")})
+    allow(site)
+    with pytest.raises(FileProblem) as caught:
+        get(site, "/go", folder=folder, obey_robots=True)
+    assert caught.value.code == "robots" and "/private/data.csv" not in site.paths()
+    assert not list(folder.iterdir())
+
+
+def test_file_redirect_checks_new_origin_without_credentials(allow, folder):
+    other = with_robots("User-agent: *\nDisallow: /data.csv\n")
+    site = with_robots("", extra={"/go": redirect(other.url + "/data.csv")})
+    allow(site, other)
+    with pytest.raises(FileProblem) as caught:
+        get(site, "/go", folder=folder, obey_robots=True, headers={"X-Demo-Key": "demo-secret-key"})
+    assert caught.value.code == "robots" and other.paths() == ["/robots.txt"]
+    assert "x-demo-key" not in other.requests[0]["headers"]
+
+
+def test_rate_limited_rules_stop_download(allow, folder):
+    site = with_robots("", 429)
+    allow(site)
+    with pytest.raises(FileProblem) as caught:
+        get(site, folder=folder, obey_robots=True)
+    assert caught.value.code == "robots" and site.paths() == ["/robots.txt"]
 
 
 # ---------------------------------------------------------------- the network guard

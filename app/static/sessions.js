@@ -1,6 +1,13 @@
 'use strict';
 
-const sessionLabels = { active: 'Saved', verification: 'Verify manually', expired: 'Sign in again', denied: 'Permission denied', locked: 'Key unavailable' };
+const sessionLabels = { active: 'Active', expired: 'Expired', verification: 'Authentication required', denied: 'Permission denied', locked: 'Key unavailable' };
+const sessionMeaning = {
+  active: 'The saved cookies are still valid. A run can use this session.',
+  expired: 'The saved cookies have expired. Use Sign in again.',
+  verification: 'The site asked for a sign-in or a check by a person. Use Sign in again and finish any verification yourself.',
+  denied: 'The site refused this session. ScrapeDesk stops there. Ask the site for permission or use its official API.',
+  locked: 'The key that protects saved sessions is not available on this computer.',
+};
 let currentLogin = null;
 
 async function sessionsPage(id) {
@@ -71,11 +78,14 @@ async function sessionsPage(id) {
         await sessionsPage(id);
       }) });
     return h('tr', {}, h('td', { text: profile.name }), h('td', { text: profile.origin }),
-      h('td', { text: sessionLabels[profile.status] }), h('td', {}, h('div', { class: 'actions' }, edit, remove)));
+      h('td', { text: sessionLabels[profile.status], title: sessionMeaning[profile.status] }),
+      h('td', {}, h('div', { class: 'actions' }, edit, remove)));
   }
   view.replaceChildren(h('h1', { text: 'Browser sessions' }),
     h('p', { class: 'hint', text: 'Only first-party cookies are saved, encrypted on this computer. Use one HTTPS site per profile. A saved session can expire at the website.' }),
     form, pending, profiles.length ? h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Profile', 'Site', 'Status', 'Actions'].map(text => h('th', { scope: 'col', text })))),
-      h('tbody', {}, profiles.map(row)))) : h('p', { text: 'No saved sessions.' }));
+      h('tbody', {}, profiles.map(row)))) : h('p', { text: 'No saved sessions.' }),
+    h('dl', { class: 'facts session-legend' }, Object.keys(sessionLabels).filter(key => profiles.some(profile => profile.status === key))
+      .map(key => h('div', {}, h('dt', { text: sessionLabels[key] }), h('dd', { text: sessionMeaning[key] })))));
 }

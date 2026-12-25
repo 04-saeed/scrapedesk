@@ -1,4 +1,165 @@
-# ScrapeDesk Windows verification, 2026-12-19
+# ScrapeDesk Windows verification, 2026-12-25
+
+## Final Windows run including subprocess isolation
+
+**1,896 passed, 0 failed, 13 skipped in 1,511.33 s (25m 11s).**
+The same full pytest command and skip reasons as below apply. After the
+first passing run a backup comparison identified a refreshed generated TLS
+bundle containing a fixture certificate. The test helper set Python paths
+but a child interpreter inherited the default data directory. Restored
+the original bundle from backup. The fixture now sets DATA_DIR in the
+environment and isolates SCREEN_DIR. A real TLS probe checks where its
+bundle was written. Targeted run had 114 passes and one skip. After the
+full rerun all 26 original files, including the database and .env, matched
+the backup byte for byte. SQLite also created shared-memory and empty
+WAL files. Integrity check returned ok and foreign key check had no rows.
+
+## Final Windows regression after package review
+
+On feature/scrapedesk-v2 with the verified 528f7e7 update and review fixes,
+`.venv\Scripts\python.exe -m pytest -q --tb=line -rs` exited 0.
+**1,895 passed, 0 failed, 13 skipped in 1,543.39 s (25m 43s).**
+Eight skips require optional Tesseract. Five cover Unix permissions,
+SIGKILL and graceful worker termination unavailable on Windows. All six
+original failures passed. The final isolated Windows installation passed
+both checks again in 85.88 s with the revised launcher.
+
+The separate [public cases](LIVE_RESULTS.md) total 17 passes, one robots
+skip and one service failure. USDA FoodData Central detected fields and
+returned 50 records with its public demo credential. The NASA metadata
+request encountered a timeout and HTTP 503. Its disposable test harness
+also encountered a temporary Windows log lock during cleanup. The test
+worker exited. No success is claimed for that source. The USDA harness
+waited for the worker record to retire before shutting down.
+
+## Windows package evaluation after 528f7e7
+
+Windows 11, Python 3.14.0, existing project virtual environment. All
+95 entries passed size and SHA-256 checks. Original ZIP SHA-256
+309d144398cd4065dc5965ca8e2b1027dadd6c3308dd0aaece9e47b4e8667453.
+The initial full suite had 1,883 passes, six failures and 13 skips
+in 1,568.49 s. Missing OCR path, three Linux font assumptions, Windows
+ZIP normalization and the monitor's 5 s assertion were addressed.
+219 targeted checks passed, seven skipped in 70.61 s.
+
+- G2 through G5. 60 initial security passes. Git ignored private paths.
+  Clean installation passed both tests in 94.54 s after a Chromium
+  connection reset on the first attempt. pip check passed. The PyPI
+  scan exited 1 with 89 checked, one Pillow advisory and zero unverified.
+  The launcher refused HOST=0.0.0.0 before starting.
+- G6. [Live report](LIVE_RESULTS.md) includes six passes and a robots
+  skip in 65.54 s, five more data and pagination cases in 40.64 s,
+  two NYC classification cases in 22.98 s and three saved public examples
+  in 28.33 s. No identifying fields were requested from NYC.
+- G7 through G9. Disposable startup and real Chromium dashboard. Eleven
+  examples listed, eight offline saves and eight repeat skips. Fast shop
+  had 18 rows in three pages without a picture. Load More had 18 rows
+  and a rendered 1280 px image (HTTP 200). The original scripted image
+  wait failed and direct image inspection passed on a fresh run. Ten
+  demonstration PNGs were regenerated outside Git.
+- Generated CSV 50,000 rows in 3.215 s, JSON 50,000 in 3.678 s and
+  XLSX 20,000 in 4.488 s. Sampled peak RSS was 92.8, 99.7 and 103.9 MiB.
+  One local trial each, concurrent with the regression run. No extrapolation.
+
+## Final Linux regression of the 2.0 tree after 528f7e7 (Linux, not Windows)
+Ubuntu 24.04.5, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright
+1.63.0 with Chromium 158, Scrapy 2.20.0, FastAPI 0.168.0, Pillow 13.0.0
+(the requirements-dev.txt pins), two cores. The tree is commit 528f7e7 plus
+the uncommitted work listed in PROGRESS.md, section 'Phase 7 finishing work
+after 528f7e7'. One full run, `python -m pytest -q --tb=short -rs`, started
+at 22:07:57 UTC on 2026-12-24: 1,898 tests collected (1,605 at 528f7e7, so
+293 more), **1,894 passed, 2 skipped, 2 failed in 1,311.52 s (21 min 52 s)**.
+
+Skipped: two cases in tests/test_security_basics.py that need a Git
+checkout (the cloud copy has no .git folder). They run on the PC
+(PC_TEST_GUIDE.md G2). I checked by hand with `git check-ignore` in a
+scratch repository that none of the new files (pictures, examples,
+documents, scripts) is hidden by .gitignore.
+
+Failed, both of them tests and not the application:
+
+1. tests/test_checklist_tool.py::test_summary_and_next_describe_the_state
+   asserted that after 2F was set to In progress the next milestone
+   starts with "2". That held only while no earlier milestone was In
+   progress; once the checklist was brought up to date, P2 was named
+   first. The test now builds its own state in a copy: every milestone
+   Completed, then one open row in 2F, one in 2E; it checks that 2F is
+   named alone, that the earlier milestone in plan order wins, and that
+   work under way comes before a milestone not started. This is stricter
+   than before, not looser.
+2. tests/test_security_basics.py::test_no_project_file_holds_something_shaped_like_a_key_or_a_private_key
+   flagged tests/test_demo_workflows.py line 211: a made-up value that
+   began with the three characters of a real key prefix. The scan is
+   unchanged; the made-up value no longer has that shape (the test only
+   needs a value to see it blanked).
+
+After the run, with the two fixes: test_security_basics.py,
+test_demo_workflows.py and test_checklist_tool.py passed again, 83 passed
+and 2 skipped in 38.63 s (test_demo_workflows.py starts the picture tool
+for real, a second copy of the application and Chromium).
+Then the documents were finished and copied in. test_docs, test_examples,
+test_demo_workflows, test_checklist_tool, test_security_basics and
+test_no_evasion ran on the final documents: 150 passed, 2 skipped in 66.42 s.
+Four tests in test_docs.py did not exist when the full run started (a
+section cited by CHECKLIST.md must exist, its self-test, and two on
+FINAL_REPORT.md). After the run started only these changed: documents,
+those four tests, the rewritten checklist test, the made-up value in
+test_demo_workflows.py and one option in scripts/make_screenshots.py
+(a Windows file that is busy a moment longer no longer fails the cleanup of
+its temporary folder). No code of the application changed.
+
+Not covered: Windows and the project .venv (no Windows interpreter can be
+run from the Linux environments used here), any real website (the three
+real-source examples are not run by any test), real Tesseract OCR, macOS,
+the two Git-checkout cases above, and scripts/check_advisories.py (it
+ignores the proxy of the cloud workspace; an equivalent PyPI query was
+used earlier, see PROGRESS.md, section 'Phase 2F data files integrated
+after 8f4133e'). Commands for the PC: `.venv\Scripts\python.exe -m pip install
+-r requirements-dev.txt` then `.venv\Scripts\python.exe -m pytest -q
+--tb=line -rs` (PC_TEST_GUIDE.md G1).
+
+## Phase 7C data file import benchmark (Linux)
+Opt-in test: `python -m pytest -s tests/benchmark_workflows.py -k data_file`
+(tests/benchmark_workflows.py::test_data_file_imports). Ubuntu 24.04,
+CPython 3.14.6, SQLite 3.53.1, two cores, no GPU, a cloud workspace shared
+with other work; one trial per kind of file. Each file is written by the
+test from made-up permit rows (eight columns), uploaded through
+/api/files/upload and imported by a real run: the worker starts, reads the
+file and saves every row to the database. Nothing is downloaded. The time
+is measured from pressing Run until the run reads completed (checked every
+0.15 s); memory and processor time are the worker's own, the highest values
+among the samples the run reports.
+
+| File | Size | Rows | Time | Rows per minute | Peak worker memory | Worker processor time |
+|---|---|---|---|---|---|---|
+| CSV | 3.51 MiB | 50,000 | 2.278 s | about 1.32 million | 101.1 MiB | 1.37 s |
+| JSON (one list) | 8.37 MiB | 50,000 | 2.639 s | about 1.14 million | 107.1 MiB | 1.67 s |
+| Excel (.xlsx) | 0.86 MiB | 20,000 | 4.125 s | about 291,000 | 106.9 MiB | 3.8 s |
+
+The test passed in 12.83 s in total. All three runs ended completed with
+the expected number of rows and the first row was P-000000. Memory stayed
+near 100 MiB in all three trials. The importer reads one row at a time and
+saves batches of 1,000, and the Excel reader streams the sheet, but the
+three files are too alike in size to show how memory grows with a much
+larger file. These are single measurements, so read them as an order of
+magnitude: Excel is several times slower per row than CSV or JSON, and
+50,000 rows take seconds, not minutes.
+They were not repeated and say nothing about Windows, a spinning disk, a
+scanned PDF (needs Tesseract, not exercised) or a file of several hundred
+thousand rows (the default row limit is 100,000, `file_row_limit`).
+To compare on the PC, run the same command with `.venv\Scripts\python.exe`;
+that run has not been made.
+
+## Linux installation test after 528f7e7 (Linux, not Windows)
+`python -m pytest -q tests/linux_install.py` (opt-in) ended 3 passed in
+18.80 s on Ubuntu 24.04 with CPython 3.14.6, and again on the final tree after the full run (3 passed in 18.06 s). The three cases: the launcher's
+exit code is passed on, a missing or too old Python is explained and nothing
+is started, and a clean installation (copy of the project in an empty
+folder, `start.sh`, a new virtual environment, the pinned requirements, the
+dashboard opened in Chromium, the database checked). The installed Chromium
+that Playwright already had was reused; the browser download itself was not
+exercised (set SCRAPEDESK_FRESH_BROWSER=1 to do so). Not run: macOS, other
+Linux distributions, and any Windows installation after 78b1043.
 
 ## Data file importer integration after 8f4133e (Linux, not Windows)
 Ubuntu, CPython 3.14.6, SQLite 3.53.1, pytest 9.1.1, Playwright 1.63.0

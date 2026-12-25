@@ -123,6 +123,17 @@ def test_robots_txt_is_fetched_over_a_verified_connection_too(authority):
 
 # ---------------------------------------------------------------- the computer's own proxy settings are not used
 
+def test_probe_uses_disposable_certificate_cache(authority):
+    site = secure_site(authority.issue(NAME))
+    try:
+        result = probe({"start_url": site.url + "/list"}, allow=[site.allow], dns=DNS,
+                       env={"CA_BUNDLE": str(authority.pem)})
+        assert result["page"] is not None
+        assert (config.DATA_DIR / "tls" / "ca-bundle.pem").is_file()
+    finally:
+        site.stop()
+
+
 def test_the_computers_proxy_settings_are_not_used(authority):
     """Scrapy would send requests through HTTPS_PROXY / HTTP_PROXY if they were set. The guard cannot vouch for a
     proxy nobody chose for ScrapeDesk, so only PROXY_URL (from .env) counts."""

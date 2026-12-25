@@ -6,6 +6,7 @@ const view = document.getElementById('view');
 let meta = { ai_enabled: false, proxy_configured: false };
 let pageId = 0;          // goes up on every navigation so old refresh loops stop
 let quickStartUrl = '';  // address typed on the overview page
+let quickStartFile = null;  // an uploaded file chosen on the Data imports page
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -116,6 +117,12 @@ function refreshLater(id, delay, action) {
     if (id !== pageId) return;
     try { await action(); } catch (error) { toast(error.message, 'error'); }
   }, delay);
+}
+
+// From the Data imports page: open New scraper with this uploaded file already chosen.
+function startWithFile(record) {
+  quickStartFile = { id: record.id, name: record.name };
+  location.hash = '#/new';
 }
 
 async function startRun(scraperId) {
@@ -351,7 +358,7 @@ const newDraft = () => ({
   workflow: [], workflow_authorized: false,
   profile_id: null,
   item_selector: '', fields: [{ name: 'title', selector: '', type: 'text', attribute: '' }],
-  next_selector: '', next_button_selector: '', html_page_param: '', load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
+  next_selector: '', next_button_selector: '', html_page_param: '', html_page_step: 1, load_more_selector: '', max_pages: 5, max_items: 1000, delay: 1,
   max_runtime_seconds: 0, schedule_minutes: 0, key_field: '', detail_link_selector: '', detail_fields: [], detail_depth: 0,
   detail_next_selector: '', detail_origins: '', max_detail_pages: 0,
   api_source: 'response', api_headers: {}, api_params: {}, api_item_path: '', api_usd_per_1000: null,
@@ -756,6 +763,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
       controls.name.value = draft.name;
       controls.load_more_selector.value = loadMore;
       controls.html_page_param.value = draft.html_page_param = '';
+      controls.html_page_step.value = draft.html_page_step = 1;
       controls.next_selector.value = '';
       controls.next_button_selector.value = draft.next_button_selector = '';
       controls.scroll_times.value = draft.scroll_times = 0;
@@ -1195,6 +1203,11 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   const loadMore = labeled('“Load more” button selector', input('load_more_selector', { class: 'mono', placeholder: 'button.load-more' }), 'Clicked until it disappears or the page limit is reached');
   const pageParameter = labeled('Page number parameter', input('html_page_param', { class: 'mono', maxlength: 60, placeholder: 'e.g. page' }),
     'For ?page=2 enter page. Starts at 1 unless the address gives a number. Leave blank to follow links.');
+  const paramStep = labeled('Page parameter step', input('html_page_step', { type: 'number', min: 1, max: 10000 }),
+    '1 for page numbers (page=2, 3). For an offset such as offset=20, 40, enter how many records one page holds.');
+  controls.html_page_step.addEventListener('change', () => {
+    if (!(draft.html_page_step >= 1)) controls.html_page_step.value = draft.html_page_step = 1;
+  });
   const nextButton = labeled('JavaScript Next button', input('next_button_selector', { class: 'mono', placeholder: 'button.next' }),
     'For a button that replaces the results in place. Verify the selector before running.');
   function showModeOptions() {
@@ -1203,7 +1216,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     workflow.panel.hidden = draft.mode !== 'browser';
     browserSettings.hidden = !['auto', 'browser'].includes(draft.mode);
     nextButton.hidden = draft.mode !== 'browser';
-    pageParameter.hidden = draft.mode === 'api' || isFile;
+    pageParameter.hidden = paramStep.hidden = draft.mode === 'api' || isFile;
     loadMore.hidden = draft.mode !== 'browser';
     htmlFieldsSection.hidden = draft.mode === 'api' || isFile;
     pickColumn.hidden = draft.mode === 'api' || isFile;
@@ -1288,7 +1301,7 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
         labeled('Repeat', schedule, 'Runs only while ScrapeDesk is open'), dateBox, intervalBox,
         labeled('Compare runs by', keySelect, 'The column that identifies one item'),
         nextBox,
-        pageParameter, loadMore, nextButton),
+        pageParameter, paramStep, loadMore, nextButton),
       h('div', { class: 'actions' }, saveRunButton, saveButton)));
 
   controls.start_url.addEventListener('input', workflow.invalidate);
@@ -1300,7 +1313,13 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
   if (entry === 'workflow') {
     view.querySelector('h1').textContent = 'Workflow builder';
     workflow.panel.open = true;
-    controls.start_url.focus();
+    const map = workflowMap(draft, controls, workflow);
+    pageStep.before(map.node);
+    // typing, ticking and the buttons that add, remove or move steps all change the draft: look again after each,
+    for (const section of [pageStep, dataStep, runStep]) {
+      for (const type of ['input', 'change', 'click']) section.addEventListener(type, () => map.refresh());  // bubbles after the control has changed the draft
+    }
+    controls.start_url.focus({ preventScroll: true });  // the page opens on the map, not scrolled down to the address box
   }
   if (entry === 'visual') {
     view.querySelector('h1').textContent = 'Visual selector';
@@ -1322,19 +1341,24 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     body(pageStep).append(h('div', { class: 'actions' },
       h('a', { href: '#/connectors', text: 'Start from an API connector' }),
       action('Choose fields', () => {
+        if (draft.mode === 'file') {  // a file may have no address: it is the chosen or uploaded file that counts
+          if (!draft.file_id && !draft.start_url) return toast(fileBuilder.ready(), 'error');
+          if (!fileBuilder.hasAnswer()) return toast('Press “Look at the file” first, so you can see what is in it.', 'error');
+          return showStage(1);
+        }
         if (!draft.start_url) return controls.start_url.focus();
         if (findButton.disabled || aiButton.disabled) return toast('Wait for analysis to finish.', 'error');
         showStage(1);
       })));
     const paging = h('div', { class: 'step-body' }, h('h3', { text: 'Pagination' }),
-      h('div', { class: 'grid' }, controls.next_selector.closest('label'), pageParameter, loadMore, nextButton));
+      h('div', { class: 'grid' }, controls.next_selector.closest('label'), pageParameter, paramStep, loadMore, nextButton));
     testButton.before(paging);
     const review = h('p', { class: 'hint', role: 'status' });
     body(dataStep).append(review, h('div', { class: 'actions' },
       action('Back to source', () => showStage(0)),
       action('Review limits', () => {
         if (testButton.disabled || verified !== JSON.stringify(draft)) {
-          review.textContent = 'Use Test on first page and check that your current settings return rows.';
+          review.textContent = `Use ${testButton.textContent} and check that your current settings return rows.`;
           testButton.focus();
           return;
         }
@@ -1345,11 +1369,12 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     saveRunButton.before(action('Back to fields', () => showStage(1)));
     body(runStep).append(h('p', { class: 'hint', text: 'Save and run opens the live monitor. When the run finishes, use Clean or download selected rows from Data.' }));
     function showStage(index) {
-      paging.hidden = draft.mode === 'api';
+      paging.hidden = draft.mode === 'api' || draft.mode === 'file';
       if (index === 1 && draft.mode === 'api') apiFieldsSection.querySelector('details').open = true;
       if (index === 2) {
-        const fields = draft.mode === 'api' ? draft.api_fields : draft.fields;
-        recap.textContent = (ENGINE_LABELS[draft.mode] || 'Smart') + ' · ' + fields.map(f => f.name).join(', ');
+        const names = draft.mode === 'file' ? fileBuilder.keptNames()
+          : (draft.mode === 'api' ? draft.api_fields : draft.fields).map(f => f.name);
+        recap.textContent = (ENGINE_LABELS[draft.mode] || 'Smart') + ' · ' + names.join(', ');
       }
       review.textContent = '';
       stages.forEach((section, i) => {
@@ -1369,6 +1394,14 @@ async function builderPage(id, scraperId, duplicate = false, entry = '') {
     controls.start_url.value = quickStartUrl;
     quickStartUrl = '';
     findData();
+  }
+  if (!scraperId && !entry && quickStartFile) {
+    const chosen = quickStartFile;
+    quickStartFile = null;
+    draft.mode = 'file';
+    controls.mode_file.checked = true;
+    showModeOptions();
+    fileBuilder.chooseUploadedFile(chosen.id, chosen.name).catch(error => toast(error.message, 'error'));
   }
 }
 
@@ -1457,6 +1490,10 @@ async function runPage(id, runId, initialTab = 'data') {
           ? fact('File', h('span', { dir: 'auto', text: (run.source_label ?? '').replace(/^Uploaded file: /, '') || 'An uploaded file' }))
           : fact(run.config.mode === 'file' ? 'File' : 'Page', h('a', { href: run.config.start_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open' }))),
       isActive(run.status) && h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Scraping' }),
+      run.screenshot_at && h('section', { class: 'sheet browser-view' }, h('h2', { text: 'Browser view' }),
+        h('p', { class: 'hint', text: `The page as the browser last saw it, at ${when(run.screenshot_at)}. It stays on this computer and is deleted with the scraper.` }),
+        h('img', { src: `/api/runs/${runId}/screenshot?at=${encodeURIComponent(run.screenshot_at)}`, loading: 'lazy',
+          alt: 'The page the browser last loaded for this run, as a picture' })),
       run.recent?.length && h('section', { class: 'sheet' }, h('h2', { text: 'Latest rows' }),
         dataTable(Object.keys(run.recent[0]), run.recent, [])),
       run.diagnosis && h('section', { class: 'sheet' }, h('h2', { text: run.diagnosis[0] }),
@@ -1657,6 +1694,7 @@ const ROUTES = [
   [/^#\/new$/, 'new', builderPage],
   [/^#\/guided$/, 'guided', id => builderPage(id, null, false, 'guided')],
   [/^#\/connectors$/, 'connectors', connectorsPage],
+  [/^#\/imports$/, 'imports', importsPage],
   [/^#\/edit\/(\d+)$/, 'scrapers', builderPage],
   [/^#\/copy\/(\d+)$/, 'scrapers', (id, source) => builderPage(id, source, true)],
   [/^#\/runs$/, 'runs', runsPage],

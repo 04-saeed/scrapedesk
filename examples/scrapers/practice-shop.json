@@ -1,0 +1,33 @@
+{
+  "_example": {
+    "title": "Practice shop, three pages (Fast mode)",
+    "teaches": "Fast (HTTP) mode: one item selector, three columns, and the Next link followed for three pages.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": 3,
+      "rows": 18
+    }
+  },
+  "name": "Example: practice shop",
+  "start_url": "{BASE}/demo/shop",
+  "mode": "http",
+  "item_selector": "article.product-card",
+  "fields": [
+    {
+      "name": "title",
+      "selector": "h3"
+    },
+    {
+      "name": "link",
+      "selector": "h3 > a",
+      "type": "link"
+    },
+    {
+      "name": "price",
+      "selector": "p.price"
+    }
+  ],
+  "max_pages": 5,
+  "delay": 0
+}

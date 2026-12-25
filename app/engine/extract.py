@@ -199,8 +199,12 @@ PAGE_PARAM_RE = re.compile(r"[?&](page|p|pg|pagenum|page_number)=(\d+)", re.I)
 TRAILING_NUM_RE = re.compile(r"/(\d+)/?$")
 
 
-def increment_page(url: str, name: str) -> str:
-    """Increment one query value without re-encoding filters or changing the host."""
+def increment_page(url: str, name: str, step: int = 1) -> str:
+    """Move one query value on to the next page without re-encoding filters or changing the host.
+
+    Step 1 means the value is a page number: an address without it is page 1, so the next page is 2.
+    A larger step means the value is an offset that grows by that many records each time: an address without it
+    starts at offset 0, so the next page starts at `step`."""
     parts = urlsplit(url)
     fields = parts.query.split("&") if parts.query else []
     found = False
@@ -211,10 +215,10 @@ def increment_page(url: str, name: str) -> str:
         number = unquote_plus(value)
         if found or not re.fullmatch(r"[0-9]{1,12}", number):
             raise ValueError("Use a single page parameter with a whole number of up to 12 digits")
-        fields[index] = f"{key}={int(number) + 1}"
+        fields[index] = f"{key}={int(number) + step}"
         found = True
     if not found:
-        fields.append(f"{name}=2")
+        fields.append(f"{name}={step if step > 1 else 2}")
     return parts._replace(query="&".join(fields), fragment="").geturl()
 
 

@@ -94,3 +94,32 @@ def test_local_advice_in_browser(server):
             assert not any("/api/ai-suggest" in url for url in outbound)
         finally:
             browser.close()
+
+
+MENU_PAGE = """<html><body><header><nav><ul><li><a href="/a">Home</a></li><li><a href="/b">Shop</a></li>
+<li><a href="/c">About</a></li><li><a href="/d">Contact</a></li></ul></nav></header><main><h1>Welcome</h1><p>Hello.</p></main>
+<footer><a href="/privacy">Privacy</a></footer></body></html>"""
+LIST_PAGE = """<html><body><nav><a href="/a">Home</a><a href="/b">Shop</a><a href="/c">About</a></nav><main>
+<ul><li><a href="/1">One</a></li><li><a href="/2">Two</a></li><li><a href="/3">Three</a></li></ul></main></body></html>"""
+BARE_PAGE = "<html><body><main><h1>Welcome</h1><p>Nothing to list here.</p></main></body></html>"
+
+
+@pytest.mark.parametrize("html, said", [
+    (MENU_PAGE, "navigation menu"),
+    (BARE_PAGE, "No repeated records found"),
+    ("<html><body><footer><a href='/a'>A</a><a href='/b'>B</a></footer></body></html>", "No repeated records found"),
+])
+def test_a_page_without_records_says_whether_it_is_only_a_menu(html, said):
+    answer = assistant.advise({"suggestions": []}, "names", {"url": "https://example.test/", "html": html}, "http")
+    assert answer["suggestions"] == [] and said in answer["advice"][0], answer["advice"]
+    assert answer["advice"][0].endswith(".")
+
+
+def test_a_page_with_links_outside_the_menu_is_not_called_a_menu():
+    from app.engine import detect
+    assert detect.menu_only(MENU_PAGE) and not detect.menu_only(LIST_PAGE) and not detect.menu_only(BARE_PAGE)
+
+
+def test_an_api_answer_is_never_called_a_menu():
+    answer = assistant.advise({"suggestions": []}, "names", {"url": "https://example.test/", "html": MENU_PAGE}, "api")
+    assert "navigation menu" not in answer["advice"][0]

@@ -11,7 +11,9 @@
    dependencies and Chromium. Allow the console to remain open.
 4. Open the loopback address printed by the launcher. The default port is
    8000. If busy, check the actual port in `data/port.txt` under the default
-   data directory. Keep the host set to 127.0.0.1.
+   data directory. Keep the host set to 127.0.0.1. ScrapeDesk will not start
+   when HOST names any other address, because the dashboard has no login
+   (see [security](SECURITY.md)).
 5. Try the [local preview](API_DOCUMENTATION.md). Expect six shop titles
    on the first page. No account, paid service or external source is needed.
 6. Stop with Ctrl+C in the console. Closing a browser tab alone leaves
@@ -28,6 +30,17 @@ credential store, and directs the automatic browser launch to headless
 Chromium. It verifies the dashboard, metadata endpoint and database
 integrity. It does not exercise the Windows default browser association.
 
+## Rehearse a clean Linux installation
+
+From a development checkout run `python -m pytest -q tests/linux_install.py`.
+It copies the application into a temporary folder, runs `bash start.sh`
+there, installs the pinned requirements into a new `.venv`, starts the
+dashboard, opens it in Chromium, reads `/api/meta` and checks the database.
+It also checks that the exit code is passed on and that an old or missing
+Python is explained. By default it reuses the Chromium that Playwright
+already has on the machine. Set `SCRAPEDESK_FRESH_BROWSER=1` to make it
+download a private copy instead.
+
 ## If setup fails
 
 Check `data/logs/setup.log` privately. If Python is missing, restart the
@@ -35,6 +48,9 @@ terminal after installing it. For missing Chromium run
 `.venv\Scripts\python.exe -m playwright install chromium`. If a network
 requires a private certificate authority, consult the administrator before
 configuring CA_BUNDLE. Leave certificate verification enabled.
+
+If the console says "ScrapeDesk will not start with HOST=...", remove the
+HOST line from `.env` or set it to 127.0.0.1. No database was created and no server was started.
 
 For manual setup see [README](README.md). Keep the project in a writable
 private folder and exclude local data and settings from version control.
@@ -52,7 +68,10 @@ interpreter and invokes launch.py. Manual installation uses
 dependencies through the operating system's approved package process.
 Visible login needs a graphical desktop. If the OS credential service
 is unavailable, review SECRET_STORE and folder permissions before use.
-These platform instructions have not been validated on Linux or macOS.
+The Linux steps were run once in a clean folder on Ubuntu 24.04 with Python
+3.14.6 (`tests/linux_install.py`; it reused the Chromium that was already
+installed, so the Chromium download itself was not exercised). Other Linux
+systems and macOS have not been tried.
 
 ## Dependencies, backup and restore
 
@@ -69,6 +88,10 @@ checkout. The original migration does not create a plaintext backup.
 Before first launch on existing data, make a private, access-controlled
 snapshot using [SQLite backup guidance](DATABASE_SCHEMA.md). Legacy
 snapshots can contain readable keys. Keep them encrypted at rest.
+
+A backup of the database is not a backup of the whole data folder. Uploaded data files are in `data/uploads` and the
+latest Browser view picture of each run is in `data/screens`; both are plain files (the pictures show whatever the
+page showed, so keep them as private as the database). Copy the folder while ScrapeDesk is stopped if you want those too.
 
 To rehearse restoration, stop all instances, preserve the current folder
 and restore the selected snapshot into a fresh private folder under the

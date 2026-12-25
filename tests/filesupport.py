@@ -18,6 +18,9 @@ def make_odd_zip(path: Path, entries: list) -> Path:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data, *options in entries:
             info = zipfile.ZipInfo(name)
+            # Windows normalizes backslashes when constructing ZipInfo. Write
+            # the actual adversarial name so the reader sees identical test bytes.
+            info.filename = name
             info.compress_type = zipfile.ZIP_DEFLATED
             if options and options[0] == "symlink":
                 info.external_attr = (0o120777 << 16)
@@ -199,7 +202,17 @@ def scanned_pdf(path, pages, language_font=SAMPLE_FONT, size=44, right_to_left=F
     """A PDF whose pages are pictures of text (no text layer), like a scan."""
     from PIL import Image, ImageDraw, ImageFont
 
-    font = ImageFont.truetype(language_font, size)
+    try:
+        font = ImageFont.truetype(language_font, size)
+    except OSError:
+        if language_font != SAMPLE_FONT:
+            raise
+        try:
+            font = ImageFont.truetype("arial.ttf", size)
+        except OSError:
+            if right_to_left:
+                raise
+            font = ImageFont.load_default(size=size)
     images = []
     for lines in pages:
         picture = Image.new("RGB", (1700, 2200), "white")

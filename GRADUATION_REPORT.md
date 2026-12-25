@@ -24,7 +24,7 @@ operator's responsibility.
 | Support repeat analysis | Schedule once, compare completed snapshots and filter by price |
 | Prepare data without losing provenance | Clean, map, suppress and export. Open the original run again |
 | Respect access boundaries | Demonstrate controlled denials, rate limits and cross-origin credential checks |
-| Import licensed files | Outstanding until the file work is recovered and tested |
+| Import data files you are allowed to use | Open Data imports, upload a practice CSV, Excel, JSON or ZIP file and compare the rows with the file. Hostile archives and XML are refused (test_files_safezip, test_files_xml). Tested on Linux; a Windows run is still to do |
 
 Non-functional goals include bounded network consumption, recoverability,
 local confidentiality, responsive interaction and operation without paid
@@ -138,7 +138,13 @@ Automated selectors and quality scores require human review.
 
 ## Remaining evaluation
 
-Priorities include verified recovery of file intake, comparison of CPU
-and memory across engines, clean installation tests and accessibility
-review. See [limitations](LIMITATIONS.md) and the [independent review guide](REVIEW_GUIDE.md)
-for the open checks. This report describes a development revision.
+The Windows evaluation now includes clean installation, data imports,
+crash recovery, browser workflows and public datasets. The [live results](LIVE_RESULTS.md)
+include government data and classifications from NYC Open Data with identifying fields
+excluded. The [test report](TEST_REPORT.md) separates Windows results from earlier
+Linux observations. Remaining evaluation includes screen-reader testing, macOS,
+and authorized external accounts. See
+[limitations](LIMITATIONS.md) and the [independent review guide](REVIEW_GUIDE.md)
+for the open checks, [test results](TEST_REPORT.md) for each figure and the
+[final report](FINAL_REPORT.md) for everything that is still open. This
+report describes a development revision.

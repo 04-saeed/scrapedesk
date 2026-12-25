@@ -14,7 +14,7 @@ from scrapy_playwright.page import PageMethod
 
 from app import config, db, netguard, processes, profiles, redact, tls, vault
 from app.engine.browsercap import check_session
-from app.engine import button_pages, details, guard, proxy, workflow
+from app.engine import button_pages, details, guard, proxy, snapshot, workflow
 from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
 
@@ -286,7 +286,14 @@ class ListingSpider(BaseSpider):
                 meta["detail_origin"] = netguard.parse_url(self.source.start_url).origin
                 meta["playwright_page_methods"].insert(0, PageMethod(check_session))
                 meta["playwright_page_methods"].append(PageMethod(check_session))
+            self.add_picture(meta)
         return scrapy.Request(url, callback=self.parse, errback=self.on_error, meta=meta)
+
+    def add_picture(self, meta: dict) -> None:
+        """Keep a picture of the loaded page for the live run screen (app/engine/snapshot.py). Not for a test of the
+        page, and never for a run that uses a saved sign-in session, whose pages show account data."""
+        if not self.fetch_only and not self.source.profile_id and self.outcome.run_id:
+            meta["playwright_page_methods"].append(PageMethod(snapshot.capture, self.outcome.run_id))
 
     def build_detail_request(self, url: str, listing_row: dict, listing_url: str, level=1) -> scrapy.Request:
         self.detail_count += 1
@@ -305,6 +312,7 @@ class ListingSpider(BaseSpider):
             })]
             if self.source.profile_id:
                 meta["playwright_page_methods"].append(PageMethod(check_session))
+            self.add_picture(meta)
         # Our visited set guards repeats. Scrapy silently dropping a duplicate
         # would lose the row reserved for this callback.
         return scrapy.Request(url, callback=self.parse_detail, errback=self.on_detail_error, meta=meta,
@@ -402,7 +410,7 @@ class ListingSpider(BaseSpider):
         if self.outcome.pages < self.source.max_pages and self.outcome.rows + self.pending_rows < self.source.max_items:
             if self.source.html_page_param:
                 try:
-                    next_url = increment_page(response.url, self.source.html_page_param)
+                    next_url = increment_page(response.url, self.source.html_page_param, self.source.html_page_step)
                 except ValueError as error:
                     self.outcome.error = str(error)
                     return

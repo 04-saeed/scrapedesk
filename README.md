@@ -8,7 +8,8 @@ Built with Scrapy, Playwright, FastAPI, SQLite and plain JavaScript.
 See the [user guide](USER_GUIDE.md), [installation instructions](INSTALLATION.md),
 [security review](SECURITY.md), [graduation report](GRADUATION_REPORT.md) and
 [independent review guide](REVIEW_GUIDE.md). This is a development build.
-Check [limitations](LIMITATIONS.md) and [test evidence](TEST_REPORT.md) before use.
+Check [limitations](LIMITATIONS.md), [test evidence](TEST_REPORT.md) and the
+[final report](FINAL_REPORT.md), which says what is not finished, before use.
 
 ## Start it
 
@@ -26,6 +27,8 @@ dashboard opens at <http://127.0.0.1:8000> (if another program uses that port, t
 one). Press `Ctrl+C` in the black window to stop it.
 
 If it does not start, everything the window showed is also in `data/logs/setup.log`.
+ScrapeDesk has no login, so it listens on this computer only. If `.env` sets `HOST` to any
+other address it stops and says why; see [security](SECURITY.md) before changing that.
 
 <details><summary>Manual setup</summary>
 
@@ -53,6 +56,20 @@ button.
 
 **Selectors.** If auto-detect misses something, right-click it in Chrome, choose *Inspect*,
 and write a CSS selector for it (for example `h2.title`). XPath works too.
+
+## What it looks like
+
+Pictures of the running dashboard, taken on Linux in Chromium with the built-in practice data
+(`scripts/make_screenshots.py`; on Windows the fonts and window borders may look a little different). More are in
+[USER_GUIDE.md](USER_GUIDE.md) and [DEMO_WORKFLOWS.md](DEMO_WORKFLOWS.md).
+
+![The Overview: totals, a chart of rows collected and the address box that starts everything](docs/screenshots/overview.png)
+
+![Find data on the practice shop: ScrapeDesk filled in the item selector and six columns itself](docs/screenshots/find-data.png)
+
+![A Browser mode run with its Browser view, the page as the browser last saw it](docs/screenshots/run-browser.png)
+
+![Business data: a finished run merged into a business list with the empty cells left empty](docs/screenshots/businesses.png)
 
 ## Smart Mode
 
@@ -134,6 +151,16 @@ without a real service. Their logins are public on purpose and only work here: A
 (`/demo/api/search`, a POST search) and user `demo` with password `demo-password`
 (`/demo/api/basic`). `/demo/api/nested` has awkward names, `/demo/embedded` hides its data in a
 script and `/demo/api/limited` answers "too many requests" on purpose.
+
+`/demo/shop-offset` is a shop that counts by position instead of page (`?offset=0`, `?offset=6`)
+with no Next link, for the page parameter step, and `/demo/places` lists businesses with every
+contact column, some of them missing, for the Businesses page.
+
+`examples/` holds eleven ready-made scrapers: eight for these practice pages and three for real public
+sources. `scripts/load_examples.py` saves them in a running ScrapeDesk (only on this computer,
+and it runs nothing). [DEMO_WORKFLOWS.md](DEMO_WORKFLOWS.md) is a fifteen-minute demonstration
+script built on them, with the numbers each scene should give; [examples/README.md](examples/README.md)
+describes the files.
 
 `/demo/data` is a practice open-data portal: permits as CSV, Excel, JSON, XML, ZIP and PDF, a
 scanned PDF, a file that needs a key, a page of download links and a few files that are broken
@@ -309,6 +336,10 @@ Next and Load More selectors empty. The first address counts as page 1
 unless it includes a number for that parameter. Other filters stay in
 the address. Set a page limit because the site may return an error after
 its last page. Leave the parameter blank for automatic link detection.
+
+If the address counts records instead (`?offset=20`, then `40`), enter the parameter name
+and set **Page parameter step** to the number of records on one page. The default, 1, means
+page numbers.
 
 ## Tests
 

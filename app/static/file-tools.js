@@ -353,6 +353,19 @@ function makeFileBuilder(ctx) {
     showSource();
   }
 
+  // From the Data imports page: start a new scraper with a file that was uploaded earlier.
+  async function chooseUploadedFile(fileId, name) {
+    state.source = 'upload';
+    resetReading();
+    Object.assign(draft, { file_id: fileId, start_url: '' });
+    urlInput.value = '';
+    for (const radio of sourceNode.querySelectorAll('input[name="file-source"]')) radio.checked = radio.value === 'upload';
+    showSource();
+    if (name && (!draft.name || draft.name.startsWith('Practice'))) { draft.name = name.replace(/\.[^.]+$/, ''); ctx.nameBox?.(draft.name); }
+    await refreshFiles();
+    await inspect();
+  }
+
   function languageSelect(ocr) {
     const languages = ocr.languages?.length ? ocr.languages : ['eng'];
     const select = h('select', { 'aria-label': 'Language of the scanned text' }, languages.map(code => h('option', { value: code, text: code })));
@@ -683,6 +696,6 @@ function makeFileBuilder(ctx) {
   renderMapping();
   return {
     sourceNode, answerNode, mappingNode, previewNode, loginSlot, keysSlot, inspect, test, ready, show, keptNames,
-    chooseWebAddress, hasAnswer: () => Boolean(state.answer),
+    chooseWebAddress, chooseUploadedFile, hasAnswer: () => Boolean(state.answer),
   };
 }

@@ -63,6 +63,8 @@ def test_unknown_rows_statuses_and_backwards_ranges_are_refused(copy):
 
 
 def test_a_milestone_cannot_be_completed_while_rows_are_open(copy):
+    # Whatever the real checklist says today, one open row must keep its milestone from being Completed.
+    tool.set_rows("2F-01", "In progress", "one row is still open")
     tool.set_milestone("2F", "Completed")
     with pytest.raises(tool.ChecklistError, match="2F is Completed"):
         tool.check()
@@ -73,8 +75,23 @@ def test_a_milestone_cannot_be_completed_while_rows_are_open(copy):
 def test_summary_and_next_describe_the_state(copy):
     assert "requirements:" in tool.summary() and "2E" in tool.summary()
     assert tool.next_up().startswith("Next: ")
+    # The real checklist changes as the project moves on, so this test builds the state it needs inside its own copy:
+    # every milestone is settled first, then one row of 2E and one row of 2F are opened.
+    _, milestones = tool.parse(tool.read())
+    for identifier in milestones:
+        tool.set_milestone(identifier, "Completed")
+    assert tool.next_up().startswith("Every milestone is")
+    tool.set_rows("2F-01", "In progress", "one row is still open")
     tool.set_milestone("2F", "In progress")
-    assert tool.next_up().startswith("Next: 2")
+    assert tool.next_up().startswith("Next: 2F (In progress), 1 of ")
+    assert "2F-01 [In progress]" in tool.next_up()
+    # Several unfinished milestones: the earlier one in plan order is named first ...
+    tool.set_rows("2E-01", "In progress", "one row is still open")
+    tool.set_milestone("2E", "In progress")
+    assert tool.next_up().startswith("Next: 2E (In progress)")
+    # ... and work that is already under way comes before a milestone that has not been started.
+    tool.set_milestone("2E", "Not started")
+    assert tool.next_up().startswith("Next: 2F (In progress)")
 
 
 def test_the_command_line_runs(copy, capsys):

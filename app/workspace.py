@@ -21,6 +21,23 @@ FIELDS = {
 }
 SCORES = ["contact_completeness", "data_quality"]
 
+# Column names for a file to import into a CRM. Business data only, and only fields the person collected: nothing is guessed.
+# "hubspot" uses the labels of HubSpot's default company properties
+# (https://knowledge.hubspot.com/properties/hubspot-crm-default-company-properties), which its import tool matches by label;
+# its import needs a Company name or a Company domain name. Industry and category are left out of it, because HubSpot accepts
+# only values from its own industry list. "Source URL" has no HubSpot property: its import screen offers to create one or skip it. Other CRMs (Salesforce, Zoho...) let you map columns in their import wizard: use
+# "generic" there. Neither profile claims that a CRM will accept every value without a check in its own import preview.
+CRM_PROFILES = {
+    "generic": [("business_name", "Company"), ("phone", "Phone"), ("email", "Email"), ("website", "Website"),
+                ("address", "Street"), ("city", "City"), ("state", "State"), ("zip_code", "Postal code"),
+                ("country", "Country"), ("industry", "Industry"), ("category", "Category"),
+                ("social_links", "Social links"), ("source_url", "Source URL"), ("scraped_at", "Collected at")],
+    "hubspot": [("business_name", "Company name"), ("website", "Website URL"), ("phone", "Phone number"),
+                ("address", "Street address"), ("city", "City"), ("state", "State/Region"),
+                ("zip_code", "Postal code"), ("country", "Country/Region"), ("source_url", "Source URL")],
+}
+CRM = Literal["generic", "hubspot"]
+
 
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -129,6 +146,17 @@ def prepare(connection, kind, request, runs):
             connection.execute("INSERT INTO merged VALUES (?)", (json.dumps(row, ensure_ascii=False),))
             stats["kept"] += 1
     return dict(stats)
+
+
+def crm_headers(profile: str) -> list[str]:
+    return [header for _, header in CRM_PROFILES[profile]]
+
+
+def crm_rows(rows, profile: str):
+    """The merged records under the CRM's own column names. Anything the profile has no column for is not exported."""
+    fields = CRM_PROFILES[profile]
+    for row in rows:
+        yield {header: row.get(field, "") for field, header in fields}
 
 
 def results(connection, limit=-1, offset=0):

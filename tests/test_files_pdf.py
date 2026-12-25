@@ -283,6 +283,7 @@ def test_a_missing_tesseract_is_explained(tmp_path, monkeypatch):
     assert caught.value.code == "ocr" and "TESSERACT_PATH" in caught.value.message
     status = pdffile.ocr_status()
     assert status["available"] is False and "TESSERACT_PATH" in status["reason"]
+    assert status["path"] == ""
 
 
 def test_tesseract_not_installed_at_all_is_explained(tmp_path, monkeypatch):

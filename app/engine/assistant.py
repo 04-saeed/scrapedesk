@@ -3,6 +3,7 @@
 import re
 
 from app.engine import details
+from app.engine.detect import menu_only
 from app.engine.extract import find_next_url
 
 GROUPS = {
@@ -110,7 +111,12 @@ def advise(answer, wanted, page, mode):
             steps.append("Follow the detected next-page link within the page limit.")
         steps.append("Test the columns before saving.")
     else:
-        steps.append("No fields remained after exclusions. Review the description." if excluded and had_records
-                     else "No repeated records found. Try a results page or an authorized API.")
+        if excluded and had_records:
+            steps.append("No fields remained after exclusions. Review the description.")
+        elif mode != "api" and menu_only(page["html"]):
+            steps.append("This page looks like a navigation menu or an index of links, not a list of records. "
+                         "Open the page that lists the items you want.")
+        else:
+            steps.append("No repeated records found. Try a results page or an authorized API.")
     answer["advice"] = steps
     return answer

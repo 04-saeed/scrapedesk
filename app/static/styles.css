@@ -349,3 +349,16 @@ body.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
 .guide-progress { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; padding: 0; list-style: none; }
 .guide-progress li { border-top: 3px solid var(--edge); padding-top: 8px; color: var(--ink-soft); font-size: .9rem; }
 .guide-progress [aria-current] { border-color: var(--signal); color: var(--signal-deep); font-weight: 600; }
+
+/* The latest picture of the page a Browser-mode run is reading */
+.browser-view img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line, #d0d5dd); border-radius: 6px; background: #fff; }
+
+.workflow-map { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.map-stage { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px;
+             background: var(--paper); border-inline-start: 3px solid var(--line); border-radius: 6px; }
+.map-stage[data-state=ready] { border-inline-start-color: var(--good); }
+.map-stage[data-state=missing] { border-inline-start-color: var(--warning); }
+.map-number { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--edge, var(--line)); font-weight: 600; }
+.map-body p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.map-state { margin-inline-start: 10px; font-size: .85rem; color: var(--muted, inherit); }
+@media (max-width: 640px) { .map-stage { grid-template-columns: 26px minmax(0, 1fr); } .map-stage .btn { grid-column: 2; justify-self: start; } }

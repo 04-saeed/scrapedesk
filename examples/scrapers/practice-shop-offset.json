@@ -1,0 +1,35 @@
+{
+  "_example": {
+    "title": "Practice shop that counts by position (page parameter step)",
+    "teaches": "A listing with no Next link, paged by an offset: the parameter is offset and each page holds 6 records.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": 3,
+      "rows": 18
+    }
+  },
+  "name": "Example: shop paged by offset",
+  "start_url": "{BASE}/demo/shop-offset",
+  "mode": "http",
+  "item_selector": "article.product-card",
+  "fields": [
+    {
+      "name": "title",
+      "selector": "h3"
+    },
+    {
+      "name": "link",
+      "selector": "h3 > a",
+      "type": "link"
+    },
+    {
+      "name": "price",
+      "selector": "p.price"
+    }
+  ],
+  "html_page_param": "offset",
+  "html_page_step": 6,
+  "max_pages": 3,
+  "delay": 0
+}

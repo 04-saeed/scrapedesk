@@ -36,6 +36,21 @@ class WorkflowError(Exception):
     pass
 
 
+async def settle(page, timeout_ms):
+    """Wait, for a short and bounded time, until the page has stopped loading and has stopped growing."""
+    try:
+        await page.wait_for_load_state("networkidle", timeout=min(timeout_ms, 5000))
+    except Error:  # a page that never goes quiet (polling, a live feed) is not an error
+        pass
+    previous = None
+    for _ in range(8):
+        size = await page.evaluate("document.body ? document.body.getElementsByTagName('*').length : 0")
+        if size == previous:
+            return
+        previous = size
+        await asyncio.sleep(0.25)
+
+
 async def apply(page, step):
     timeout = 1000 * min(step.seconds, config.REQUEST_TIMEOUT)
     if step.action == "wait_page":
@@ -45,7 +60,9 @@ async def apply(page, step):
         await asyncio.sleep(step.seconds)
         return
     if step.action == "scroll":
+        await settle(page, timeout)  # a list that is still being drawn has no bottom to scroll to yet
         await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        await settle(page, timeout)  # and what the scroll loads has to be there before the next step or the extraction
         return
     target = page.locator("css=" + step.selector)
     await target.wait_for(state="visible", timeout=timeout)

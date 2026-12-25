@@ -71,3 +71,39 @@ def test_worker_stats_and_browser(server):
             expect(page.get_by_text("HTTP successes", exact=True)).to_be_visible()
         finally:
             browser.close()
+
+
+def test_the_live_screen_follows_a_run_that_is_still_running(server):
+    """Watch a real run while it works: the numbers move, the latest rows appear, the log fills, and Stop ends it."""
+    settings = {"start_url": server.url + "/demo/shop", "item_selector": "article.product-card",
+                "fields": [{"name": "title", "selector": "h3"}], "delay": 3, "max_pages": 3}
+    scraper = server.client.post("/api/scrapers", json=settings).json()["id"]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        run = server.client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
+        path = f"/api/runs/{run}"
+        try:
+            page.set_default_timeout(15000)
+            page.goto(server.url + f"/#/run/{run}")
+            fact = lambda name: page.locator("dl.facts > div").filter(has=page.get_by_text(name, exact=True)).locator("dd")  # noqa: E731
+            # Playwright assertions have their own timeout independent of the page.
+            expect(fact("Status")).to_contain_text("Running", timeout=15000)
+            expect(fact("Rows")).to_have_text("6", timeout=15000)
+            expect(fact("Pages")).to_have_text("1")
+            expect(fact("Engine")).to_be_visible()
+            expect(fact("Stage")).to_be_visible()
+            expect(fact("HTTP successes")).to_be_visible()
+            expect(fact("Received")).to_be_visible()
+            expect(fact("Requests/sec")).to_be_visible()
+            expect(fact("Took")).to_contain_text(" s")      # the elapsed time, counting up while the run works
+            expect(page.get_by_role("heading", name="Latest rows")).to_be_visible()
+            expect(fact("Rows")).to_have_text("12", timeout=15000)  # second page without a reload
+            expect(fact("Pages")).to_have_text("2")
+            expect(fact("Time to page limit")).to_contain_text("≈")
+            assert server.client.get(path).json()["status"] == "running"
+            page.get_by_role("tab", name="Log").click()
+            expect(page.get_by_role("tabpanel")).to_contain_text("Spider opened")  # the run's own log, as it is written
+        finally:
+            browser.close()
+            server.client.post(path + "/stop")

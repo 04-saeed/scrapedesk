@@ -12,10 +12,29 @@ HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))
 # Host names the server answers to. Protects a local app against DNS rebinding.
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
+# The dashboard has no login, so it only listens on this computer unless this is set to 1 on purpose.
+ALLOW_REMOTE = os.getenv("SCRAPEDESK_ALLOW_REMOTE", "") == "1"
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+
+def bind_check(host=None, allow_remote=None):
+    """(may start, message): the dashboard has no accounts, so a start that would put it on a network is refused."""
+    host = HOST if host is None else host
+    allow_remote = ALLOW_REMOTE if allow_remote is None else allow_remote
+    if host.strip().lower() in LOOPBACK_HOSTS:
+        return True, ""
+    if allow_remote:
+        return True, (f"WARNING: ScrapeDesk is listening on {host or 'every address'} because SCRAPEDESK_ALLOW_REMOTE=1. "
+                      "It has no login: anyone who can reach this port can read your data and start scrapers. "
+                      "Put your own authentication and HTTPS in front of it, or set HOST back to 127.0.0.1.")
+    return False, (f"ScrapeDesk will not start with HOST={host or '(empty)'}. The dashboard has no login, so it only "
+                   "listens on this computer (127.0.0.1). Remove HOST from the .env file, or set it to 127.0.0.1. "
+                   "To expose it on purpose, read SECURITY.md and set SCRAPEDESK_ALLOW_REMOTE=1.")
 
 DATA_DIR = Path(os.getenv("DATA_DIR") or ROOT / "data")
 DB_PATH = DATA_DIR / "scrapedesk.db"
 LOG_DIR = DATA_DIR / "logs"
+SCREEN_DIR = DATA_DIR / "screens"  # the latest browser picture of each Browser-mode run (app/engine/snapshot.py)
 UPLOAD_DIR = DATA_DIR / "uploads"  # files the person uploaded (kept until they delete them)
 CACHE_DIR = DATA_DIR / "cache"  # downloads kept for a short time while a file is being previewed
 TEMP_DIR = DATA_DIR / "tmp"  # working space of imports; emptied at start-up

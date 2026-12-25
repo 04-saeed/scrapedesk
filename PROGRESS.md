@@ -1,5 +1,96 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 7 final isolation verification
+tests/conftest.py and tests/test_tls.py now isolate child interpreter
+certificate caches and screenshots. Restored the original generated TLS
+cache from the private backup. All 26 original files matched after the
+full rerun. 1,896 passed, 13 skipped. This supersedes prior test counts.
+Next steps require authorized login access or external verification
+as described in FINAL_REPORT.md. No tags, publication or merge.
+
+## Phase 7 verification checkpoint for recovered Windows build
+Final offline suite passed 1,896 checks with 13 documented skips.
+Final clean installation passed both checks in 85.88 s.
+Public checks had 17 passes, one Overpass restriction and one NASA
+service failure. See LIVE_RESULTS.md, TEST_REPORT.md, SECURITY.md,
+CHECKLIST.md, FINAL_REPORT.md, LIMITATIONS.md and GRADUATION_REPORT.md.
+The phase notes below are historical. Next verify permitted manual
+sign-in with an authorized test account, then assess remaining external
+and accessibility checks. No release authorization or tag.
+
+## Phase 7 Windows integration and review after 528f7e7
+Recovered all 95 verified manifest files at the exact clean base. Private
+backup and SQLite integrity checks succeeded. Added tests/live_datasets.py
+and LIVE_RESULTS.md. Reviewed startup, file imports, access checks and
+browser pictures. Updated app/files, app/netguard.py, app/main.py, run.py
+and regression tests. The initial six Windows failures were addressed.
+219 targeted passes, seven skips. G2 through G9 results in TEST_REPORT.md.
+Next run final regression and reconcile CHECKLIST.md and FINAL_REPORT.md.
+Optional external providers and live sign-in still lack authorization or accounts.
+
+## Phase 7 finishing work after 528f7e7
+What this step added, all of it local on feature/scrapedesk-v2 (nothing
+pushed, merged or tagged):
+
+- Browser view. A Browser-mode run keeps one small picture of the page the
+  browser last loaded (data/screens, one file per run, never taken for a
+  run that uses a saved sign-in session) and the run page shows it. New:
+  app/engine/snapshot.py, GET /api/runs/{id}/screenshot.
+- A step for the page counter (html_page_step): a listing that counts by
+  position (`offset=0`, `offset=6`, ...) can be followed like one that counts
+  pages. /demo/shop-offset is the practice page for it.
+- Workflow map on the workflow builder page, and a fix found by taking its
+  picture: the page opened scrolled past the map because the address box
+  grabbed the focus with a scroll. test_workflow_map covers it and fails
+  without the fix.
+- Find data and the assistant say when a page is only a menu of links to other
+  pages; the Businesses page exports for a customer system (generic and
+  HubSpot columns); failures of a Data file run get their own guidance;
+  session states have plain labels and a legend; the practice site has
+  /demo/places.
+- Data imports page (app/static/imports.js).
+- run.py refuses to start on a network address unless SCRAPEDESK_ALLOW_REMOTE=1
+  (the dashboard has no login); venv/ is ignored by Git; a test scans the
+  repository for secrets.
+- examples/scrapers: eleven saved configurations (eight on the practice site,
+  three on real public sources), scripts/load_examples.py, examples/README.md.
+- DEMO_WORKFLOWS.md, a ten-scene demonstration script with the numbers each
+  scene should show, ten pictures in docs/screenshots and the tool that takes
+  them (scripts/make_screenshots.py, a throw-away copy of the app with its
+  own data folder). The numbers in the script, the examples and the picture
+  files are tested.
+- ARCHITECTURE.md was out of date and is rewritten from the modules; a test
+  fails when an app module is missing from it. A second test fails when
+  CHECKLIST.md cites a section that does not exist, and FINAL_REPORT.md (the
+  delivery report; it says the project is not complete) has a test that
+  keeps its checklist counts equal to CHECKLIST.md.
+- tests/linux_install.py, the Linux counterpart of the Windows install test.
+- tests/benchmark_workflows.py::test_data_file_imports (CSV, JSON, Excel).
+
+Tests: one full run on the tree before the last document edits, 1,898
+collected (1,605 at 528f7e7), 1,894 passed, 2 skipped (they need a Git
+checkout), 2 failed in 21 min 52 s; both failures were tests, were fixed and
+their files passed again. Evidence is in TEST_REPORT.md (sections 'Final
+Linux regression of the 2.0 tree after 528f7e7', 'Phase 7C data file import
+benchmark (Linux)' and 'Linux installation test after 528f7e7'). Everything
+ran on Linux with CPython 3.14.6. Not run: Windows or the project .venv, any real website
+(including the three real-source examples), real Tesseract OCR, macOS,
+Docker (not provided), scripts/check_advisories.py.
+
+Resume here. 1. `git status -sb`: only the two files that differ in line
+endings only (scripts/check_advisories.py, tests/test_spider.py) may be
+modified besides this step's files; never commit those two. 2. On the PC run
+PC_TEST_GUIDE.md section G (G1 whole suite, G3 clean install, G4 advisory
+check, G6 public sources, G8 examples, G9 pictures) with .venv\Scripts\python.exe.
+3. Still open and needing you: provider connectors (5D-07 to 5D-11, paid or
+account-bound, not built), the independent review (7G-10), the release tag
+and any push (7H-15), real-site cases (7B rows marked Not started),
+Windows repeats of the install and recovery tests (7F-17, 7C-10). Open and
+decided against for now: SOCKS (5C-06, it would need its own address-pinning
+review), Docker (7F-11, no container runtime to test it). CHECKLIST.md is
+current: `python scripts/checklist.py next` lists what remains, and
+FINAL_REPORT.md says what is open and why.
+
 ## Phase 2F data files integrated after 8f4133e
 The milestone 2F importer was not in this repository: no branch, stash
 or reflog entry held it, only uncommitted files of the earlier cloud

@@ -555,7 +555,8 @@ def _stream(response: httpx.Response, limit: int, setting: str, deadline: float,
 
 def _fetch(url: str, *, headers: dict[str, str] | None, limit: int, setting: str, max_redirects: int | None,
            timeout: float | None, policy: Policy | None, sensitive: Iterable[str],
-           sink: Callable[[bytes], None], max_seconds: float = 600) -> FetchResult:
+           sink: Callable[[bytes], None], max_seconds: float = 600,
+           check_redirect: Callable[[str], None] | None = None) -> FetchResult:
     policy = policy or current_policy()
     max_redirects = config.MAX_REDIRECTS if max_redirects is None else max_redirects
     timeout = timeout or config.REQUEST_TIMEOUT
@@ -571,6 +572,8 @@ def _fetch(url: str, *, headers: dict[str, str] | None, limit: int, setting: str
     with httpx.Client(trust_env=False, follow_redirects=False, timeout=timeout, verify=trusted) as client:
         for _ in range(max_redirects + 1):
             target = check_url(current, policy)  # every hop is checked, redirects included
+            if redirects and check_redirect is not None:
+                check_redirect(current)
             first_origin = first_origin or target.origin
             addresses = vet(target.host, target.port, resolve(target.host, target.port), policy)
             send = {name: value for name, value in base.items()
@@ -621,7 +624,8 @@ def guarded_get(url: str, *, headers: dict[str, str] | None = None, max_bytes: i
 
 def guarded_download(url: str, destination: Path, *, headers: dict[str, str] | None = None,
                      max_bytes: int | None = None, max_redirects: int | None = None, timeout: float | None = None,
-                     policy: Policy | None = None, sensitive_headers: Iterable[str] = ()) -> FetchResult:
+                     policy: Policy | None = None, sensitive_headers: Iterable[str] = (),
+                     check_redirect: Callable[[str], None] | None = None) -> FetchResult:
     """Like guarded_get, but streams the body into a file (never holding it all in memory) and
     allows a larger size (default MAX_DOWNLOAD_MB). A partial file is removed if the download
     fails, goes over the limit, or the server answers with an error."""
@@ -631,7 +635,7 @@ def guarded_download(url: str, destination: Path, *, headers: dict[str, str] | N
         with open(partial, "wb") as handle:
             result = _fetch(url, headers=headers, limit=max_bytes or config.MAX_DOWNLOAD_BYTES,
                             setting="MAX_DOWNLOAD_MB", max_redirects=max_redirects, timeout=timeout,
-                            policy=policy, sensitive=sensitive_headers, sink=handle.write)
+                            policy=policy, sensitive=sensitive_headers, sink=handle.write, check_redirect=check_redirect)
         if result.status >= 400:
             raise BadStatus(result.status)
         os.replace(partial, destination)

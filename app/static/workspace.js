@@ -132,11 +132,26 @@ async function workspacePage(id, kind) {
   }
   const show = h('button', { class: 'btn primary', type: 'button', text: 'Preview records', onclick: () => display(0) });
   const format = h('select', {}, options(['csv', 'xlsx', 'json', 'jsonl', 'xml', 'sqlite']));
+  // Business records can also be exported under a CRM's own column names (app/workspace.py CRM_PROFILES).
+  const CRM_NOTES = {
+    generic: 'Columns: Company, Phone, Email, Website, Street, City, State, Postal code, Country, Industry, Category, Social links, Source URL, Collected at. Map them in your CRM’s import step. Use Excel to keep phone numbers exactly as collected: a CSV file marks a number that starts with + as text, which leaves a leading apostrophe.',
+    hubspot: 'Uses HubSpot’s company property names. HubSpot needs a Company name or website to create a company. Industry and category are left out, because HubSpot accepts only its own industry list. HubSpot will offer to create a property for Source URL or skip it. Use Excel to keep phone numbers exactly as collected: a CSV file marks a number that starts with + as text, which leaves a leading apostrophe.',
+  };
+  const crm = business ? h('select', { 'aria-label': 'Column names' },
+    [['', 'ScrapeDesk column names'], ['generic', 'Generic CRM import'], ['hubspot', 'HubSpot companies']]
+      .map(([value, text]) => h('option', { value, text }))) : null;
+  const crmNote = h('p', { class: 'hint', role: 'status' });
+  crm?.addEventListener('change', () => {
+    const on = crm.value !== '';
+    for (const choice of format.options) choice.disabled = on && !['csv', 'xlsx'].includes(choice.value);
+    if (on) format.value = 'xlsx';  // Excel keeps phone numbers exactly as collected; HubSpot and most CRMs import it
+    crmNote.textContent = CRM_NOTES[crm.value] ?? '';
+  });
   const download = h('button', { class: 'btn', type: 'button', text: 'Export records', disabled: true,
     onclick: () => busy(download, 'Preparing…', async () => {
       if (!payload) throw new Error('Preview the current settings first.');
       const extension = format.value;
-      const response = await fetch('/api' + path + '?format=' + extension, { method: 'POST',
+      const response = await fetch('/api' + path + '?format=' + extension + (crm?.value ? '&crm=' + crm.value : ''), { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-ScrapeDesk': '1' }, body: JSON.stringify(payload) });
       if (!response.ok) throw new Error('Export failed. Refresh the preview and check the source runs.');
       const href = URL.createObjectURL(await response.blob());
@@ -156,5 +171,6 @@ async function workspacePage(id, kind) {
       'I have permission to process these public business records and have excluded private contact details.' :
       'I have permission to process these public property fields and have excluded personal and contact information.')),
     business && h('p', { class: 'hint', text: 'Completeness measures four contact fields. Quality checks six indicators including the name, source and contact syntax. Scores do not verify ownership or deliverability.' }),
-    h('div', { class: 'toolbar' }, show, label('Export format', format), download), preview);
+    h('div', { class: 'toolbar' }, show, crm && label('Column names', crm), label('Export format', format), download),
+    crmNote, preview);
 }

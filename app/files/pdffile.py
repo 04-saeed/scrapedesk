@@ -538,7 +538,7 @@ def ocr_status() -> dict:
             reason = "The TESSERACT_PATH setting in the .env file points to a file that isn't there."
         else:
             reason = "Tesseract (the free OCR program) isn't installed, or ScrapeDesk can't find it."
-        return {"available": False, "reason": reason, "languages": []}
+        return {"available": False, "path": "", "reason": reason, "languages": []}
     found = [name for name in languages(path) if name != "osd"]
     if not found:
         return {"available": False, "path": path, "languages": [],

@@ -61,6 +61,11 @@ with a random id that is also the primary key. A scraper refers to it by
 never deletes an upload. The table was added without touching another
 table and without a migration step.
 
+The Browser view of a run is not in the database either. It is one small JPEG per Browser-mode run, `data/screens/run_<run id>.jpg`;
+each new picture replaces the last, a run that uses a saved sign-in session is never photographed, and the file is removed when
+the scraper is deleted. A restored database snapshot does not bring the pictures back (nothing depends on them), and the
+pictures are not part of any export or diagnostic report.
+
 ## Constraints and retention
 
 - Times use UTC ISO strings. A null next run means no pending schedule.

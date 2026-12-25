@@ -56,8 +56,7 @@ def without_params(url: str, params: dict[str, str] | None) -> str:
 # ---------------------------------------------------------------- robots.txt
 
 def robots_problem(url: str) -> str:
-    """'' if robots.txt allows ScrapeDesk to fetch this address, else a plain reason. Only the address that was typed
-    is checked, not the places it may redirect to."""
+    """Return a reason for refusing an initial address or redirect, or an empty string."""
     try:
         target = netguard.check_url(url)
     except netguard.BlockedDestination as problem:
@@ -68,6 +67,8 @@ def robots_problem(url: str) -> str:
     except (httpx.HTTPError, netguard.BlockedDestination, netguard.DownloadTooLarge, netguard.TooManyRedirects) as error:
         return (f"The site's robots.txt could not be read ({_short(error)}), so ScrapeDesk can't tell whether it may "
                 "fetch this file. Untick 'Follow robots.txt' only if you have the owner's permission.")
+    if answer.status == 429:
+        return "The site rate-limited robots.txt. Wait before trying again."
     if 400 <= answer.status < 500:
         return ""  # no robots.txt: nothing is disallowed
     if answer.status >= 500:
@@ -129,13 +130,18 @@ def download(url: str, folder: Path, headers: dict[str, str] | None = None, para
         netguard.check_url(url)
     except netguard.BlockedDestination as problem:
         raise FileProblem(problem.message, "unsafe") from problem
-    if obey_robots:
-        reason = robots_problem(url)
+    def require_permission(address):
+        reason = robots_problem(address)
         if reason:
             raise FileProblem(reason, "robots")
+
+    address = with_params(url, params)
+    if obey_robots:
+        require_permission(address)
     target = folder / "data.bin"
     try:
-        result = netguard.guarded_download(with_params(url, params), target, headers=headers, max_bytes=limits.download_bytes,
+        result = netguard.guarded_download(address, target, headers=headers, max_bytes=limits.download_bytes,
+                                           check_redirect=require_permission if obey_robots else None,
                                            sensitive_headers=[name for name in (headers or {})])
     except netguard.BlockedDestination as problem:
         raise FileProblem(problem.message, "unsafe") from problem

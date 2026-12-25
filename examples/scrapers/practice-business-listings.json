@@ -1,0 +1,76 @@
+{
+  "_example": {
+    "title": "Business listings with every contact column (for the Businesses page)",
+    "teaches": "Contact columns of type phone, email and link. Some businesses lack some values; those cells stay empty and nothing is invented.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": 1,
+      "rows": 3
+    }
+  },
+  "name": "Example: business listings",
+  "start_url": "{BASE}/demo/places",
+  "mode": "http",
+  "item_selector": "article.place",
+  "key_field": "Business name",
+  "fields": [
+    {
+      "name": "Business name",
+      "selector": "h3.name",
+      "type": "text"
+    },
+    {
+      "name": "Phone",
+      "selector": "a.phone",
+      "type": "phone"
+    },
+    {
+      "name": "Email",
+      "selector": "a.email",
+      "type": "email"
+    },
+    {
+      "name": "Website",
+      "selector": "a.website",
+      "type": "link"
+    },
+    {
+      "name": "Address",
+      "selector": "span.street",
+      "type": "text"
+    },
+    {
+      "name": "City",
+      "selector": "span.city",
+      "type": "text"
+    },
+    {
+      "name": "State",
+      "selector": "span.state",
+      "type": "text"
+    },
+    {
+      "name": "ZIP code",
+      "selector": "span.zip",
+      "type": "text"
+    },
+    {
+      "name": "Country",
+      "selector": "span.country",
+      "type": "text"
+    },
+    {
+      "name": "Industry",
+      "selector": "span.industry",
+      "type": "text"
+    },
+    {
+      "name": "Category",
+      "selector": "span.category",
+      "type": "text"
+    }
+  ],
+  "max_pages": 1,
+  "delay": 0
+}

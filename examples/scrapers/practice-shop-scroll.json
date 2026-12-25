@@ -1,0 +1,34 @@
+{
+  "_example": {
+    "title": "Practice shop that loads more as you scroll (Browser mode)",
+    "teaches": "Browser mode with scrolling: the page is scrolled to the bottom three times so the list keeps growing.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": null,
+      "rows": 18
+    }
+  },
+  "name": "Example: shop that loads on scroll",
+  "start_url": "{BASE}/demo/shop-scroll",
+  "mode": "browser",
+  "item_selector": "article.product-card",
+  "fields": [
+    {
+      "name": "title",
+      "selector": "h3"
+    },
+    {
+      "name": "link",
+      "selector": "h3 > a",
+      "type": "link"
+    },
+    {
+      "name": "price",
+      "selector": "p.price"
+    }
+  ],
+  "scroll_times": 3,
+  "max_pages": 1,
+  "delay": 0
+}

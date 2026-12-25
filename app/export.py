@@ -49,7 +49,7 @@ SHEET_ROWS = 1_048_576
 def configuration(settings):
     """Allowlist reusable rules. Never serialize the entire stored configuration."""
     from app import redact
-    allowed = ("name mode item_selector fields next_selector next_button_selector html_page_param "
+    allowed = ("name mode item_selector fields next_selector next_button_selector html_page_param html_page_step "
                "load_more_selector max_pages max_items max_runtime_seconds delay key_field "
                "detail_link_selector detail_fields detail_depth detail_next_selector max_detail_pages "
                "api_item_path api_fields api_pagination api_page_param api_page_size api_cursor_path "

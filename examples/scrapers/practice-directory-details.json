@@ -1,0 +1,51 @@
+{
+  "_example": {
+    "title": "Business directory with detail pages (deep scraping)",
+    "teaches": "Each listing's own page is opened and its phone, email, address and website are merged into the listing's row.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": 2,
+      "rows": 8
+    }
+  },
+  "name": "Example: directory with detail pages",
+  "start_url": "{BASE}/demo/directory",
+  "mode": "http",
+  "item_selector": "article.listing",
+  "fields": [
+    {
+      "name": "name",
+      "selector": "h3"
+    },
+    {
+      "name": "category",
+      "selector": "span.category"
+    }
+  ],
+  "detail_link_selector": "h3 a",
+  "detail_depth": 1,
+  "detail_fields": [
+    {
+      "name": "phone",
+      "selector": "dl.facts dd:nth-of-type(1)",
+      "type": "phone"
+    },
+    {
+      "name": "email",
+      "selector": "dl.facts dd:nth-of-type(2)",
+      "type": "email"
+    },
+    {
+      "name": "address",
+      "selector": "dl.facts dd:nth-of-type(3)"
+    },
+    {
+      "name": "website",
+      "selector": "dl.facts dd:nth-of-type(4) a",
+      "type": "link"
+    }
+  ],
+  "max_pages": 5,
+  "delay": 0
+}

@@ -46,6 +46,19 @@ def _in_ignored_region(element) -> bool:
     return element.tag in IGNORED_REGIONS or any(a.tag in IGNORED_REGIONS for a in element.iterancestors())
 
 
+def menu_only(html: str) -> bool:
+    """True when a page's repeated links all sit in navigation areas (menu, header, footer or side panel)."""
+    inside = outside = 0
+    for link in Selector(text=html).root.iter("a"):
+        if not link.get("href"):
+            continue
+        if _in_ignored_region(link):
+            inside += 1
+        else:
+            outside += 1
+    return inside >= MIN_ITEMS and outside < MIN_ITEMS
+
+
 def _candidate_selectors(root) -> set[str]:
     counts: Counter[str] = Counter()
     for element in root.iter():

@@ -123,3 +123,52 @@ def test_workspace_browser(server, kind):
                 assert "business_name" not in row and "email" not in row
         finally:
             browser.close()
+
+
+def test_business_records_download_under_hubspot_column_names_from_the_screen(server, tmp_path):
+    from openpyxl import load_workbook
+
+    from app import workspace
+
+    job = snapshot(server, [{"name": "Example A", "city": "West", "address": "Block A"},
+                            {"name": "Example B", "city": "East", "address": "Block B"}])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url + "/#/business")
+            page.get_by_label("Source run").select_option(str(job))
+            page.get_by_role("button", name="Add source").click()
+            page.get_by_role("checkbox", name="I have permission").check()
+            page.get_by_role("button", name="Preview records").click()
+            page.get_by_text("2 of 2 records kept", exact=True).wait_for()
+            assert page.get_by_label("Export format").input_value() == "csv"  # the default has not changed
+            page.get_by_label("Column names").select_option("hubspot")
+            assert page.get_by_label("Export format").input_value() == "xlsx"
+            disabled = page.eval_on_selector_all("select option:disabled", "options => options.map(o => o.value)")
+            assert disabled == ["json", "jsonl", "xml", "sqlite"], "a CRM can import only a spreadsheet or CSV file"
+            assert "Industry and category are left out" in page.locator("p[role=status]").inner_text()
+            with page.expect_request(lambda r: "crm=hubspot" in r.url and "format=xlsx" in r.url):
+                with page.expect_download() as result:
+                    page.get_by_role("button", name="Export records").click()
+            result.value.save_as(tmp_path / "hubspot.xlsx")
+            rows = list(load_workbook(tmp_path / "hubspot.xlsx", read_only=True).active.iter_rows(values_only=True))
+            assert list(rows[0]) == workspace.crm_headers("hubspot")
+            assert {row[0] for row in rows[1:]} == {"Example A", "Example B"}
+            page.get_by_label("Column names").select_option("")  # back to the ScrapeDesk names: every format is open again
+            assert page.eval_on_selector_all("select option:disabled", "options => options.length") == 0
+        finally:
+            browser.close()
+
+
+def test_property_data_has_no_crm_choice(server):
+    job = snapshot(server, [{"name": "Example A", "city": "West", "address": "Block A"}])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url + "/#/property")
+            page.get_by_label("Source run").select_option(str(job))
+            assert page.get_by_label("Column names").count() == 0
+        finally:
+            browser.close()
