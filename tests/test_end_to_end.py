@@ -3,7 +3,6 @@
 import json
 import os
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
@@ -56,10 +55,130 @@ def test_fast_mode_follows_pages_and_reports_changes(server):
         assert download.status_code == 200 and len(download.content) > 500
 
 
+DIRECTORY_FIELDS = [{"name": "name", "selector": "h3"}, {"name": "category", "selector": "span.category"}]
+DIRECTORY_DETAIL_FIELDS = [
+    {"name": "phone", "selector": "dl.facts dd:nth-of-type(1)", "type": "phone"},
+    {"name": "email", "selector": "dl.facts dd:nth-of-type(2)", "type": "email"},
+    {"name": "address", "selector": "dl.facts dd:nth-of-type(3)"},
+    {"name": "website", "selector": "dl.facts dd:nth-of-type(4) a", "type": "link"},
+]
+
+
+def test_deep_scraping_follows_detail_pages_and_merges_fields(server):
+    scraper = create(server, "/demo/directory", item_selector="article.listing", fields=DIRECTORY_FIELDS,
+                     detail_link_selector="h3 a", detail_fields=DIRECTORY_DETAIL_FIELDS, detail_depth=1)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["pages"], run["items"]) == ("completed", 2, 8), run
+
+    items = server.client.get(f"/api/runs/{run['id']}/items", params={"limit": 20}).json()
+    assert items["columns"] == ["name", "category", "phone", "email", "address", "website", "source_url", "scraped_at"]
+    cedar = next(r for r in items["rows"] if r["name"] == "Cedar Labs Consulting")
+    assert cedar["category"] == "Software"  # from the listing page
+    assert cedar["phone"] == "+962 7 9012 3456"  # the rest from its detail page
+    assert cedar["email"] == "contact@cedarlabs.test"
+    assert cedar["address"] == "12 Rainbow St, Amman"
+    assert cedar["website"] == "https://cedarlabs.test"
+    assert cedar["source_url"].endswith("/demo/directory/1")
+    assert cedar["scraped_at"]
+
+    preview = server.client.post("/api/preview", json={
+        "start_url": server.url + "/demo/directory", "item_selector": "article.listing", "fields": DIRECTORY_FIELDS,
+        "detail_link_selector": "h3 a", "detail_fields": DIRECTORY_DETAIL_FIELDS, "detail_depth": 1}).json()
+    assert preview["count"] == 4  # first page only, like any other preview
+    assert preview["rows"][0]["phone"] == "+962 7 9012 3456"  # merged live, within the preview's detail-page limit
+
+
+API_FIELDS = [{"name": "name", "path": "name"}, {"name": "city", "path": "city"}, {"name": "phone", "path": "phone"}]
+
+
+def create_api(server, path, **extra):
+    settings = {"name": path, "start_url": server.url + path, "mode": "api", "api_item_path": "results",
+                "api_fields": API_FIELDS, "delay": 0.1, **extra}
+    response = server.client.post("/api/scrapers", json=settings)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def test_api_mode_requires_authentication_and_paginates_with_a_page_param(server):
+    unauthorized = server.run_to_end(create_api(server, "/demo/api/businesses"))
+    assert unauthorized["status"] == "blocked", unauthorized  # a 401 is treated the same as any other access refusal
+
+    scraper = create_api(server, "/demo/api/businesses", api_headers={"X-Demo-Key": "demo-secret-key"},
+                         api_pagination="page_param", api_page_param="page_number", max_pages=3)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 8), run
+    items = server.client.get(f"/api/runs/{run['id']}/items", params={"limit": 20}).json()
+    assert items["columns"] == ["name", "city", "phone", "source_url", "scraped_at"]
+    cedar = next(r for r in items["rows"] if r["name"] == "Cedar Labs Consulting")
+    assert cedar["phone"] == "+962 7 9012 3456"
+
+
+def test_api_mode_paginates_with_a_cursor(server):
+    scraper = create_api(server, "/demo/api/businesses-cursor", api_params={"api_key": "demo-secret-key"},
+                         api_pagination="cursor_path", api_page_param="cursor", api_cursor_path="next_cursor",
+                         max_pages=5)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 8), run
+
+
+def test_api_mode_extracts_json_ld_from_an_html_page(server):
+    scraper = create_api(server, "/demo/directory/1", api_source="json_ld", api_item_path="",
+                         api_fields=[{"name": "name", "path": "name"}, {"name": "phone", "path": "telephone"}])
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 1), run
+    items = server.client.get(f"/api/runs/{run['id']}/items").json()
+    assert items["rows"][0]["name"] == "Cedar Labs Consulting"
+    assert items["rows"][0]["phone"] == "+962 7 9012 3456"
+
+
+def test_api_mode_detect_and_preview(server):
+    detected = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/api/businesses", "mode": "api",
+        "api_headers": {"X-Demo-Key": "demo-secret-key"}}).json()
+    assert detected["suggestions"][0]["item_path"] == "results"
+    names = {f["name"] for f in detected["suggestions"][0]["fields"]}
+    assert "name" in names and "phone" in names
+
+    preview = server.client.post("/api/preview", json={
+        "start_url": server.url + "/demo/api/businesses", "mode": "api", "api_item_path": "results",
+        "api_fields": API_FIELDS, "api_headers": {"X-Demo-Key": "demo-secret-key"}}).json()
+    assert preview["count"] == 3  # one page only, like any other preview
+    assert preview["rows"][0]["name"] == "Cedar Labs Consulting"
+
+
+def test_api_mode_secrets_are_hidden_from_the_log(server):
+    scraper = create_api(server, "/demo/api/businesses", api_headers={"X-Demo-Key": "demo-secret-key"})
+    run = server.run_to_end(scraper)
+    log = server.client.get(f"/api/runs/{run['id']}/log").json()["log"]
+    assert "demo-secret-key" not in log
+
+
 def test_browser_mode_clicks_load_more(server):
     scraper = create(server, "/demo/shop-js", mode="browser", load_more_selector="#more")
     run = server.run_to_end(scraper)
     assert (run["status"], run["items"]) == ("completed", 18), run
+
+
+def test_browser_mode_scrolls_an_infinite_list(server):
+    scraper = create(server, "/demo/shop-scroll", mode="browser", scroll_times=3, max_pages=1)
+    run = server.run_to_end(scraper)
+    assert (run["status"], run["items"]) == ("completed", 18), run
+
+
+def test_smart_mode_detects_a_load_more_button(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop-js", "mode": "auto"}).json()
+    assert result["engine"]["mode"] == "browser"
+    assert result["load_more_selector"] == "button#more"
+
+
+def test_smart_mode_detects_infinite_scroll(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop-scroll", "mode": "auto"}).json()
+    assert result["engine"]["mode"] == "browser"
+    assert result["engine"]["scroll_times"] > 0
+    assert "scroll" in result["engine"]["reason"].lower()
+    assert result["suggestions"][0]["count"] > 6  # more than just the first unscrolled batch
 
 
 def test_page_limit_is_respected(server):
@@ -90,7 +209,7 @@ def test_stopping_a_run(server):
 
 def test_scheduled_scrapers_run_by_themselves(server):
     scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
-    with sqlite3.connect(server.database) as database:  # pretend the hour has passed
+    with server.connect() as database:  # pretend the hour has passed
         database.execute("UPDATE scrapers SET next_run_at = '2000-01-01' WHERE id = ?", (scraper,))
     for _ in range(100):
         runs = server.client.get("/api/runs", params={"scraper_id": scraper}).json()
@@ -107,6 +226,74 @@ def test_deleting_a_scraper_removes_its_runs(server):
     run_id = server.client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
     assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
     assert server.client.get(f"/api/runs/{run_id}").status_code == 404
+
+
+def test_deleting_a_scraper_with_an_active_run_removes_its_log_file(server):
+    scraper = create(server, "/demo/shop", delay=20)
+    run_id = server.client.post(f"/api/scrapers/{scraper}/run").json()["run_id"]
+    for _ in range(50):  # wait for the worker to actually start, so its log file exists
+        if server.client.get(f"/api/runs/{run_id}").json()["status"] == "running":
+            break
+        time.sleep(0.2)
+    log_path = server.database.parent / "logs" / f"run_{run_id}.log"
+    assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    assert not log_path.exists(), "the log file of a run stopped by deletion should not be left behind"
+
+
+def test_deleting_a_scraper_also_removes_the_logs_of_its_finished_runs(server):
+    scraper = create(server, "/demo/shop", max_pages=1)
+    runs = [server.run_to_end(scraper), server.run_to_end(scraper)]
+    logs = [server.database.parent / "logs" / f"run_{run['id']}.log" for run in runs]
+    assert all(path.exists() for path in logs)
+    assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    assert not any(path.exists() for path in logs), "finished runs must not leave their logs behind either"
+    assert [server.client.get(f"/api/runs/{run['id']}").status_code for run in runs] == [404, 404]
+
+
+def test_a_queued_run_of_a_deleted_scraper_never_starts(server):
+    busy = [create(server, "/demo/shop", delay=20) for _ in range(2)]  # both worker places are taken
+    for scraper in busy:
+        server.client.post(f"/api/scrapers/{scraper}/run")
+    waiting = create(server, "/demo/shop", delay=0.1, max_pages=1)
+    run_id = server.client.post(f"/api/scrapers/{waiting}/run").json()["run_id"]
+    time.sleep(1.5)  # several dispatcher ticks
+    assert server.client.get(f"/api/runs/{run_id}").json()["status"] == "queued"
+    assert server.client.delete(f"/api/scrapers/{waiting}").status_code == 204
+    for scraper in busy:  # free the places: the deleted scraper's run must not take one
+        assert server.client.delete(f"/api/scrapers/{scraper}").status_code == 204
+    time.sleep(1.5)
+    assert server.client.get(f"/api/runs/{run_id}").status_code == 404
+    assert not (server.database.parent / "logs" / f"run_{run_id}.log").exists()
+
+
+def test_overlapping_schedule_does_not_drift_or_skip(server):
+    scraper = create(server, "/demo/shop", schedule_minutes=60, max_pages=1)
+    with server.connect() as database:
+        config_json = database.execute("SELECT config FROM scrapers WHERE id = ?", (scraper,)).fetchone()[0]
+        database.execute(
+            "INSERT INTO runs (scraper_id, config, source, status, created_at, started_at) "
+            "VALUES (?, ?, 'manual', 'running', '2000-01-01T00:00:00', '2000-01-01T00:00:00')",
+            (scraper, config_json))
+        database.execute("UPDATE scrapers SET next_run_at = '2000-01-01T00:00:00' WHERE id = ?", (scraper,))
+
+    time.sleep(1.5)  # a few dispatcher ticks while the fake run looks active
+    with server.connect() as database:
+        count = database.execute("SELECT COUNT(*) FROM runs WHERE scraper_id = ?", (scraper,)).fetchone()[0]
+        next_run_at = database.execute("SELECT next_run_at FROM scrapers WHERE id = ?", (scraper,)).fetchone()[0]
+    assert count == 1, "no second run should be queued while one is still active"
+    assert next_run_at == "2000-01-01T00:00:00", "the schedule must not advance while the run is still active"
+
+    with server.connect() as database:
+        database.execute("UPDATE runs SET status = 'completed' WHERE scraper_id = ? AND status = 'running'", (scraper,))
+    runs = []
+    for _ in range(100):
+        runs = server.client.get("/api/runs", params={"scraper_id": scraper}).json()
+        if len(runs) > 1 and runs[0]["status"] == "completed":
+            break
+        time.sleep(0.3)
+    assert len(runs) == 2, runs
+    next_run_at = server.client.get(f"/api/scrapers/{scraper}").json()["next_run_at"]
+    assert next_run_at > "2000-01-01T00:00:00"
 
 
 def test_arabic_text_survives_the_round_trip(server):
@@ -140,6 +327,35 @@ def test_preview_and_detection(server):
     assert suggestions["suggestions"][0]["count"] == 8
 
 
+def test_smart_mode_stays_on_fast_for_a_plain_page(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop", "mode": "auto"}).json()
+    assert result["suggestions"][0]["count"] == 6
+    assert result["engine"]["mode"] == "http"
+    assert "fast" in result["engine"]["reason"].lower() or "no browser needed" in result["engine"]["reason"].lower()
+
+
+def test_smart_mode_escalates_to_browser_for_a_javascript_page(server):
+    result = server.client.post("/api/detect", json={
+        "start_url": server.url + "/demo/shop-js", "mode": "auto"}).json()
+    assert result["engine"]["mode"] == "browser"
+    assert "javascript" in result["engine"]["reason"].lower()
+    assert result["suggestions"], "Browser mode should have found the JS-rendered product cards"
+    assert result["suggestions"][0]["count"] == 6
+
+
+def test_smart_mode_reports_a_block_without_switching_engines(server):
+    response = server.client.post("/api/detect", json={"start_url": server.url + "/demo/blocked", "mode": "auto"})
+    assert response.status_code == 422
+    assert "CAPTCHA" in response.json()["detail"]
+
+
+def test_smart_mode_still_respects_robots_txt(server):
+    response = server.client.post("/api/detect", json={"start_url": server.url + "/demo/private", "mode": "auto"})
+    assert response.status_code == 422
+    assert "robots.txt" in response.json()["detail"]
+
+
 def test_other_websites_cannot_change_data(server):
     plain = httpx.post(f"{server.url}/api/scrapers", json={}, trust_env=False)
     assert plain.status_code == 403
@@ -156,6 +372,8 @@ def test_requests_go_through_the_proxy(server, mode):
     assert (run["status"], run["items"]) == ("completed", 3), run
     assert "http://shop.example.test/list" in FakeServices.proxied
     assert "http://shop.example.test/robots.txt" in FakeServices.proxied
+    assert run["proxy_usage"]["bytes"] > 0
+    assert run["proxy_usage"]["estimated_usd"] is None
     assert "secret-pass" not in server.client.get(f"/api/runs/{run['id']}/log").json()["log"]
 
 

@@ -11,7 +11,7 @@ from collections import Counter
 
 from parsel import Selector
 
-from app.engine.extract import extract_rows, extract_value, select, visible_text
+from app.engine.extract import base_of, extract_rows, extract_value, select, visible_text
 from app.models import FieldRule
 
 SAFE_NAME = re.compile(r"^-?[A-Za-z_][A-Za-z0-9_-]*$")  # usable in CSS without escaping
@@ -46,11 +46,27 @@ def _in_ignored_region(element) -> bool:
     return element.tag in IGNORED_REGIONS or any(a.tag in IGNORED_REGIONS for a in element.iterancestors())
 
 
+def menu_only(html: str) -> bool:
+    """True when a page's repeated links all sit in navigation areas (menu, header, footer or side panel)."""
+    inside = outside = 0
+    for link in Selector(text=html).root.iter("a"):
+        if not link.get("href"):
+            continue
+        if _in_ignored_region(link):
+            inside += 1
+        else:
+            outside += 1
+    return inside >= MIN_ITEMS and outside < MIN_ITEMS
+
+
 def _candidate_selectors(root) -> set[str]:
     counts: Counter[str] = Counter()
     for element in root.iter():
-        if not isinstance(element.tag, str) or element.tag not in CANDIDATE_TAGS:
+        if not isinstance(element.tag, str) or (element.tag not in CANDIDATE_TAGS and
+                                               not ("-" in element.tag and SAFE_NAME.match(element.tag))):
             continue
+        if "-" in element.tag:
+            counts[element.tag] += 1
         parent = element.getparent()
         classes = _classes(element)
         if classes:
@@ -108,13 +124,58 @@ def _clean_name(raw: str) -> str:
     return name[:30] or "text"
 
 
+def _adjacent_fields(item, found):
+    """Recognize metadata in a differently shaped companion row, never another primary row."""
+    if item.tag != "tr" or not _classes(item):
+        return
+    companion = item.xpath("following-sibling::*[1][self::tr]")
+    marker = _classes(item)[0]
+    if not companion or marker in _classes(companion[0]):
+        return
+    prefix = ("./following-sibling::*[1][self::tr and "
+              f"not(contains(concat(' ', normalize-space(@class), ' '), ' {marker} '))]")
+    for node in companion[0].iterdescendants():
+        if not isinstance(node.tag, str) or not SAFE_NAME.match(node.tag):
+            continue
+        label = visible_text(node).casefold()
+        if node.tag == "a" and re.search(r"\b(comments?|replies|discuss)\b", label):
+            path = ("//a[contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'),"
+                    " 'comment') or contains(., 'replies') or contains(., 'discuss')]")
+            found.setdefault((prefix + path, "text"), "comments")
+            continue
+        elif node.tag == "a" and label:
+            # Many bylines have no class. Match a profile route segment, never
+            # interpolate the account name or query parameters into a rule.
+            profile = re.search(r"(?:^|/)(users?|authors?|profiles?|members?)([/?])",
+                                node.get("href", "").split("#")[0])
+            if "author" in node.get("rel", "").split():
+                path = "//a[contains(concat(' ', normalize-space(@rel), ' '), ' author ')]"
+            elif profile:
+                segment, sep = profile.groups()
+                path = f"//a[contains(concat('/', @href), '/{segment}{sep}')]"
+            else:
+                path = ""
+            if path:
+                found.setdefault((prefix + path, "text"), "author")
+                continue
+        if _classes(node) and node.tag not in ("td", "th") and label:
+            cls = _classes(node)[0]
+            path = f"//{node.tag}[contains(concat(' ', normalize-space(@class), ' '), ' {cls} ')]"
+            name = _clean_name(cls)
+            if name.endswith(("user", "author", "byline")):
+                name = "author"
+            found.setdefault((prefix + path, "text"), name)
+
+
 def _fields_for(item_nodes: list[Selector], url: str) -> list[FieldRule]:
     sample = item_nodes[:20]
     found: dict[tuple[str, str], str] = {}  # (selector, type) -> suggested name
-    order = {"title": 0, "link": 1, "price": 2, "image": 3}
+    order = {"title": 0, "link": 1, "price": 2, "image": 3,
+             "author": 4, "comments": 4, "age": 4, "score": 4}
 
     for item_node in sample[:6]:
         item = item_node.root
+        _adjacent_fields(item, found)
         if item.tag == "a" and item.get("href"):
             found.setdefault(("", "link"), "link")
         for element in item.iter():
@@ -122,6 +183,14 @@ def _fields_for(item_nodes: list[Selector], url: str) -> list[FieldRule]:
                 continue
             selector = "" if element is item else _field_selector(element, item)
             if element.tag == "a" and element.get("href") and element is not item:
+                if re.search(r"(?:^|[/?&=])(?:vote|upvote|downvote|flag|hide|logout)(?:[/?&#=]|$)",
+                             element.get("href"), re.I):
+                    continue
+                # If the selector also matches an earlier control, identify this
+                # anchor by its position within this record.
+                if not (matches := item_node.css(selector)) or matches[0].root is not element:
+                    index = list(item.iter("a")).index(element) + 1
+                    selector = f"(.//a)[{index}]"
                 found.setdefault((selector, "link"), "link")
                 if element.get("title") and (element.text or "").rstrip().endswith(("...", "…")):
                     found.setdefault((selector, "attribute"), "title")
@@ -155,7 +224,13 @@ def _fields_for(item_nodes: list[Selector], url: str) -> list[FieldRule]:
         # The same text in every item is a label or button, not data.
         if len(sample) >= MIN_ITEMS and len(set(filled)) < 2 and kind != "image":
             continue
-        rank = (order.get(name, 4), -coverage, kind != "attribute", len(selector))
+        priority = 0
+        if kind == "link":
+            anchors = [matches[0].root for node in sample if (matches := select(node, selector, True))]
+            priority = -sum(min(60, len(visible_text(a))) +
+                            80 * any(p.tag in HEADINGS or "title" in p.get("class", "").lower()
+                                     for p in a.iterancestors()) for a in anchors) / len(sample)
+        rank = (order.get(name, 5), priority, -coverage, kind != "attribute", len(selector))
         scored.append((rank, rule, tuple(values)))
 
     fields, seen_values, used_names, used_kinds = [], set(), Counter(), Counter()
@@ -241,6 +316,36 @@ def _tables(page: Selector, url: str) -> list[dict]:
     return results
 
 
+LOAD_MORE_WORDS = {"load more", "show more", "view more", "more results", "see more",
+                   "load more results", "show more results"}
+
+
+def find_next_button(html: str) -> str:
+    """Suggest only a unique result-page button outside forms."""
+    page = Selector(text=html)
+    matches = []
+    for button in page.css("button, [role='button']"):
+        if button.xpath("ancestor-or-self::*[self::form or @form or @href or @disabled or @inert]"):
+            continue
+        if button.attrib.get("aria-disabled", "").lower() == "true":
+            continue
+        label = button.attrib.get("aria-label") or visible_text(button.root)
+        if label.strip().casefold() in ("next", "next page", "next results", "التالي", "التالية"):
+            matches.append(button)
+    return _unique_selector(matches[0].root, page) if len(matches) == 1 else ""
+
+
+def find_load_more(html: str) -> str:
+    """A selector for a "Load more" button, if the page has one - so Browser mode
+    can click it without the user having to find and type the selector themselves."""
+    page = Selector(text=html)
+    for element in page.css("button, a"):
+        label = visible_text(element.root).strip().lower()
+        if label in LOAD_MORE_WORDS and not _in_ignored_region(element.root):
+            return _unique_selector(element.root, page)
+    return ""
+
+
 def detect(html: str, url: str, limit: int = 3) -> list[dict]:
     """Return up to `limit` suggestions, best first."""
     page = Selector(text=html)
@@ -251,7 +356,19 @@ def detect(html: str, url: str, limit: int = 3) -> list[dict]:
         selector, nodes = _outside_menus(candidate, page)
         if len(nodes) < MIN_ITEMS:
             continue
+        if nodes[0].root.tag == "tr" and " > tr" in candidate:
+            # An unclassified companion row also generates a broad table > tr
+            # candidate. Do not count those rows as separate primary records.
+            primary = Counter(cls for node in nodes for cls in _classes(node.root))
+            if any(MIN_ITEMS <= count < len(nodes) and
+                   sum(cls in _classes(n.root) and bool(n.xpath(
+                       "following-sibling::*[1][self::tr and not(@class)]")) for n in nodes) >= MIN_ITEMS
+                   for cls, count in primary.items()):
+                continue
         score = _score([n.root for n in nodes])
+        if "-" in nodes[0].root.tag and all(n.css("h1 a, h2 a, h3 a, h4 a") for n in nodes[:6]):
+            # Prefer a complete component to an equally informative inner wrapper.
+            score *= 1.1
         if UTILITY_CLASS.match(selector.rsplit(".", 1)[-1]):
             score *= 0.95  # on a tie, prefer a class that names the content
         if score > 0:
@@ -267,7 +384,7 @@ def detect(html: str, url: str, limit: int = 3) -> list[dict]:
         # Skip the same list again, or just a smaller part of each item (e.g. its title link).
         if all(e in accepted or any(a in accepted for a in e.iterancestors()) for e in elements):
             continue
-        fields = _fields_for(nodes, url)
+        fields = _fields_for(nodes, base_of(page, url))
         if not fields:
             continue
         accepted.update(elements)

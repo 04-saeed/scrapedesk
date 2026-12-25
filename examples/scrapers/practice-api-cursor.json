@@ -1,0 +1,38 @@
+{
+  "_example": {
+    "title": "Practice JSON API with a cursor (JSON / API mode)",
+    "teaches": "API mode: the repeating list is results, each column is a path inside one item, and the next page comes from next_cursor. The key in this file works only on the practice API and is public on purpose; never put a real key in a file like this, use the key boxes in the dashboard, which store it encrypted.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": 3,
+      "rows": 8
+    }
+  },
+  "name": "Example: practice API with a cursor",
+  "start_url": "{BASE}/demo/api/businesses-cursor",
+  "mode": "api",
+  "api_item_path": "results",
+  "api_fields": [
+    {
+      "name": "name",
+      "path": "name"
+    },
+    {
+      "name": "city",
+      "path": "city"
+    },
+    {
+      "name": "phone",
+      "path": "phone"
+    }
+  ],
+  "api_params": {
+    "api_key": "demo-secret-key"
+  },
+  "api_pagination": "cursor_path",
+  "api_page_param": "cursor",
+  "api_cursor_path": "next_cursor",
+  "max_pages": 5,
+  "delay": 0
+}

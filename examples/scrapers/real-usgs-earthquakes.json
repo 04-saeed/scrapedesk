@@ -1,0 +1,34 @@
+{
+  "_example": {
+    "title": "USGS earthquakes of the last day (an open-data JSON feed)",
+    "teaches": "JSON / API mode on a real public feed that needs no key. The count changes every day.",
+    "needs_internet": true,
+    "expect": {
+      "status": "completed",
+      "pages": 1,
+      "rows": null
+    }
+  },
+  "name": "Example: USGS earthquakes",
+  "start_url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson",
+  "mode": "api",
+  "api_item_path": "features",
+  "api_fields": [
+    {
+      "name": "event",
+      "path": "id"
+    },
+    {
+      "name": "magnitude",
+      "path": "properties.mag"
+    },
+    {
+      "name": "place",
+      "path": "properties.place"
+    }
+  ],
+  "max_pages": 1,
+  "obey_robots": true,
+  "use_proxy": false,
+  "delay": 2
+}

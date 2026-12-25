@@ -1,0 +1,34 @@
+{
+  "_example": {
+    "title": "Practice shop with a Load more button (Browser mode)",
+    "teaches": "Browser mode: Chromium clicks the Load more button until the list is complete. The run page then shows a Browser view.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": null,
+      "rows": 18
+    }
+  },
+  "name": "Example: shop with Load more",
+  "start_url": "{BASE}/demo/shop-js",
+  "mode": "browser",
+  "item_selector": "article.product-card",
+  "fields": [
+    {
+      "name": "title",
+      "selector": "h3"
+    },
+    {
+      "name": "link",
+      "selector": "h3 > a",
+      "type": "link"
+    },
+    {
+      "name": "price",
+      "selector": "p.price"
+    }
+  ],
+  "load_more_selector": "#more",
+  "max_pages": 5,
+  "delay": 0
+}

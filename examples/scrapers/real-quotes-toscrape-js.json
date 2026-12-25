@@ -1,0 +1,30 @@
+{
+  "_example": {
+    "title": "quotes.toscrape.com/js, a page drawn by JavaScript (Browser mode)",
+    "teaches": "Browser mode on a real practice site whose quotes only exist after JavaScript has run, so Fast mode finds nothing. One page, ten quotes; the same settings passed the live check recorded in TEST_REPORT.md.",
+    "needs_internet": true,
+    "expect": {
+      "status": "completed",
+      "pages": 1,
+      "rows": 10
+    }
+  },
+  "name": "Example: quotes.toscrape.com (JavaScript)",
+  "start_url": "https://quotes.toscrape.com/js/",
+  "mode": "browser",
+  "item_selector": ".quote",
+  "fields": [
+    {
+      "name": "quotation",
+      "selector": ".text"
+    },
+    {
+      "name": "author",
+      "selector": ".author"
+    }
+  ],
+  "max_pages": 1,
+  "obey_robots": true,
+  "use_proxy": false,
+  "delay": 2
+}

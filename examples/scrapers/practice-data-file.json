@@ -1,0 +1,17 @@
+{
+  "_example": {
+    "title": "Practice open-data file read by its address (Data file mode)",
+    "teaches": "Data file mode: a CSV of permits on the practice portal is read like a table; no page is scraped. Upload your own file under Data imports for the same result.",
+    "needs_internet": false,
+    "expect": {
+      "status": "completed",
+      "pages": null,
+      "rows": 40
+    }
+  },
+  "name": "Example: practice permits file",
+  "start_url": "{BASE}/demo/data/permits.csv",
+  "mode": "file",
+  "max_pages": 1,
+  "delay": 0
+}

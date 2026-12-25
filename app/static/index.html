@@ -4,22 +4,72 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ScrapeDesk</title>
+  <script src="/appearance.js"></script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/api-tools.js" defer></script>
+  <script src="/file-tools.js" defer></script>
+  <script src="/imports.js" defer></script>
+  <script src="/picker.js" defer></script>
+  <script src="/workflow.js" defer></script>
+  <script src="/sessions.js" defer></script>
+  <script src="/clean.js" defer></script>
+  <script src="/workspace.js" defer></script>
+  <script src="/ai-settings.js" defer></script>
+  <script src="/proxy-settings.js" defer></script>
+  <script src="/connectors.js" defer></script>
+  <script src="/delivery.js" defer></script>
+  <script src="/library.js" defer></script>
+  <script src="/explorer.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="rail">
+  <header class="rail" id="navigation">
     <a class="brand" href="#/"><img src="/favicon.svg" alt="" width="26" height="26">ScrapeDesk</a>
     <nav aria-label="Main">
       <a href="#/" data-nav="overview">Overview</a>
+      <span class="nav-group">Collection</span>
+      <a href="#/guided" data-nav="guided">Guided setup</a>
       <a href="#/scrapers" data-nav="scrapers">Scrapers</a>
       <a href="#/new" data-nav="new">New scraper</a>
+      <a href="#/workflow" data-nav="workflow">Workflow builder</a>
+      <a href="#/visual" data-nav="visual">Visual selector</a>
+      <a href="#/connectors" data-nav="connectors">API connectors</a>
+      <a href="#/imports" data-nav="imports">Data imports</a>
+      <a href="#/schedules" data-nav="schedules">Schedules</a>
+      <span class="nav-group">Data</span>
       <a href="#/runs" data-nav="runs">Runs</a>
+      <a href="#/datasets" data-nav="datasets">Datasets</a>
+      <a href="#/logs" data-nav="logs">Logs</a>
+      <a href="#/business" data-nav="business">Businesses</a>
+      <a href="#/property" data-nav="property">Properties</a>
+      <span class="nav-group">Settings</span>
+      <a href="#/settings" data-nav="settings">General settings</a>
+      <a href="#/sessions" data-nav="sessions">Browser sessions</a>
+      <a href="#/ai" data-nav="ai">AI settings</a>
+      <a href="#/proxy" data-nav="proxy">Proxy settings</a>
+      <a href="#/help" data-nav="help">Documentation</a>
     </nav>
     <p class="rail-foot"><a href="/demo" target="_blank" rel="noopener">Open the practice site</a></p>
   </header>
-  <main id="view"></main>
+  <div class="desk">
+    <div class="desk-tools">
+      <button type="button" id="toggle-nav" aria-controls="navigation" aria-expanded="true" title="Toggle navigation">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/>
+        </svg>Menu
+      </button>
+      <div class="theme-choice">
+        <label for="theme">Theme</label>
+        <select id="theme" title="Choose the dashboard appearance">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+    </div>
+    <main id="view" tabindex="-1"></main>
+  </div>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
