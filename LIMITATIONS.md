@@ -34,6 +34,14 @@
 
 ## Where the helpers can be wrong
 
+- Web components: open shadow roots are read, closed ones and frames are not, and nothing is done to open them.
+  Content a component never shows is not read. A list that mounts only the rows in view gives only those rows.
+  A page with more than 250,000 elements, or components nested more than 250 levels deep, is refused with a
+  message. Waits and clicks use the browser's selector rules, columns use the rendered copy; they agree for
+  descendant selectors and can differ for `>` across a slot. A Next-button selector that Find data builds from the
+  copy may not match when the button is slotted content that needs ancestors in its selector; enter it by hand.
+  Smart Mode chooses Browser mode for any page without a repeating list that holds an empty component and a
+  script, even when the component only draws an icon.
 - Auto-detect and the AI field suggestions are first guesses. A page that is
   only a menu or an index of links is called that, and it is not turned into
   records. Check the preview before saving.

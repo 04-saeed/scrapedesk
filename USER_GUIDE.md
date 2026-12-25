@@ -21,6 +21,63 @@ statistics update and an interrupted worker. A provider may charge by
 record, credit or tier, or waive failed requests. Check its billing report
 for actual charges. The estimate does not enforce a spending limit.
 
+## Pages with web components
+
+Some pages are built from web components: custom tags such as `arcgis-hub-card` that keep what they show in
+a hidden "shadow" tree. Chrome's developer tools label it `#shadow-root (open)`. The source of such a page
+(and a plain copy of it) stops at that boundary, so a scraper that reads only the source sees empty tags and
+finds no records. This was the reason automatic detection found nothing on
+<https://data.wake.gov/search?collection=dataset&source=Wake%20County>, although the browser drew its cards.
+
+The Browser engine now reads the page the way it is drawn. Every open shadow root, however deeply nested,
+is written into one inert copy of the page, with slotted content placed where the component shows it.
+Smart Mode, Find data, the visual sample, CSS and XPath columns, Test on first page, Load more, JavaScript
+Next buttons, deep scraping and the waits of a browser workflow all work from that copy. Nothing in the copy
+runs and nothing is fetched to make it.
+
+- **Choose the item first.** Use Smart Mode or Browser mode and press Find data, or type the component as the
+  item selector (for the Wake County search page `arcgis-hub-card`) and test the columns on the first page:
+  `h3 a` as the title and as a link column, `.snippet` for the description.
+- **A wait step needs one visible match, not exactly one.** `wait` for `arcgis-hub-card` is correct even
+  though the page has twelve of them. `click`, `fill`, `select`, `check` and `uncheck` act on a control, so
+  their selector must name exactly one.
+- **A failed step says why.** *No element matched this selector within N seconds* means the selector
+  describes nothing on the page (or the page needs longer). Compare it with the visual sample, which shows
+  what ScrapeDesk can read, before raising the wait time. When the Wake County page was checked on
+  2026-12-25 its headline links started with `/maps/`, so a wait for `a[href*="/datasets/"]` matched
+  nothing even though the cards were there (the catalogue changes, so look at the links you actually get).
+  *N elements matched ... but none became visible* and *N elements match this selector, but this step needs
+  exactly one* are the other two answers.
+- **Try it offline.** `/demo/components` on your own ScrapeDesk is a catalogue of eighteen made-up datasets
+  drawn three shadow roots deep, with a Load more button inside a component, optional late drawing
+  (`/demo/components?delay=2000`) and a detail page for each dataset that is made of components too. Smart
+  Mode finds the six cards of the first batch; set the page limit to three or more to collect all eighteen.
+  `/demo/components?paging=next` shows the same catalogue with a Next button that replaces the six cards.
+  A note on the page sits in a *closed* component on purpose: ScrapeDesk does not read it.
+- **What is not read.** Closed shadow roots and the inside of frames (`iframe`) are not read, and nothing is
+  done to open them. A component's own content that it never shows (light content it does not slot) is not
+  read either. Lists that keep only the rows in view mounted give only those rows. A page with more than
+  250,000 elements, or components nested more than 250 levels deep, is refused with a message.
+- **Selectors.** Descendant selectors (`arcgis-hub-card h3 a`) mean the same for waits and for columns. Waits
+  and clicks use the browser's own selector engine, in which `>` follows the real page; columns use the
+  copy, in which slotted content sits where it is shown. A column written with `>` across a slot may need to
+  become a descendant selector.
+
+For news listings, ask for the title, URL, author, points, age and comments. A story's headline address is
+preferred to its vote, hide, flag or site links, relative addresses are made absolute against the page (or its
+`<base>`), and facts that sit in the table row below the headline are read as part of the same record.
+
+### When a requested column is missing
+
+Find data with a description says which requested columns it could not identify and why: *Not identified in
+this sample — price.* means no repeating value in the records is named, labelled or marked like that, so
+nothing was guessed. It then suggests picking the value with the visual sample or reading each item's own
+page. *Not filled in for every record* lists columns that have a value in some records and not in others (for
+example a job post on a news page has no author or points), counted over the records on the page (the
+first 500). **Test on
+first page** adds the same kind of note under the preview: columns with no value at all, and columns with
+values in only some of the items.
+
 ## Choosing columns with local suggestions
 
 Enter the page address and describe the columns, then choose **Suggest

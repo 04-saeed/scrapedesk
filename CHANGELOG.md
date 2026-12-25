@@ -5,6 +5,31 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Pages built from web components (open Shadow DOM, nested several levels) now work in Browser mode. The
+  cause was not a timeout: `page.content()` stops at the first shadow root, so the snapshot that detection,
+  Smart Mode, the visual sample, previews, Load more, deep scraping and the column selectors all read had no
+  cards in it, and a workflow wait needed exactly one match, which failed as soon as a list had many. The
+  browser now returns a bounded, inert, flattened copy of every open root (closed roots, frames and
+  unslotted content stay unread; pages over 250,000 elements or 250 levels are refused with a message), and
+  a wait needs one visible match while clicks and typing still need exactly one. Nothing is patched into the
+  page and no protection is bypassed.
+- A failed workflow step now says why: nothing matched in time, matches were never visible, or too many
+  matched for a click. The generic "Check the selector and timeout" remains for other failures.
+- Smart Mode says so when a plain fetch finds only empty web components and switches to Browser mode. A page
+  that cannot be read in this moment (it is navigating) falls back to its plain content instead of failing,
+  and a disabled or inert Load more button inside a component ends the loop.
+- News-style lists: the headline link is no longer chosen by selector length (which picked vote links);
+  vote, flag, hide and logout links are skipped, headings and longer link text win, relative links follow
+  `<base href>`, and values in the row that follows a record (author, score, comments, age) are matched to
+  the requested columns. Requested columns are never cut by the column cap.
+- Missing values are explained: the review says which requested columns were not found in the sample and
+  why nothing was guessed, which columns are empty for some records ("empty in k of n"), and the first-page
+  preview shows the same hints. `/api/preview` returns `empty_columns` and `partly_empty_columns` for it.
+- Practice page `/demo/components` (and `?delay=`, `?paging=next`, a detail page per dataset, a closed
+  component that is not read) and the tests `test_component_pages.py`, `test_adjacent_rows.py`,
+  `test_components.py`. An opt-in live check, `tests/live_shadow.py`, follows each site's crawl delay (60 s
+  for data.wake.gov), loads one page and opens no dataset pages.
+
 - Kept probe TLS caches and browser test images inside disposable folders.
   A new HTTPS test verifies the child process uses the intended folder.
 

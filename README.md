@@ -156,6 +156,11 @@ script and `/demo/api/limited` answers "too many requests" on purpose.
 with no Next link, for the page parameter step, and `/demo/places` lists businesses with every
 contact column, some of them missing, for the Businesses page.
 
+`/demo/components` is a catalogue drawn by web components with open Shadow DOM three levels deep, a
+Load more button inside a component (or, with `?paging=next`, a Next button that replaces the cards),
+optional late drawing (`?delay=2000`) and detail pages made of components too. Use it to try Smart Mode, the visual sample, Load more and deep scraping on pages
+whose content is not in the page source (see "Pages with web components" in the user guide).
+
 `examples/` holds eleven ready-made scrapers: eight for these practice pages and three for real public
 sources. `scripts/load_examples.py` saves them in a running ScrapeDesk (only on this computer,
 and it runs nothing). [DEMO_WORKFLOWS.md](DEMO_WORKFLOWS.md) is a fifteen-minute demonstration
@@ -365,6 +370,7 @@ python -m pytest
 - It reads a data file once, each time the scraper runs. It does not watch a file or a folder for
   changes, and it does not open password-protected files. Excel macros are never run.
 - Auto-detect is a good first guess, not a guarantee. Unusual layouts need manual selectors.
+- It reads open Shadow DOM, not closed shadow roots or the inside of frames, and it does not try to open them.
 - Schedules run only while the app is open.
 - It has no user accounts. Keep it on your own computer and do not expose it to the internet.
 

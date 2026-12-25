@@ -1,5 +1,48 @@
 # ScrapeDesk Windows verification, 2026-12-25
 
+## Web components and news records: Linux run, not a Windows run (2026-12-25)
+
+This section is a Linux result. This session ran nothing on Windows and contacted no live site.
+
+Environment: Ubuntu 24.04 container, two cores, no internet, CPython 3.14.6, Playwright 1.63.0 with its Chromium,
+scrapy 2.20.0, scrapy-playwright 0.0.48, parsel 1.12.1 and lxml 6.1.3 (`requirements.txt` pins 6.2.1).
+
+**Full suite: 1,938 passed, 0 failed, 2 skipped in 1,689.78 s (28m 09s).** Command:
+`python -m pytest -q --tb=short -p no:cacheprovider -rs`, run once. Both skips say "needs a Git checkout" (the cloud
+copy is not a Git repository); they run on the PC. After that run one test
+(`test_the_copy_runs_no_script_calls_no_constructor_and_fetches_nothing`), a few lines of documentation and the
+wording of two guide sentences were added. `tests/test_components.py` (11 tests) and `tests/test_docs.py` (18 tests)
+were run again and pass. `ruff check --select F,E9` is clean for every changed file; the two older unused imports in
+`app/clean.py` and `tests/test_browser_guard.py` are not part of this change.
+
+The new tests against the code before the change (60edb09 with the practice page and the new tests added):
+
+- `tests/test_component_pages.py`, 10 tests: 10 failed before, 10 pass now. Before: Smart Mode gave no suggestion for the
+  catalogue, the plain snapshot held none of the cards, the first-page preview found 0 records instead of 6, and every wait
+  or click on a list answered "Step 1 (wait) failed. Check the selector and timeout." (it was not a timeout).
+- `tests/test_adjacent_rows.py`, 11 tests: 8 failed before, 3 passed before (they guard what must not change), 11 pass
+  now. Before: the headline of the Hacker News shaped page was the vote address
+  (`https://news.example.org/vote?id=1001&how=up&goto=news`) and the columns were only title, link, rank, sitebit and
+  sitestr.
+- `tests/test_components.py`, 11 tests, new module: 11 pass.
+
+What the new tests cover: the practice page `/demo/components` read by a real Chromium through the API (three nested
+open roots, a closed root that stays unread, late drawing, Smart Mode, the visual sample, Load more, a Next button,
+deep scraping into component detail pages, first-page preview, workflow waits and clicks with their three explanations),
+size and depth limits that refuse instead of truncating, a challenge marker that a component hides, a page that cannot be
+read at that moment, a disabled Load more button inside a component, an inert copy (no script runs, no custom element is
+built, nothing is requested), and a Hacker News shaped page (headline, relative and `<base>` links, the row below each
+story, requested columns kept, missing and partly empty columns explained).
+
+Not shown by this run:
+
+- Windows. The earlier Windows session (its log was supplied by the user) reported the live results below; they were not
+  repeated here and are not in `LIVE_RESULTS.md`: the robots.txt of data.wake.gov allows `/search` with a 60 second crawl
+  delay; the Wake County search page showed 12 of 108 datasets and the Windows check found 12 cards with title, link and
+  snippet, and the visual sample worked; the headline links sampled began with `/maps/`, so a path filter for `/datasets/`
+  matched nothing; Hacker News returned 30 stories with six columns.
+- The new tests on Windows and the live checks of this change: commands G6b and G6c in `PC_TEST_GUIDE.md`.
+
 ## Final Windows run including subprocess isolation
 
 **1,896 passed, 0 failed, 13 skipped in 1,511.33 s (25m 11s).**

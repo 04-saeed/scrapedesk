@@ -176,6 +176,23 @@ seconds apart. The sites are books.toscrape.com, quotes.toscrape.com, the USGS e
 OpenStreetMap's Overpass service. Send me `live-results.md` (it holds addresses without their query parts, counts and
 timings, no secrets). Cases that cannot run are written as "not run", never as a pass. Delete the file afterwards if you like.
 
+**G6b. Web components and a news front page, real sites (slow on purpose).**
+```
+$env:SCRAPEDESK_LIVE_REPORT = "live-results.md"
+.venv\Scripts\python.exe -m pytest -q -s -rs tests/live_shadow.py
+```
+Two cases: the Wake County open-data search page (its `robots.txt` asks for 60 seconds between requests, so the case waits
+61 seconds, loads that one page and opens no dataset page) and the Hacker News front page (one request after a 31-second
+pause). Allow about four minutes and do other work later. Good result: two passes, or a skip with its reason when a site's
+`robots.txt` does not allow the request. A case that cannot run is written as "not run", never as a pass.
+
+**G6c. Web components on your own computer.**
+```
+.venv\Scripts\python.exe -m pytest -q tests/test_components.py tests/test_component_pages.py tests/test_adjacent_rows.py
+```
+Good result: every test passes (about four minutes on the Linux test machine; Windows may take longer). These use the
+practice page `/demo/components` and need no internet.
+
 **G7. Browser view.** Run a Browser-mode scraper on a practice page (for example **Shop (JavaScript)** from
 Guided setup), open the run and look for **Browser view**. Good result: a picture of the shop page with the time
 under the heading. Run an ordinary fast scraper: it has no **Browser view**.

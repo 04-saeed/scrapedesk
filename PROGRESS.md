@@ -1,5 +1,48 @@
 # ScrapeDesk - PROGRESS
 
+## Web components and news-style lists (branch feature/scrapedesk-v2, after 60edb09)
+
+Reported from the Wake County and Hacker News checks: Browser mode drew the Wake County catalogue (12 of 108
+datasets) but detection found nothing, and a workflow wait failed with both `a[href*="/datasets/"]` and
+`arcgis-hub-card`. On Hacker News the automatic detection chose voting links and dropped requested fields.
+
+Findings (reproduced on the practice page, not assumed):
+- `page.content()` ends at the first shadow root. Every consumer of the browser snapshot (Smart Mode, detection,
+  visual sample, preview, Load more, deep scraping, item and column selectors) therefore saw no cards.
+- A workflow `wait` used a strict single-match locator, so a list with many matches failed with the generic
+  "Step 1 (wait) failed. Check the selector and timeout." It was not a timeout.
+- On the Wake page the headline links start with `/maps/`, so `a[href*="/datasets/"]` legitimately matches
+  nothing in the first page of results (reported from the Windows check).
+- Link ranking preferred the shortest selector, which picked `center > a` (vote links); metadata that sits in
+  the row after a record was ignored; the column cap dropped requested columns; relative links were not always
+  resolved against `<base>`; a missing column was only named, never explained.
+
+Changed:
+- Bounded, inert, flattened copy of every open shadow root (`app/engine/rendered.py`), used by the browser
+  handler, `PAGE_HELPERS` (`find`, `settle`), the Next-button path and detection. A failed snapshot falls back
+  to the plain content. Closed roots, frames and unslotted content are not read; limits 250,000 elements, 250
+  levels, the response byte limit. No `attachShadow` patching, no evasion.
+- `workflow.py`: waits need one visible match, interactions exactly one, and failures say which of three things
+  happened (`explain()`).
+- `spider.py`: Load More stops on a disabled, inert or hidden button inside a component.
+- `detect.py`, `assistant.py`, `main.py`, `app.js`, `extract.py`, `smart.py`: custom-element candidates, headline
+  ranking, adjacent-row fields, base-relative links, requested columns kept, missing and partly empty columns
+  explained (review and first-page preview), Smart Mode reason for empty components.
+- `/demo/components` (open roots three levels deep, Load more or Next button, late drawing, detail pages, a
+  closed component) and `tests/test_component_pages.py`, `tests/test_adjacent_rows.py`, `tests/test_components.py`.
+  `tests/live_shadow.py` is the opt-in live check (60 s Wake crawl delay, one page, no dataset pages).
+- Documents: USER_GUIDE, README, LIMITATIONS, SECURITY, ARCHITECTURE, API_DOCUMENTATION, PC_TEST_GUIDE, CHANGELOG,
+  TEST_REPORT. No database or configuration migration; no data touched.
+
+Evidence is in TEST_REPORT.md ("Web components and news records: Linux run"): on Linux the full suite passed (1,938
+passed, 2 skipped that need a Git checkout, 28m 09s); the new page tests fail on the code before the change (10 of 10,
+and 8 of 11 for the news-list tests) and pass after it. The Windows and live results for
+Wake County and Hacker News are those reported by the earlier Windows session; this session ran no Windows
+command and no live request.
+
+Open: run the commands in PC_TEST_GUIDE.md (G6b, G6c) on the Windows computer to confirm the new tests there and
+the live check (observe the 60 s Wake delay). Nothing is pushed, merged or tagged.
+
 ## Phase 7 final isolation verification
 tests/conftest.py and tests/test_tls.py now isolate child interpreter
 certificate caches and screenshots. Restored the original generated TLS

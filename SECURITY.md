@@ -49,6 +49,15 @@ computer's own (127.0.0.1, ::1 or localhost). Setting
 `SCRAPEDESK_ALLOW_REMOTE=1` overrides that refusal and prints a warning at
 every start; do that only behind your own login and HTTPS.
 
+Browser pages that contain open web components are read through an inert copy of the page made in the page's own
+process (`app/engine/rendered.py`). The copy is built with `importNode` into a document that has no browsing
+context, so no script in it runs, no custom element's code is called and nothing is fetched; it is bounded in
+depth, element count and size, and it is refused rather than truncated when it is too big. The page itself is not
+changed. Closed shadow roots and frames stay closed: ScrapeDesk does not patch `attachShadow` or any other part of
+the page to reach them. The original page is also checked for CAPTCHA and bot-check markers, so a component that
+hides one cannot hide it from the check. Robots rules, the network guard and the response size limit apply to the
+page exactly as before.
+
 Use sources you have permission to process. Review robots rules, account
 terms, source licenses and retention obligations. Do not extract private
 contact information. Stop on denial. Use an official API or authorized

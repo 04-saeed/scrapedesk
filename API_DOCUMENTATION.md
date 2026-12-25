@@ -119,8 +119,8 @@ Invoke-RestMethod -Method Post -Uri "$root/api/preview" -Headers @{"X-ScrapeDesk
 | GET /stats | Database statistics |
 | POST /detect | Find candidate records. Mode auto allows engine selection. Optional wanted text requests local ranking, advice and possible detail selectors |
 | POST /pick | Return inert HTML field samples for a source and item selector |
-| POST /workflow/test | Run the submitted browser steps and return completed step count, HTTP status and match count |
-| POST /preview | Extract sample rows from a complete configuration |
+| POST /workflow/test | Run the submitted browser steps and return completed step count, HTTP status and match count. A failed step answers 422 with the step number and the reason: no element matched, none became visible, or too many matched for a step that needs one |
+| POST /preview | Extract sample rows from a complete configuration. Besides `count` and `rows` it returns `empty_columns` (columns with no value in any row read) and `partly_empty_columns` (`name`, `empty`, `of`). Detail columns are judged only on the rows whose detail page was read |
 | POST /ai-suggest | Request optional selector assistance |
 | GET /scrapers | List saved configurations |
 | POST /scrapers | Save a configuration and return the created record with HTTP 201 |

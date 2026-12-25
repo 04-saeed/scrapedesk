@@ -49,7 +49,7 @@ the run (exploring, cleaning, exporting, comparing) does not care where the rows
 |------|----------------|
 | `app/netguard.py` | The one place that decides which addresses ScrapeDesk may contact |
 | `app/engine/guard.py` | The scraping engine's side of those rules |
-| `app/engine/browserguard.py`, `browsercap.py`, `browser_handler.py` | Chromium may only connect through a small local proxy that applies the same rules and a size limit to every response |
+| `app/engine/browserguard.py`, `browsercap.py`, `browser_handler.py`, `rendered.py` | Chromium may only connect through a small local proxy that applies the same rules and a size limit to every response |
 | `app/tls.py` | Which certificate authorities are trusted when a website's HTTPS certificate is checked |
 | `app/vault.py` | Encrypted storage for API keys and other secrets |
 | `app/redact.py` | Hides secrets in anything that is logged, stored or shown |
@@ -253,3 +253,24 @@ language model are **not** part of the automated tests: a few opt-in checks agai
   sequential run can be resumed from its last checkpoint after the person confirms.
 - **Why does it refuse to start on `0.0.0.0`?** Because the dashboard has no login. Anyone who
   could reach the port could start scrapers and read their data.
+
+
+## Browser component snapshots
+
+After the page methods have run, `GuardedHandler` captures the composed document while Chromium still owns the
+page. `rendered.py` imports nodes into an inert document (`importNode`, no browsing context), writes every open
+shadow root into its host and replaces each `<slot>` with its assigned nodes, and bounds depth, node count and
+encoded size. The original document is also checked for challenge markers. A page without open roots, or one
+that cannot be read at that moment (it is navigating), keeps its ordinary response. The same extraction pipeline
+(`extract.py`, `detect.py`, `picker.py`, `details.py`) then handles listings, the visual sample, previews and
+detail pages; in-place Next pagination takes a fresh snapshot per batch.
+
+Two selector worlds meet here. Item, column, wait-for-item and Load more selectors are matched against the
+composed copy (in the page, through `find()` in `spider.py`, or in `parsel` afterwards), so what detection
+suggests is what a run finds. Workflow steps and Next buttons use Playwright locators, which pierce open roots
+and follow the real tree; a wait needs one visible match (`.first`), an interaction needs exactly one, and when
+a step fails `workflow.explain()` says whether nothing matched, nothing was visible or too many matched.
+
+`/demo/components` (`app/demo/routes.py`) is the practice page for all of this, and `tests/test_component_pages.py`
+drives it through the API with a real browser.
+
