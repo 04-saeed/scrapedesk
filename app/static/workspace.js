@@ -188,6 +188,8 @@ function listingPanel(sources) {
   const price = value => h('input', { type: 'number', min: 0, max: 1000000000000, value });
   const low = price(150000), high = price(1500000);
   const order = h('select', {}, option('low', 'Lowest price'), option('high', 'Highest price'), option('address', 'Address'));
+  const fsbo = h('select', { 'aria-label': 'FSBO status' }, option('', 'All statuses'), ...['Confirmed FSBO', 'Possible FSBO', 'Agent-listed', 'Unknown'].map(v => option(v, v)));
+  const exclude = h('input', { type: 'checkbox' });
   const queued = h('input', { type: 'checkbox' });
   source.onchange = () => {
     const selected = sources.find(run => String(run.id) === source.value);
@@ -210,7 +212,7 @@ function listingPanel(sources) {
   function load(offset) {
     const body = { run_id: Number(source.value) || null, authorized: consent.checked, search: search.value, home: home.value,
       minimum: low.value ? Number(low.value) : null, maximum: high.value ? Number(high.value) : null,
-      queued: queued.checked, order: order.value };
+      fsbo: fsbo.value || null, exclude_agents: exclude.checked, queued: queued.checked, order: order.value };
     clear();
     const current = version;
     return busy(show, 'Reading workbook…', async () => {
@@ -240,8 +242,42 @@ function listingPanel(sources) {
         results.append(h('p', { text: 'No listings on this page. Clear filters or refresh the search.' }));
         return;
       }
-      results.append(dataTable(data.columns, data.rows.map(row => ({ ...row,
-        Price: row.Price === '' ? '' : money.format(row.Price) })), []),
+      const table = dataTable(data.columns, data.rows.map(row => ({ ...row,
+        Price: row.Price === '' ? '' : money.format(row.Price) })), []);
+      table.querySelector('thead tr').prepend(h('th', { scope: 'col', text: 'Verification' }));
+      table.querySelectorAll('tbody tr').forEach((tr, i) => {
+        const row = data.rows[i];
+        const edit = h('button', { type: 'button', class: 'btn', text: 'Review FSBO', onclick: () => {
+          const decision = h('select', {}, option('Unknown', 'Unknown'), option('Confirmed FSBO', 'Confirmed FSBO'),
+            option('Agent-listed', 'Agent-listed'), option('Reset', 'Remove manual review'));
+          const evidence = h('input', { maxlength: 150, placeholder: 'Public source and record ID' });
+          const attest = h('input', { type: 'checkbox' });
+          const error = h('p', { role: 'alert' });
+          const dialog = h('dialog', { 'aria-label': 'Review listing', oninput: event => event.stopPropagation() });
+          const save = h('button', { type: 'button', class: 'btn primary', text: 'Save review', onclick: async () => {
+            if (decision.value !== 'Reset' && (!attest.checked || evidence.value.trim().length < 4)) {
+              error.textContent = 'Enter a reference and confirm your review.'; return;
+            }
+            save.disabled = true;
+            try {
+              await api('/property/review', { method: 'POST', body: { authorized: true, run_id: body.run_id,
+                record: row.record, decision: decision.value, source: evidence.value.trim() } });
+              dialog.close();
+              if (current === version) load(0);
+            } catch (e) { error.textContent = e.message; save.disabled = false; }
+          } });
+          dialog.append(h('h2', { text: row.Address }), h('p', { text: row.Evidence }),
+            h('p', { text: 'Confirm FSBO only when a current authorized source explicitly says for sale by owner. Conflicting agent evidence stays Unknown.' }),
+            label('Review decision', decision), label('Evidence reference (no personal details)', evidence),
+            h('label', { class: 'check' }, attest, 'I checked the source and it supports this decision.'),
+            error, save, h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => dialog.close() }));
+          dialog.onclose = () => dialog.remove();
+          results.append(dialog);
+          dialog.showModal();
+        } });
+        tr.prepend(h('td', {}, edit));
+      });
+      results.append(table,
         h('div', { class: 'toolbar' },
           offset > 0 && h('button', { type: 'button', class: 'btn', text: 'Previous listings', onclick: () => load(offset - 25) }),
           h('span', { text: (offset + 1) + '–' + end + ' of ' + data.matched }),
@@ -256,11 +292,16 @@ function listingPanel(sources) {
     h('p', { class: 'hint', text: 'For a new source, import or collect a run with address, price, home_type and either listing_id or zpid columns.' }),
     h('div', { class: 'grid' }, label('Location', search), label('Home type', home),
       label('Minimum price ($)', low), label('Maximum price ($)', high), label('Sort listings', order)),
+    label('FSBO status', fsbo),
+    h('p', { class: 'hint', text: 'Possible means neither agent nor office was reported. Older runs without those checks are Unknown. Confirmation requires manual evidence.' }),
+    h('label', { class: 'check' }, exclude, 'Exclude agent-listed properties'),
     h('label', { class: 'check' }, queued, 'Review queue only'),
     h('label', { class: 'check' }, consent, 'I am authorized to review these saved property records.'),
     h('div', { class: 'toolbar' }, show, h('button', { class: 'btn', type: 'button', text: 'Clear filters', onclick: () => {
       search.value = home.value = low.value = high.value = '';
       order.value = 'low';
+      fsbo.value = '';
+      exclude.checked = false;
       queued.checked = false;
       clear();
     } }), h('a', { class: 'btn', href: '#/imports', text: 'Import a dataset' })), results);
@@ -301,7 +342,8 @@ function areaSearch() {
     if (type.value) params.set('propertyType', type.value);
     if (low.value || high.value) params.set('price', (low.value || '*') + ':' + (high.value || '*'));
     const fields = { listing_id: 'id', address: 'formattedAddress', home_type: 'propertyType', price: 'price',
-      city: 'city', state: 'state', zip_code: 'zipCode', listing_type: 'listingType', status: 'status' };
+      city: 'city', state: 'state', zip_code: 'zipCode', listing_type: 'listingType', status: 'status',
+      agent_present: '!!listingAgent', office_present: '!!listingOffice', mls_name: 'mlsName', mls_number: 'mlsNumber' };
     const start = run.checked;
     const body = {
       name: 'RentCast · ' + (zip.value || area + ', ' + region) + (type.value ? ' · ' + type.value : ''),

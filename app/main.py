@@ -881,12 +881,12 @@ def listing_view(request: workspace.ListingQuery, offset: int = Query(0, ge=0, l
             raise HTTPException(409, "Choose a finished run.")
         fields = output_columns(run["config"], request.run_id)[:-2]
         extras = vault.values_for(run["scraper_id"])
-        keys = [k for k in fields if k in ("address", "price", "home_type", "detail_url", "zpid", "listing_id")]
+        keys = [k for k in fields if k in ("address", "price", "home_type", "detail_url", "zpid", "listing_id", *workspace.SIGNALS)]
         items = db.iter_items(request.run_id)
         table = Table(keys, ([redact.redact_data(str(row.get(k) or ""), extra=extras) for k in keys]
                              for row in items), close=items.close)
     try:
-        result = workspace.listing_report(config.DATA_DIR, request, table)
+        result = workspace.listing_report(config.DATA_DIR, request, table, workspace.reviews(request.run_id))
     except (OSError, FileProblem, csv.Error, UnicodeError):
         raise HTTPException(422, "Cannot read the listing workbook or review queue.") from None
     except ValueError as error:
@@ -900,6 +900,23 @@ def listing_view(request: workspace.ListingQuery, offset: int = Query(0, ge=0, l
         return Response(writer(redact.redact_data(rows), columns), media_type=export.MEDIA[format], headers=headers)
     return JSONResponse({**result, "columns": columns, "rows": redact.redact_data(rows[offset:offset + 25])},
                         headers=headers)
+
+
+@app.post("/api/property/review")
+def review_listing(request: workspace.Review):
+    from datetime import datetime, timezone
+
+    if request.run_id:
+        require_run(request.run_id)
+    value = ""
+    if request.decision != "Reset":
+        source = request.source
+        if len(source) < 4 or not re.fullmatch(r"[\w .,#()/-]+", source) or redact.redact(source) != source:
+            raise HTTPException(422, "Provide a public source name and reference without links or contact details.")
+        value = json.dumps({"decision": request.decision, "source": source,
+                            "date": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")})
+    db.meta_set(workspace.review_key(request.run_id, request.record), value)
+    return {"saved": bool(value)}
 
 
 @app.get("/api/workspaces/{kind}")

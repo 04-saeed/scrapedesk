@@ -1,5 +1,23 @@
 # First extraction and recovery
 
+## Check FSBO status
+
+In Properties choose a finished listing source, authorize review and show
+listings. New RentCast searches store agent and office presence plus MLS
+metadata. Old saved scraper definitions keep their original fields. Create
+a new search for the new columns. An agent or office signal yields Agent-listed.
+Two negative checks yield Possible FSBO. Missing checks yield Unknown.
+MLS numbers and Standard listing type do not establish representation.
+
+Use Review FSBO only after checking a current authorized listing. For
+Confirmed FSBO the evidence must explicitly identify a sale by owner.
+Record a public source name and reference without private information.
+Conflicting representation evidence yields Unknown. Manual reviews apply
+to that run and listing only, or the local workbook ID and address. They
+do not automatically expire. Recheck before use or remove the manual review.
+Select a status and Show listings before exporting Excel or CSV from
+Properties. Excluding agent-listed properties alone also keeps Unknown rows.
+
 ## Review saved property listings
 
 Open **Properties** and choose the saved FSBO workbook or a compatible

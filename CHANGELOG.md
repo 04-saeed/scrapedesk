@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Added FSBO review with evidence and timestamps, status filters, agent
+  exclusion and exports. New RentCast jobs capture agent and office presence
+  and MLS metadata without collecting contact fields.
+
 - Properties can save and start US sale listing searches through RentCast.
   Review compatible API results separately from the local Zillow queue.
 

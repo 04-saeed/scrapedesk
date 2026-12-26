@@ -1,5 +1,15 @@
 # ScrapeDesk Windows verification, 2026-12-25
 
+## FSBO review on Windows
+
+The initial targeted run had 29 passes and one review dialog failure.
+The corrected listing panel suite passed 5/5 including Chromium, manual
+evidence and filtered Excel export. A separate live RentCast test (#12)
+read one page of 100 Los Angeles multifamily listings. All 100 reported
+representation and MLS numbers. The local API returned 100 agent-listed
+rows, zero after exclusion, and 500 Unknown rows for unchanged run #11.
+No other live pages were requested. No full regression rerun for this change.
+
 ## Web components and news records: Linux run, not a Windows run (2026-12-25)
 
 This section is a Linux result. This session ran nothing on Windows and contacted no live site.

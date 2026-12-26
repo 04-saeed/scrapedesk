@@ -55,12 +55,24 @@ def test_listings_in_chromium(server, tmp_path):
                 page.get_by_label("Review queue only").check()
                 show.click()
                 page.get_by_text("1 of 28 unique listings", exact=True).wait_for()
+                page.get_by_text("Review FSBO", exact=True).click()
+                page.get_by_label("Review decision").select_option("Confirmed FSBO")
+                page.get_by_text("Save review", exact=True).click()
+                page.get_by_text("Enter a reference and confirm your review.").wait_for()
+                page.get_by_label("Evidence reference").fill("Authorized directory #55")
+                page.get_by_label("I checked the source").check()
+                page.get_by_text("Save review", exact=True).click()
+                page.locator("td").get_by_text("Confirmed FSBO", exact=True).wait_for()
+                page.get_by_label("FSBO status", exact=True).select_option("Confirmed FSBO")
+                show.click()
+                page.get_by_text("Authorized directory #55").wait_for()
                 with page.expect_download() as saved:
                     page.get_by_text("Export Excel", exact=True).click()
                 dest = tmp_path / "filtered.xlsx"
                 saved.value.save_as(dest)
                 book = load_workbook(dest)
                 assert len(list(book.active.values)) == 2
+                assert "Confirmed FSBO" in str(list(book.active.values))
                 assert "private" not in str(list(book.active.values))
                 book.close()
                 page.get_by_text("Clear filters", exact=True).click()
@@ -111,6 +123,8 @@ def test_area_search_saved_without_network(server):
                                       propertyType="Multi-Family", listingAgent={"phone": "private"})],
                                 source.api_item_path, source.api_fields)
             assert "private" not in str(rows)
+            assert workspace.classify(rows[0])[0] == "Agent-listed"
+            assert workspace.classify(extract_rows([{"id": "test"}], "", source.api_fields)[0])[0] == "Possible FSBO"
             job = snapshot(server, rows)
             page.goto(server.url + "/#/property")
             page.get_by_label("Listing source").select_option(str(job))
@@ -149,3 +163,12 @@ def test_zip_start_opens_monitor(server):
             assert saved[0]["max_pages"] == 1
         finally:
             browser.close()
+
+
+def test_representation_evidence():
+    assert workspace.classify({"listing_type": "Standard"})[0] == "Unknown"
+    assert workspace.classify({"agent_present": "False"})[0] == "Unknown"
+    assert workspace.classify({"office_present": "True"})[0] == "Agent-listed"
+    manual = dict(decision="Confirmed FSBO", date="today", source="Example listing")
+    assert workspace.classify({"agent_present": "True"}, manual)[0] == "Unknown"
+    assert workspace.classify({}, manual)[0] == "Confirmed FSBO"

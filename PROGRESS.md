@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 4 and 5 - FSBO review
+
+app/workspace.py, app/main.py and app/static/workspace.js add scoped manual
+reviews in existing SQLite metadata, four statuses, MLS evidence, filters
+and exports. No schema migration. tests/test_listing_panel.py passed all five
+tests after fixing dialog input bubbling and the status label. Other workspace
+and documentation tests passed in the broader run. See TEST_REPORT.md.
+Next use a provider explicitly covering owner-listed properties. RentCast
+absence of representation is insufficient to confirm seller identity.
+
 ## Phases 4 and 5 - US sale listing searches
 
 Properties now creates RentCast jobs through the existing encrypted API

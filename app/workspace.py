@@ -164,7 +164,45 @@ def results(connection, limit=-1, offset=0):
         yield json.loads(row[0])
 
 # Local listing overview. Only fixed files and allowlisted property fields are read.
-LISTING_FIELDS = ["Address", "Price", "Home type", "Review", "Listing"]
+LISTING_FIELDS = ["Address", "FSBO status", "Price", "Home type", "Evidence", "Reviewed UTC",
+                  "MLS", "MLS number", "Review", "Listing"]
+STATUS = Literal["Confirmed FSBO", "Possible FSBO", "Agent-listed", "Unknown"]
+SIGNALS = ("agent_present", "office_present", "mls_name", "mls_number")
+
+
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    authorized: Literal[True]
+    run_id: int | None = Field(default=None, ge=1, le=2**63-1)
+    record: str = Field(pattern="^[a-f0-9]{64}$")
+    decision: Literal["Confirmed FSBO", "Agent-listed", "Unknown", "Reset"]
+    source: str = Field(default="", max_length=150)
+
+
+def review_key(run_id, record):
+    return f"listing-review:{run_id or 0}:{record}"
+
+
+def reviews(run_id):
+    prefix = review_key(run_id, "")
+    with db.connect() as conn:
+        return {key[len(prefix):]: json.loads(value) for key, value in
+                conn.execute("SELECT key,value FROM meta WHERE key GLOB ?", (prefix + "*",)) if value}
+
+
+def classify(row, manual=None):
+    flags = [str(row.get(k, "")).lower() for k in SIGNALS[:2]]
+    agent = "true" in flags
+    if manual:
+        if agent and manual["decision"] == "Confirmed FSBO":
+            return "Unknown", "Conflict with reported agent or office", manual["date"]
+        return manual["decision"], manual["source"], manual["date"]
+    if agent:
+        return "Agent-listed", "Agent or office reported", ""
+    if flags == ["false", "false"]:
+        return "Possible FSBO", "Neither agent nor office reported", ""
+    return "Unknown", "Missing representation data", ""
+
 
 
 class ListingQuery(BaseModel):
@@ -176,6 +214,8 @@ class ListingQuery(BaseModel):
     minimum: int | None = Field(default=None, ge=0, le=10**12)
     maximum: int | None = Field(default=None, ge=0, le=10**12)
     queued: bool = False
+    fsbo: STATUS | None = None
+    exclude_agents: bool = False
     order: Literal["low", "high", "address"] = "low"
 
 
@@ -187,7 +227,7 @@ def listing_price(value):
         return int(Decimal(match[1]) * {"": 1, "K": 1000, "M": 1000000}[match[2]])
 
 
-def listing_report(folder, query, run_table=None):
+def listing_report(folder, query, run_table=None, decisions=None):
     import csv
     from app.files import xlsxfile
 
@@ -240,10 +280,16 @@ def listing_report(folder, query, run_table=None):
                     or query.minimum is not None and (price is None or price < query.minimum)
                     or query.maximum is not None and (price is None or price > query.maximum)):
                 continue
+            record = hashlib.sha256(json.dumps([query.run_id, identifier, normalize(address)]).encode()).hexdigest()
+            status, evidence, date = classify(row, (decisions or {}).get(record))
+            if (query.fsbo and query.fsbo != status) or (query.exclude_agents and status == "Agent-listed"):
+                continue
             link = row.get("detail_url", "").split("?")[0].split("#")[0]
             if not re.fullmatch(r"https://(?:www\.)?zillow\.com/homedetails/[A-Za-z0-9._%/-]{1,500}", link):
                 link = ""
-            matches.append({"Address": address, "Price": price, "Home type": home,
+            matches.append({"record": record, "FSBO status": status, "Evidence": evidence, "Reviewed UTC": date,
+                            "MLS": row.get("mls_name", ""), "MLS number": row.get("mls_number", ""),
+                            "Address": address, "Price": price, "Home type": home,
                             "Review": ("Queued" if review else "Not queued") if local_ids else "N/A", "Listing": link})
     finally:
         if table.close:
