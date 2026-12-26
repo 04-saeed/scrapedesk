@@ -353,3 +353,12 @@ def looks_js_rendered(html: str) -> bool:
     # Sparse text plus any script at all is enough: a real content page this
     # short wouldn't be a useful scraping target anyway, framework or not.
     return any(marker in lowered for marker in SPA_SHELL_MARKERS) or "<script" in lowered
+
+
+def owner_label(value):
+    return " ".join(value.casefold().split()) in {"fsbo", "for sale by owner", "owner posted"}
+
+
+def keep_property_card(row, mode):
+    return not mode or (bool(row.get("address", "").strip()) and
+                        (mode != "owner" or owner_label(row.get("listing_label", ""))))

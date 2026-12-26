@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
 from app import diagnostics, explorer, itemquery, scrapedo
+from app.engine.extract import keep_property_card
 from app.login import LoginWindow
 from app.demo.datafiles import router as demo_data_router
 from app.demo.routes import router as demo_router
@@ -451,6 +452,7 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
     page = load(settings, settings.item_selector)
     link_selector = settings.detail_link_selector if settings.detail_depth else ""
     pairs = extract_rows_with_links(page["html"], page["url"], settings.item_selector, settings.fields, link_selector)
+    pairs = [(row, link) for row, link in pairs if keep_property_card(row, settings.property_cards)]
     rows = [row for row, _ in pairs]
     read_details = set()  # the rows whose detail page was really read, the only ones a detail column can be judged on
     if settings.detail_depth and settings.detail_fields:
@@ -862,6 +864,53 @@ def run_log(run_id: int):
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     text = redact.redact(text, extra=vault.values_for(run["scraper_id"]))  # again, though the worker hid them already
     return {"log": text[-20_000:]}
+
+
+@app.post("/api/property/cards")
+def property_cards(request: workspace.Cards):
+    from urllib.parse import urlsplit
+    from cssselect import SelectorError
+    from lxml.etree import XPathError
+
+    offline = request.mode == "snapshot"
+    try:
+        url = urlsplit(request.url)
+        if url.scheme not in ("https", "http") or not url.hostname or url.username or url.password:
+            raise ValueError
+        if offline:
+            if not request.html:
+                raise ValueError
+            html, base = request.html, request.url
+        else:
+            if request.html:
+                raise ValueError
+            source = PageSource(start_url=request.url, mode=request.mode, restrict_redirects_to_origin=True)
+            result = load(source, request.selector)
+            html, base = result["html"], result["url"]
+            if result["status"] >= 400 or looks_like_challenge(html):
+                raise HTTPException(422, "Source unavailable or verification required. Collection stopped.")
+        selector, fields = workspace.card_rules(request, html)
+        if len(selector) > 500:
+            raise ValueError
+        pairs = extract_rows_with_links(html, base, selector, fields)
+        if not pairs or not any(row["address"] for row, _ in pairs):
+            raise ValueError
+    except (ValueError, SelectorError, XPathError):
+        raise HTTPException(422, "No matching property addresses. Check URL, card CSS, fields and owner filter.") from None
+    mode = "owner" if request.owner_only else "all"
+    rows = [row for row, _ in pairs if keep_property_card(row, mode)]
+    if offline and not rows:
+        raise HTTPException(422, "No cards matched the selected listing label.")
+    if offline:
+        unique = {}
+        for row in rows:
+            unique.setdefault(row["listing_id"] or workspace.normalize(row["address"]), row)
+        rows = list(unique.values())
+        if len(rows) > 1000:
+            raise HTTPException(422, "Use a smaller snapshot (up to 1,000 cards).")
+    return JSONResponse({"count": len(rows), "rows": redact.redact_data(rows if offline else rows[:5]),
+                         "selector": selector, "fields": [f.model_dump() for f in fields]},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/property/listings")

@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from app import clean, db, redact, vault
+from app.engine.extract import owner_label
 
 Kind = Literal["business", "property"]
 FIELDS = {
@@ -165,9 +166,9 @@ def results(connection, limit=-1, offset=0):
 
 # Local listing overview. Only fixed files and allowlisted property fields are read.
 LISTING_FIELDS = ["Address", "FSBO status", "Price", "Home type", "Evidence", "Reviewed UTC",
-                  "MLS", "MLS number", "Review", "Listing"]
+                  "MLS", "MLS number", "Review", "Listing", "Listing label", "Beds", "Baths", "Area"]
 STATUS = Literal["Confirmed FSBO", "Possible FSBO", "Agent-listed", "Unknown"]
-SIGNALS = ("agent_present", "office_present", "mls_name", "mls_number")
+SIGNALS = ("agent_present", "office_present", "mls_name", "mls_number", "listing_label", "beds", "baths", "area")
 
 
 class Review(BaseModel):
@@ -199,6 +200,8 @@ def classify(row, manual=None):
         return manual["decision"], manual["source"], manual["date"]
     if agent:
         return "Agent-listed", "Agent or office reported", ""
+    if owner_label(row.get("listing_label", "")):
+        return "Possible FSBO", "Owner label on card - verify source", ""
     if flags == ["false", "false"]:
         return "Possible FSBO", "Neither agent nor office reported", ""
     return "Unknown", "Missing representation data", ""
@@ -285,9 +288,18 @@ def listing_report(folder, query, run_table=None, decisions=None):
             if (query.fsbo and query.fsbo != status) or (query.exclude_agents and status == "Agent-listed"):
                 continue
             link = row.get("detail_url", "").split("?")[0].split("#")[0]
-            if not re.fullmatch(r"https://(?:www\.)?zillow\.com/homedetails/[A-Za-z0-9._%/-]{1,500}", link):
+            if not local_ids:
+                try:
+                    parsed = urlsplit(link)
+                    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                        link = ""
+                except ValueError:
+                    link = ""
+            elif not re.fullmatch(r"https://(?:www\.)?zillow\.com/homedetails/[A-Za-z0-9._%/-]{1,500}", link):
                 link = ""
             matches.append({"record": record, "FSBO status": status, "Evidence": evidence, "Reviewed UTC": date,
+                            "Listing label": row.get("listing_label", ""), "Beds": row.get("beds", ""),
+                            "Baths": row.get("baths", ""), "Area": row.get("area", ""),
                             "MLS": row.get("mls_name", ""), "MLS number": row.get("mls_number", ""),
                             "Address": address, "Price": price, "Home type": home,
                             "Review": ("Queued" if review else "Not queued") if local_ids else "N/A", "Listing": link})
@@ -304,3 +316,51 @@ def listing_report(folder, query, run_table=None, decisions=None):
             match["Price"] = ""
     return {"total": len(seen), "duplicates": duplicates, "queued": pending, "queue_available": local_ids and queue.is_file(),
             "types": sorted(types), "matched": len(matches), "rows": matches}
+
+
+class Cards(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    authorized: Literal[True]
+    url: str = Field(max_length=2000)
+    mode: Literal["http", "browser", "snapshot"]
+    html: str = Field(default="", max_length=3000000)
+    selector: str = Field(default="", max_length=200)
+    selectors: dict[str, str] = Field(default_factory=dict, max_length=10)
+    pages: int = Field(default=1, ge=1, le=20)
+    owner_only: bool = False
+
+
+CARD_COLUMNS = {
+    "address": "address, [itemprop=streetAddress], .address, .property-address, .listing-address",
+    "price": "[itemprop=price], .price, .listing-price, .property-price",
+    "home_type": ".home-type, .property-type, [data-field=property-type]",
+    "listing_label": ".listing-type, .listing-label, .badge, .status, [data-field=listing-type]",
+    "beds": ".beds, .bedrooms, [itemprop=numberOfBedrooms]",
+    "baths": ".baths, .bathrooms, [itemprop=numberOfBathroomsTotal]",
+    "area": ".sqft, .area, [itemprop=floorSize]",
+    "detail_url": "h2 a[href], h3 a[href], a[href]",
+}
+
+
+def card_rules(request, html):
+    from parsel import Selector
+    from app.engine.detect import detect
+    from app.models import FieldRule
+
+    page = Selector(text=html)
+    selectors = {**CARD_COLUMNS, **{k: v for k, v in request.selectors.items() if v.strip()}}
+    if selectors.keys() != CARD_COLUMNS.keys():
+        raise ValueError("Unexpected column.")
+    rules = [FieldRule(name=name, selector=css, type="link" if name == "detail_url" else "text")
+             for name, css in selectors.items()]
+    rules.append(FieldRule(name="listing_id", selector=selectors["detail_url"], type="link"))
+    selector = request.selector
+    if not selector:
+        candidates = ["[data-property-card]", ".property-card", ".listing-card", "article"]
+        selector = next((c for c in candidates if any(node.css(selectors["address"]) for node in page.css(c))), "")
+    if not selector:
+        selector = next((r["item_selector"] for r in detect(html, request.url)
+                         if any(node.css(selectors["address"]) for node in page.css(r["item_selector"])[:5])), "")
+    if not selector:
+        raise ValueError("No cards.")
+    return selector, rules

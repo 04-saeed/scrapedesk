@@ -6,7 +6,7 @@ async function workspacePage(id, kind) {
   const { fields, sources, more } = await api(path + '?limit=100');
   if (id !== pageId) return;
   const title = h('h1', { text: business ? 'Business data' : 'Property data' });
-  const heading = business ? [title] : [title, areaSearch(), listingPanel(sources)];
+  const heading = business ? [title] : [title, cardExtractor(), areaSearch(), listingPanel(sources)];
   if (!sources.length) {
     view.replaceChildren(...heading, emptyState('Collect authorized records in a run first.', 'New scraper', '#/new'));
     return;
@@ -371,4 +371,79 @@ function areaSearch() {
         field('Page limit', pages), field('RentCast API key', key)),
       h('p', { class: 'hint', text: 'Requires a separate RentCast key. Saved encrypted with this scraper. Reuse the search from Scrapers and review finished runs below.' }),
       notice, h('label', { class: 'check' }, run, 'Start now using my RentCast allowance'), submit));
+}
+
+function cardExtractor() {
+  const field = (text, input) => h('label', { class: 'labeled' }, h('span', { text }), input);
+  const url = h('input', { type: 'url', required: true, maxlength: 2000, placeholder: 'https://example.org/listings?city=…' });
+  const mode = h('select', {}, h('option', { value: 'http', text: 'Static HTML' }),
+    h('option', { value: 'browser', text: 'Browser (JavaScript)' }),
+    h('option', { value: 'snapshot', text: 'Local HTML file' }));
+  const file = h('input', { type: 'file', accept: '.html,.htm' });
+  const picker = field('Saved page (UTF-8, up to 3 MB)', file);
+  const pages = h('input', { type: 'number', min: 1, max: 20, value: 1, required: true });
+  const selector = h('input', { maxlength: 200, placeholder: 'Auto-detect' });
+  const inputs = {};
+  const columns = ['address', 'price', 'home_type', 'listing_label', 'beds', 'baths', 'area', 'detail_url'];
+  const mapping = columns.map(name => {
+    inputs[name] = h('input', { maxlength: 200, placeholder: 'Automatic' });
+    return field(name.replaceAll('_', ' ') + ' CSS', inputs[name]);
+  });
+  const owner = h('input', { type: 'checkbox' });
+  const consent = h('input', { type: 'checkbox', required: true });
+  const preview = h('div', { class: 'step-body', 'aria-live': 'polite' });
+  const check = h('button', { type: 'submit', class: 'btn primary', text: 'Preview cards' });
+  let version = 0;
+  function reset() {
+    version++;
+    preview.replaceChildren();
+    picker.hidden = mode.value !== 'snapshot';
+    file.required = pages.disabled = !picker.hidden;
+  }
+  reset();
+  async function inspect() {
+    reset();
+    const current = version;
+    const offline = mode.value === 'snapshot';
+    const body = { authorized: consent.checked, mode: mode.value, url: url.value,
+      pages: offline ? 1 : Number(pages.value), selector: selector.value, owner_only: owner.checked,
+      selectors: Object.fromEntries(columns.map(name => [name, inputs[name].value])) };
+    if (offline) {
+      const selected = file.files[0];
+      if (!selected || selected.size > 3000000) throw new Error('Choose a saved HTML file under 3 MB.');
+      body.html = await selected.text();
+    }
+    if (current !== version) return;
+    const result = await api('/property/cards', { method: 'POST', body });
+    if (current !== version) return;
+    const start = h('button', { class: 'btn primary', type: 'button',
+      text: offline ? 'Import extracted cards' : 'Start scraping', onclick: () => busy(start, 'Saving…', async () => {
+        let settings;
+        const name = 'Property cards · ' + new URL(body.url).hostname.slice(0, 70);
+        if (offline) {
+          const sent = await fetch('/api/files/upload?name=property-cards.json', { method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', 'X-ScrapeDesk': '1' }, body: JSON.stringify(result.rows) });
+          if (!sent.ok) throw new Error('Could not import the extracted rows.');
+          settings = { name, mode: 'file', file_id: (await sent.json()).id };
+        } else {
+          settings = { name, mode: body.mode, start_url: body.url, fields: result.fields,
+            item_selector: result.selector, property_cards: body.owner_only ? "owner" : "all", max_pages: body.pages, max_items: 10000,
+            restrict_redirects_to_origin: true, obey_robots: true, delay: 2 };
+        }
+        const saved = await api('/scrapers', { method: 'POST', body: settings });
+        await startRun(saved.id);
+      }) });
+    preview.append(h('h3', { text: result.count + ' matching cards on this page' }),
+      result.count ? dataTable(columns, result.rows.slice(0, 5), []) :
+        h('p', { text: 'No owner labels matched. Check the listing label CSS. Subsequent pages may still match.' }), start);
+  }
+  return h('details', { class: 'sheet step-body' }, h('summary', { text: 'Property card extractor' }),
+    h('form', { class: 'step-body', oninput: reset, onsubmit: e => { e.preventDefault(); busy(check, 'Reading cards…', inspect); } },
+      h('p', { class: 'hint', text: 'Use an authorized filtered page or a saved HTML file. Local files use the original URL only to resolve links. Online runs follow same-site Next links.' }),
+      field('Filtered listing URL', url), h('div', { class: 'grid' }, field('Card source', mode), field('Maximum pages', pages)),
+      picker, h('details', {}, h('summary', { text: 'Adjust card and field selectors' }),
+        field('Card CSS', selector), h('div', { class: 'grid' }, mapping)),
+      h('label', { class: 'check' }, owner, 'Only cards with an explicit owner label (FSBO, For sale by owner or Owner posted)'),
+      h('label', { class: 'check' }, consent, 'I am authorized to extract and reuse these property cards.'),
+      check, preview));
 }

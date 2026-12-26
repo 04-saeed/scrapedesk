@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Properties now previews authorized listing pages or saved HTML and
+  imports card fields. An optional owner-label filter uses exact matches.
+
 - Added FSBO review with evidence and timestamps, status filters, agent
   exclusion and exports. New RentCast jobs capture agent and office presence
   and MLS metadata without collecting contact fields.

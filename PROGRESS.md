@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 2 and 4 - property card extraction
+
+app/main.py, app/models.py, app/engine/extract.py, app/engine/spider.py,
+app/workspace.py and app/static/workspace.js add authorized page previews,
+saved HTML extraction, owner-label filtering and property review. Added
+tests/test_property_cards.py and updated USER_GUIDE.md and CHANGELOG.md.
+72 targeted Windows tests passed including Chromium, offline import and
+same-site pagination. Local server preview returned one synthetic match.
+No external source or paid call. No migrations. Next validate selectors
+against each permitted source. Live Zillow collection remains unverified
+and outside this workflow without permission.
+
 ## Phases 4 and 5 - FSBO review
 
 app/workspace.py, app/main.py and app/static/workspace.js add scoped manual

@@ -1,5 +1,25 @@
 # First extraction and recovery
 
+## Property card extractor
+
+Open Properties → Property card extractor. Use only pages you have
+permission to extract and reuse. Enter the full filtered URL, then choose
+Static HTML or Browser for a live source. Browser renders JavaScript.
+Online runs follow same-site Next links up to the page limit. The preview
+and the subsequent run each load the first page. Avoid URLs with secrets.
+
+For offline processing select Local HTML file and a UTF-8 snapshot under
+3 MB. The original URL resolves relative links. Scripts are not executed.
+The file must already contain the rendered card markup. Up to 1,000 unique
+cards can be imported from one snapshot. Import stores extracted JSON.
+
+Under Adjust card and field selectors, use CSS relative to each card.
+Check authorization and preview the first five matches. The owner filter
+accepts only FSBO, For sale by owner or Owner posted in the listing label.
+Verify ambiguous labels before making decisions. Start scraping or import
+the extracted cards, then use the run's Excel or CSV downloads. Review the
+finished source under Properties for deduplication and manual FSBO review.
+
 ## Check FSBO status
 
 In Properties choose a finished listing source, authorize review and show

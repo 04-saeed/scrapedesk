@@ -15,7 +15,7 @@ from scrapy_playwright.page import PageMethod
 from app import config, db, netguard, processes, profiles, redact, tls, vault
 from app.engine.browsercap import check_session
 from app.engine import button_pages, details, guard, proxy, rendered, snapshot, workflow
-from app.engine.extract import (NOT_FOUND, extract_rows_with_links, find_next_url,
+from app.engine.extract import (NOT_FOUND, keep_property_card, extract_rows_with_links, find_next_url,
                                 increment_page, is_xpath, looks_like_challenge)
 
 # Shared by both page scripts below: wait for content to settle after it changes.
@@ -439,6 +439,8 @@ class ListingSpider(BaseSpider):
 
     def process_pairs(self, pairs, url, allow_details=True):
         for row, detail_url in pairs:
+            if not keep_property_card(row, getattr(self.source, "property_cards", "")):
+                continue
             if self.outcome.rows + self.pending_rows >= self.source.max_items:
                 return
             detail_url = details.clean_link(detail_url)
