@@ -881,7 +881,7 @@ def listing_view(request: workspace.ListingQuery, offset: int = Query(0, ge=0, l
             raise HTTPException(409, "Choose a finished run.")
         fields = output_columns(run["config"], request.run_id)[:-2]
         extras = vault.values_for(run["scraper_id"])
-        keys = [k for k in fields if k in ("address", "price", "home_type", "detail_url", "zpid")]
+        keys = [k for k in fields if k in ("address", "price", "home_type", "detail_url", "zpid", "listing_id")]
         items = db.iter_items(request.run_id)
         table = Table(keys, ([redact.redact_data(str(row.get(k) or ""), extra=extras) for k in keys]
                              for row in items), close=items.close)

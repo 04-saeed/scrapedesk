@@ -1,5 +1,23 @@
 # Optional services
 
+## RentCast sale listings
+
+Open Properties → New area search · RentCast. Supply a case-sensitive city
+and two-letter state or a five-digit ZIP. Optional filters cover property
+type and inclusive price limits. A separate RentCast API key is required.
+It is encrypted with the saved scraper. Saving alone makes no provider call.
+Select Start now to run, or rerun from Scrapers. Successful API requests
+count toward provider usage. Begin with one page. Each page requests 100
+records and offset advances by 100. A page limit is not a billing cap.
+
+Select a finished run in Properties → Listing source and confirm permission
+to review it. Data and exports are also available from the run. Listings
+are active sale records, not verified FSBO results. The integration selects
+property fields only and does not populate the local Zillow review queue.
+
+[Sale endpoint](https://developers.rentcast.io/reference/sale-listings)
+and [search syntax](https://developers.rentcast.io/reference/search-queries).
+
 ## Scrape.do account checks
 
 Restart ScrapeDesk and open General settings. Paste the token into the masked

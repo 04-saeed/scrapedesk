@@ -6,7 +6,7 @@ async function workspacePage(id, kind) {
   const { fields, sources, more } = await api(path + '?limit=100');
   if (id !== pageId) return;
   const title = h('h1', { text: business ? 'Business data' : 'Property data' });
-  const heading = business ? [title] : [title, listingPanel(sources)];
+  const heading = business ? [title] : [title, areaSearch(), listingPanel(sources)];
   if (!sources.length) {
     view.replaceChildren(...heading, emptyState('Collect authorized records in a run first.', 'New scraper', '#/new'));
     return;
@@ -180,7 +180,8 @@ function listingPanel(sources) {
   const label = (text, input) => h('label', { class: 'labeled' }, h('span', { text }), input);
   const option = (value, text) => h('option', { value, text });
   const source = h('select', {}, option('', 'Saved FSBO workbook'),
-    sources.filter(run => ['address', 'price', 'home_type', 'zpid'].every(k => run.columns.includes(k)))
+    sources.filter(run => ['address', 'price', 'home_type'].every(k => run.columns.includes(k)) &&
+      (run.columns.includes('zpid') || run.columns.includes('listing_id')))
       .map(run => option(run.id, '#' + run.id + ' � ' + run.name)));
   const search = h('input', { type: 'search', placeholder: 'City, state, ZIP or street', maxlength: 120 });
   const home = h('select', { value: 'Multi Family' }, option('', 'All types'), option('Multi Family', 'Multi Family'));
@@ -188,6 +189,16 @@ function listingPanel(sources) {
   const low = price(150000), high = price(1500000);
   const order = h('select', {}, option('low', 'Lowest price'), option('high', 'Highest price'), option('address', 'Address'));
   const queued = h('input', { type: 'checkbox' });
+  source.onchange = () => {
+    const selected = sources.find(run => String(run.id) === source.value);
+    queued.disabled = Boolean(selected && !selected.columns.includes('zpid'));
+    queued.checked = false;
+    home.value = selected ? '' : 'Multi Family';
+    low.value = selected ? '' : '150000';
+    high.value = selected ? '' : '1500000';
+    search.value = '';
+    clear();
+  };
   const consent = h('input', { type: 'checkbox', required: true });
   const results = h('div', { class: 'step-body', 'aria-live': 'polite' });
   const show = h('button', { class: 'btn primary', type: 'submit', text: 'Show listings' });
@@ -240,9 +251,9 @@ function listingPanel(sources) {
   }
   return h('form', { class: 'sheet step-body', oninput: clear, onsubmit: event => { event.preventDefault(); load(0); } },
     h('h2', { text: 'Property listings' }),
-    h('p', { class: 'hint', text: 'Reads zillow_fsbo.xlsx and matches the local review queue by listing ID. No live searches or paid lookups.' }),
+    h('p', { class: 'hint', text: 'Review saved data without another API call. The local review queue applies only to Zillow IDs.' }),
     label('Listing source', source),
-    h('p', { class: 'hint', text: 'For a new source, import or collect a run with address, price, home_type and zpid columns.' }),
+    h('p', { class: 'hint', text: 'For a new source, import or collect a run with address, price, home_type and either listing_id or zpid columns.' }),
     h('div', { class: 'grid' }, label('Location', search), label('Home type', home),
       label('Minimum price ($)', low), label('Maximum price ($)', high), label('Sort listings', order)),
     h('label', { class: 'check' }, queued, 'Review queue only'),
@@ -253,4 +264,69 @@ function listingPanel(sources) {
       queued.checked = false;
       clear();
     } }), h('a', { class: 'btn', href: '#/imports', text: 'Import a dataset' })), results);
+}
+
+function areaSearch() {
+  const field = (name, control) => h('label', { class: 'labeled' }, h('span', { text: name }), control);
+  const city = h('input', { placeholder: 'Los Angeles', maxlength: 60 });
+  const state = h('input', { placeholder: 'CA', maxlength: 2, pattern: '[A-Za-z]{2}' });
+  const zip = h('input', { inputmode: 'numeric', pattern: '[0-9]{5}', maxlength: 5, placeholder: 'Five digits' });
+  const type = h('select', {}, h('option', { value: '', text: 'All property types' }),
+    ['Single Family', 'Condo', 'Townhouse', 'Manufactured', 'Multi-Family', 'Apartment', 'Land']
+      .map(text => h('option', { text, value: text })));
+  const amount = () => h('input', { type: 'number', min: 0, max: 1000000000000, placeholder: 'Any' });
+  const low = amount(), high = amount();
+  const pages = h('input', { type: 'number', value: 1, min: 1, max: 20, required: true });
+  const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 256, required: true });
+  const run = h('input', { type: 'checkbox' });
+  const notice = h('p', { role: 'status', class: 'hint' });
+  const submit = h('button', { class: 'btn primary', type: 'submit' });
+  function summary() {
+    submit.textContent = run.checked ? 'Save and start collection' : 'Save area search';
+    notice.textContent = pages.validity.valid ?
+      'Up to ' + Number(pages.value) * 100 + ' records · 100 per page. Provider usage applies to each successful request. Retries may add requests.' :
+      'Choose 1 to 20 pages.';
+  }
+  pages.oninput = run.onchange = summary;
+  summary();
+  async function save() {
+    const area = city.value.trim(), region = state.value.trim().toUpperCase();
+    if (zip.value ? area || region : !area || !region) throw new Error('Enter either city and state together or a ZIP code alone.');
+    if (area.includes(',')) throw new Error('Use one city per search.');
+    if (low.value && high.value && +low.value > +high.value) throw new Error('Check the price range.');
+    if (!key.value.trim()) throw new Error('Enter your RentCast API key.');
+    const params = new URLSearchParams({ status: 'Active', limit: '100', offset: '0' });
+    if (zip.value) params.set('zipCode', zip.value);
+    else { params.set('city', area); params.set('state', region); }
+    if (type.value) params.set('propertyType', type.value);
+    if (low.value || high.value) params.set('price', (low.value || '*') + ':' + (high.value || '*'));
+    const fields = { listing_id: 'id', address: 'formattedAddress', home_type: 'propertyType', price: 'price',
+      city: 'city', state: 'state', zip_code: 'zipCode', listing_type: 'listingType', status: 'status' };
+    const start = run.checked;
+    const body = {
+      name: 'RentCast · ' + (zip.value || area + ', ' + region) + (type.value ? ' · ' + type.value : ''),
+      mode: 'api', start_url: 'https://api.rentcast.io/v1/listings/sale?' + params,
+      api_auth_type: 'api_key_header', api_auth_name: 'X-Api-Key', api_headers: { 'X-Api-Key': key.value.trim() },
+      api_fields: Object.entries(fields).map(([name, path]) => ({ name, path })),
+      api_pagination: 'offset_param', api_page_param: 'offset', api_page_size: 100,
+      max_pages: Number(pages.value), max_items: 100 * Number(pages.value), delay: 2
+    };
+    const saved = await api('/scrapers', { method: 'POST', body });
+    key.value = '';
+    if (start) {
+      try { await startRun(saved.id); }
+      catch { throw new Error('Search saved. Check Runs before starting it again from Scrapers.'); }
+    } else {
+      toast('Area search saved. Start it from Scrapers.');
+      location.hash = '#/scrapers';
+    }
+  }
+  return h('details', { class: 'sheet step-body' }, h('summary', { text: 'New area search · RentCast' }),
+    h('form', { class: 'step-body', onsubmit: event => { event.preventDefault(); busy(submit, 'Saving…', save); } },
+      h('p', { text: 'Active US sale listings, including agent listings. This feed does not verify FSBO status. Enter a case-sensitive city and state or a ZIP code.' }),
+      h('div', { class: 'grid' }, field('Search city', city), field('State code', state), field('Search ZIP', zip),
+        field('Search property type', type), field('From price ($)', low), field('To price ($)', high),
+        field('Page limit', pages), field('RentCast API key', key)),
+      h('p', { class: 'hint', text: 'Requires a separate RentCast key. Saved encrypted with this scraper. Reuse the search from Scrapers and review finished runs below.' }),
+      notice, h('label', { class: 'check' }, run, 'Start now using my RentCast allowance'), submit));
 }

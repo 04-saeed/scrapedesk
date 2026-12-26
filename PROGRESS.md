@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 4 and 5 - US sale listing searches
+
+Properties now creates RentCast jobs through the existing encrypted API
+scraper, with city/state or ZIP, price, type and offset pagination. Updated
+app/static/workspace.js, app/main.py and app/workspace.py. Property review
+keeps listing_id separate from the local Zillow queue. tests/test_listing_panel.py
+covers Chromium configuration and simulated results. All 29 targeted tests passed. See SERVICE_SETUP.md.
+No live provider run or FSBO attribution. Next verify one authorized page
+with a RentCast key and usage allowance.
+
 ## Phase 5 - Scrape.do account settings
 
 app/scrapedo.py, app/main.py and app/static/library.js add encrypted

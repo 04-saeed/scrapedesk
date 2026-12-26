@@ -195,13 +195,15 @@ def listing_report(folder, query, run_table=None):
         raise ValueError("Minimum price exceeds maximum price.")
     book = folder / "zillow_fsbo.xlsx"
     queue = folder / "skip_trace_queue.csv"
-    for path in ((book, queue) if run_table is None else (queue,)):
+    local_ids = run_table is None or "zpid" in run_table.columns
+    paths = (book, queue) if run_table is None else ((queue,) if local_ids else ())
+    for path in paths:
         if path.is_symlink() or (path.exists() and path.resolve().parent != folder.resolve()):
             raise ValueError("Use regular files in the data folder.")
     if run_table is None and not book.is_file():
         raise ValueError("No saved FSBO workbook found. Use Data imports to add an authorized property dataset.")
     queued = set()
-    if queue.is_file():
+    if local_ids and queue.is_file():
         if queue.stat().st_size > 5_000_000:
             raise ValueError("Review queue exceeds 5 MB.")
         with queue.open(encoding="utf-8-sig", newline="") as stream:
@@ -213,7 +215,8 @@ def listing_report(folder, query, run_table=None):
     seen, types, matches = set(), set(), []
     count = duplicates = pending = 0
     try:
-        if not {"address", "home_type", "price", "zpid"} <= set(table.columns):
+        id_field = "zpid" if local_ids else "listing_id"
+        if not {"address", "home_type", "price", id_field} <= set(table.columns):
             raise ValueError("Expected address, home_type, price and zpid in the listing workbook.")
         for cells in table.rows():
             count += 1
@@ -221,13 +224,13 @@ def listing_report(folder, query, run_table=None):
                 raise ValueError("Use Data imports for workbooks over 10,000 rows.")
             row = dict(zip(table.columns, cells))
             address = row["address"].strip()[:300]
-            identifier = row["zpid"].strip()
+            identifier = row[id_field].strip()
             key = ("id", identifier) if identifier else ("address", normalize(address))
             if key in seen:
                 duplicates += 1
                 continue
             seen.add(key)
-            home = row["home_type"].replace("_", " ").strip().title()[:80] or "Unknown"
+            home = row["home_type"].replace("_", " ").replace("-", " ").strip().title()[:80] or "Unknown"
             types.add(home)
             price = listing_price(row["price"])
             review = bool(identifier and identifier in queued)
@@ -241,7 +244,7 @@ def listing_report(folder, query, run_table=None):
             if not re.fullmatch(r"https://(?:www\.)?zillow\.com/homedetails/[A-Za-z0-9._%/-]{1,500}", link):
                 link = ""
             matches.append({"Address": address, "Price": price, "Home type": home,
-                            "Review": "Queued" if review else "Not queued", "Listing": link})
+                            "Review": ("Queued" if review else "Not queued") if local_ids else "N/A", "Listing": link})
     finally:
         if table.close:
             table.close()
@@ -253,5 +256,5 @@ def listing_report(folder, query, run_table=None):
     for match in matches:
         if match["Price"] is None:
             match["Price"] = ""
-    return {"total": len(seen), "duplicates": duplicates, "queued": pending, "queue_available": queue.is_file(),
+    return {"total": len(seen), "duplicates": duplicates, "queued": pending, "queue_available": local_ids and queue.is_file(),
             "types": sorted(types), "matched": len(matches), "rows": matches}

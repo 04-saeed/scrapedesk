@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Properties can save and start US sale listing searches through RentCast.
+  Review compatible API results separately from the local Zillow queue.
+
 - Added Scrape.do to General settings with an encrypted token, connection
   testing, remaining monthly credits, available slots and credential removal.
 

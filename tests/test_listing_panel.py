@@ -72,3 +72,80 @@ def test_listings_in_chromium(server, tmp_path):
     finally:
         for path in files:
             path.unlink()
+
+
+def test_area_search_saved_without_network(server):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app.engine.api_extract import extract_rows
+    from app.models import ScraperConfig
+    from test_workspaces import snapshot
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(6000)
+            page.goto(server.url + "/#/property")
+            page.get_by_text("New area search · RentCast").click()
+            page.get_by_label("Search city").fill("Los Angeles")
+            page.get_by_label("State code").fill("ca")
+            page.get_by_label("Search property type").select_option("Multi-Family")
+            page.get_by_label("From price").fill("150000")
+            page.get_by_label("Page limit").fill("2")
+            page.get_by_label("RentCast API key").fill("synthetic-rentcast-token")
+            with page.expect_response(lambda r: r.url.endswith("/api/scrapers") and r.request.method == "POST") as saved:
+                page.get_by_text("Save area search", exact=True).click()
+            assert saved.value.status == 201, saved.value.text()
+            assert "synthetic-rentcast-token" not in saved.value.text()
+            body = saved.value.request.post_data_json
+            source = ScraperConfig(**body)
+            parts = urlsplit(source.start_url)
+            assert parts.netloc == "api.rentcast.io" and parts.path == "/v1/listings/sale"
+            assert parse_qs(parts.query) == dict(city=["Los Angeles"], state=["CA"], limit=["100"],
+                                                offset=["0"], price=["150000:*"], status=["Active"],
+                                                propertyType=["Multi-Family"])
+            assert source.api_page_size == 100 and source.max_pages == 2
+            assert source.api_pagination == "offset_param" and source.api_page_param == "offset"
+            rows = extract_rows([dict(id="a", formattedAddress="Example Street", price=200000,
+                                      propertyType="Multi-Family", listingAgent={"phone": "private"})],
+                                source.api_item_path, source.api_fields)
+            assert "private" not in str(rows)
+            job = snapshot(server, rows)
+            page.goto(server.url + "/#/property")
+            page.get_by_label("Listing source").select_option(str(job))
+            page.get_by_label("I am authorized to review").check()
+            page.get_by_text("Show listings", exact=True).click()
+            page.get_by_text("Example Street", exact=True).wait_for()
+            assert page.get_by_label("Review queue only").is_disabled()
+        finally:
+            browser.close()
+
+
+def test_zip_start_opens_monitor(server):
+    from urllib.parse import parse_qs, urlsplit
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(6000)
+            saved = []
+            def intercept(route):
+                saved.append(route.request.post_data_json)
+                route.fulfill(status=201, json={"id": 7654321})
+
+            page.route("**/api/scrapers", intercept)
+            page.route("**/api/scrapers/7654321/run", lambda route: route.fulfill(json={"run_id": 987654}))
+            page.goto(server.url + "/#/property")
+            page.get_by_text("New area search · RentCast").click()
+            page.get_by_label("Search ZIP").fill("02108")
+            page.get_by_label("RentCast API key").fill("test-only")
+            page.get_by_label("Start now using").check()
+            page.get_by_text("Save and start collection").click()
+            page.wait_for_url("**/#/run/987654")
+            params = parse_qs(urlsplit(saved[0]["start_url"]).query)
+            assert params["zipCode"] == ["02108"] and "city" not in params
+            assert saved[0]["max_pages"] == 1
+        finally:
+            browser.close()
