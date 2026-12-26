@@ -162,3 +162,96 @@ def crm_rows(rows, profile: str):
 def results(connection, limit=-1, offset=0):
     for row in connection.execute("SELECT data FROM merged ORDER BY rowid LIMIT ? OFFSET ?", (limit, offset)):
         yield json.loads(row[0])
+
+# Local listing overview. Only fixed files and allowlisted property fields are read.
+LISTING_FIELDS = ["Address", "Price", "Home type", "Review", "Listing"]
+
+
+class ListingQuery(BaseModel):
+    run_id: int | None = Field(default=None, ge=1, le=2**63-1)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    authorized: bool = False
+    search: str = Field(default="", max_length=120)
+    home: str = Field(default="", max_length=80)
+    minimum: int | None = Field(default=None, ge=0, le=10**12)
+    maximum: int | None = Field(default=None, ge=0, le=10**12)
+    queued: bool = False
+    order: Literal["low", "high", "address"] = "low"
+
+
+def listing_price(value):
+    from decimal import Decimal
+
+    match = re.fullmatch(r"\$?([0-9]{1,12}(?:\.\d{1,4})?)\s*([KM]?)", value.upper().replace(",", "").strip())
+    if match:
+        return int(Decimal(match[1]) * {"": 1, "K": 1000, "M": 1000000}[match[2]])
+
+
+def listing_report(folder, query, run_table=None):
+    import csv
+    from app.files import xlsxfile
+
+    if query.minimum is not None and query.maximum is not None and query.minimum > query.maximum:
+        raise ValueError("Minimum price exceeds maximum price.")
+    book = folder / "zillow_fsbo.xlsx"
+    queue = folder / "skip_trace_queue.csv"
+    for path in ((book, queue) if run_table is None else (queue,)):
+        if path.is_symlink() or (path.exists() and path.resolve().parent != folder.resolve()):
+            raise ValueError("Use regular files in the data folder.")
+    if run_table is None and not book.is_file():
+        raise ValueError("No saved FSBO workbook found. Use Data imports to add an authorized property dataset.")
+    queued = set()
+    if queue.is_file():
+        if queue.stat().st_size > 5_000_000:
+            raise ValueError("Review queue exceeds 5 MB.")
+        with queue.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if "zpid" not in (reader.fieldnames or []):
+                raise ValueError("The review queue needs a zpid column.")
+            queued = {r["zpid"].strip() for r in reader if r.get("zpid")}
+    table = run_table if run_table is not None else xlsxfile.open_table(book)
+    seen, types, matches = set(), set(), []
+    count = duplicates = pending = 0
+    try:
+        if not {"address", "home_type", "price", "zpid"} <= set(table.columns):
+            raise ValueError("Expected address, home_type, price and zpid in the listing workbook.")
+        for cells in table.rows():
+            count += 1
+            if count > 10000:
+                raise ValueError("Use Data imports for workbooks over 10,000 rows.")
+            row = dict(zip(table.columns, cells))
+            address = row["address"].strip()[:300]
+            identifier = row["zpid"].strip()
+            key = ("id", identifier) if identifier else ("address", normalize(address))
+            if key in seen:
+                duplicates += 1
+                continue
+            seen.add(key)
+            home = row["home_type"].replace("_", " ").strip().title()[:80] or "Unknown"
+            types.add(home)
+            price = listing_price(row["price"])
+            review = bool(identifier and identifier in queued)
+            pending += review
+            if (query.home and home != query.home or query.queued and not review
+                    or normalize(query.search) not in normalize(address)
+                    or query.minimum is not None and (price is None or price < query.minimum)
+                    or query.maximum is not None and (price is None or price > query.maximum)):
+                continue
+            link = row.get("detail_url", "").split("?")[0].split("#")[0]
+            if not re.fullmatch(r"https://(?:www\.)?zillow\.com/homedetails/[A-Za-z0-9._%/-]{1,500}", link):
+                link = ""
+            matches.append({"Address": address, "Price": price, "Home type": home,
+                            "Review": "Queued" if review else "Not queued", "Listing": link})
+    finally:
+        if table.close:
+            table.close()
+    if query.order == "address":
+        matches.sort(key=lambda r: normalize(r["Address"]))
+    else:
+        sign = -1 if query.order == "high" else 1
+        matches.sort(key=lambda r: (r["Price"] is None, sign * (r["Price"] or 0)))
+    for match in matches:
+        if match["Price"] is None:
+            match["Price"] = ""
+    return {"total": len(seen), "duplicates": duplicates, "queued": pending, "queue_available": queue.is_file(),
+            "types": sorted(types), "matched": len(matches), "rows": matches}

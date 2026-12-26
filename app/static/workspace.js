@@ -6,8 +6,9 @@ async function workspacePage(id, kind) {
   const { fields, sources, more } = await api(path + '?limit=100');
   if (id !== pageId) return;
   const title = h('h1', { text: business ? 'Business data' : 'Property data' });
+  const heading = business ? [title] : [title, listingPanel(sources)];
   if (!sources.length) {
-    view.replaceChildren(title, emptyState('Collect authorized records in a run first.', 'New scraper', '#/new'));
+    view.replaceChildren(...heading, emptyState('Collect authorized records in a run first.', 'New scraper', '#/new'));
     return;
   }
   const human = key => key.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
@@ -158,7 +159,7 @@ async function workspacePage(id, kind) {
       h('a', { href, download: kind + '-records.' + extension }).click();
       setTimeout(() => URL.revokeObjectURL(href), 30000);
     }) });
-  view.replaceChildren(title, h('section', { class: 'step-body sheet workspace-maps', oninput: invalidate },
+  view.replaceChildren(...heading, h('section', { class: 'step-body sheet workspace-maps', oninput: invalidate },
     h('h2', { text: 'Combine finished runs' }),
     h('p', { class: 'hint', text: 'Map each source to the same columns. The first matching record wins when deduplicating. Source URLs, timestamps and run IDs stay attached.' }),
     h('div', { class: 'toolbar' }, label('Source run', source), older,
@@ -173,4 +174,83 @@ async function workspacePage(id, kind) {
     business && h('p', { class: 'hint', text: 'Completeness measures four contact fields. Quality checks six indicators including the name, source and contact syntax. Scores do not verify ownership or deliverability.' }),
     h('div', { class: 'toolbar' }, show, crm && label('Column names', crm), label('Export format', format), download),
     crmNote, preview);
+}
+
+function listingPanel(sources) {
+  const label = (text, input) => h('label', { class: 'labeled' }, h('span', { text }), input);
+  const option = (value, text) => h('option', { value, text });
+  const source = h('select', {}, option('', 'Saved FSBO workbook'),
+    sources.filter(run => ['address', 'price', 'home_type', 'zpid'].every(k => run.columns.includes(k)))
+      .map(run => option(run.id, '#' + run.id + ' � ' + run.name)));
+  const search = h('input', { type: 'search', placeholder: 'City, state, ZIP or street', maxlength: 120 });
+  const home = h('select', { value: 'Multi Family' }, option('', 'All types'), option('Multi Family', 'Multi Family'));
+  const price = value => h('input', { type: 'number', min: 0, max: 1000000000000, value });
+  const low = price(150000), high = price(1500000);
+  const order = h('select', {}, option('low', 'Lowest price'), option('high', 'Highest price'), option('address', 'Address'));
+  const queued = h('input', { type: 'checkbox' });
+  const consent = h('input', { type: 'checkbox', required: true });
+  const results = h('div', { class: 'step-body', 'aria-live': 'polite' });
+  const show = h('button', { class: 'btn primary', type: 'submit', text: 'Show listings' });
+  let version = 0;
+  function clear() {
+    version++;
+    results.replaceChildren();
+  }
+  function load(offset) {
+    const body = { run_id: Number(source.value) || null, authorized: consent.checked, search: search.value, home: home.value,
+      minimum: low.value ? Number(low.value) : null, maximum: high.value ? Number(high.value) : null,
+      queued: queued.checked, order: order.value };
+    clear();
+    const current = version;
+    return busy(show, 'Reading workbook…', async () => {
+      const data = await api('/property/listings?offset=' + offset, { method: 'POST', body });
+      if (current !== version) return;
+      home.replaceChildren(option('', 'All types'), ...Array.from(new Set(['Multi Family', ...data.types])).map(t => option(t, t)));
+      home.value = body.home;
+      const download = (ext, text) => {
+        const button = h('button', { type: 'button', class: 'btn', text, onclick: () => busy(button, 'Preparing…', async () => {
+          const response = await fetch('/api/property/listings?format=' + ext, { method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-ScrapeDesk': '1' }, body: JSON.stringify(body) });
+          if (!response.ok) throw new Error('Unable to export. Refresh the listings and try again.');
+          const blob = await response.blob();
+          if (version !== current) return;
+          const href = URL.createObjectURL(blob);
+          h('a', { href, download: 'property-listings.' + ext }).click();
+          setTimeout(() => URL.revokeObjectURL(href), 30000);
+        }) });
+        return button;
+      };
+      const end = offset + data.rows.length;
+      const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+      results.append(h('h3', { text: data.matched + ' of ' + data.total + ' unique listings' }),
+        h('p', { class: 'hint', text: (data.queue_available ? data.queued + ' queued in source' : 'No review queue file') +
+          ' · ' + data.duplicates + ' duplicates removed' }));
+      if (!data.rows.length) {
+        results.append(h('p', { text: 'No listings on this page. Clear filters or refresh the search.' }));
+        return;
+      }
+      results.append(dataTable(data.columns, data.rows.map(row => ({ ...row,
+        Price: row.Price === '' ? '' : money.format(row.Price) })), []),
+        h('div', { class: 'toolbar' },
+          offset > 0 && h('button', { type: 'button', class: 'btn', text: 'Previous listings', onclick: () => load(offset - 25) }),
+          h('span', { text: (offset + 1) + '–' + end + ' of ' + data.matched }),
+          end < data.matched && h('button', { type: 'button', class: 'btn', text: 'Next listings', onclick: () => load(end) }),
+          download('xlsx', 'Export Excel'), download('csv', 'Export CSV')));
+    });
+  }
+  return h('form', { class: 'sheet step-body', oninput: clear, onsubmit: event => { event.preventDefault(); load(0); } },
+    h('h2', { text: 'Property listings' }),
+    h('p', { class: 'hint', text: 'Reads zillow_fsbo.xlsx and matches the local review queue by listing ID. No live searches or paid lookups.' }),
+    label('Listing source', source),
+    h('p', { class: 'hint', text: 'For a new source, import or collect a run with address, price, home_type and zpid columns.' }),
+    h('div', { class: 'grid' }, label('Location', search), label('Home type', home),
+      label('Minimum price ($)', low), label('Maximum price ($)', high), label('Sort listings', order)),
+    h('label', { class: 'check' }, queued, 'Review queue only'),
+    h('label', { class: 'check' }, consent, 'I am authorized to review these saved property records.'),
+    h('div', { class: 'toolbar' }, show, h('button', { class: 'btn', type: 'button', text: 'Clear filters', onclick: () => {
+      search.value = home.value = low.value = high.value = '';
+      order.value = 'low';
+      queued.checked = false;
+      clear();
+    } }), h('a', { class: 'btn', href: '#/imports', text: 'Import a dataset' })), results);
 }

@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Added a listing browser to Properties for local FSBO data and compatible
+  runs, with review queue matching, location and price filters, and exports.
+
 - Updated the optional enrichment script with a single-address diagnostic,
   explicit provider selection, retryable empty results and verified-only
   cache writes. BatchData now requires explicit selection (batchdata).

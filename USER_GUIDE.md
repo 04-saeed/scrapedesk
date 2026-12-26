@@ -1,5 +1,24 @@
 # First extraction and recovery
 
+## Review saved property listings
+
+Open **Properties** and choose the saved FSBO workbook or a compatible
+finished run under **Listing source**. Confirm authorization and select
+**Show listings**. The initial filter selects Multi Family from $150,000
+through $1,500,000 inclusive. **Clear filters** then **Show listings**
+includes all home types and unknown prices. Location searches the address.
+**Review queue only** matches listing IDs in the saved queue. Exports
+contain all matches, including those beyond the current page.
+
+The workbook and queue are read from the configured data folder as
+`zillow_fsbo.xlsx` and `skip_trace_queue.csv`. They stay unchanged.
+For new authorized files, use **Data imports**, finish a run with columns
+`zpid`, `address`, `price`, `home_type` and optionally `detail_url`, then
+return to Properties. The selector lists compatible runs among the most
+recent 100. Use the existing run mapping tools for other property schemas.
+The listing browser supports 10,000 rows per source. It omits contact fields
+and does not refresh listings from external websites.
+
 ## Checking for missing values
 
 Open the data for a finished run and choose **Check column completeness**.

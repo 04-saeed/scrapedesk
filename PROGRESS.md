@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 4 and 6 - property listing dashboard
+
+Properties now reads the local FSBO workbook and review queue by listing ID,
+or compatible completed runs. Added filters, sorting, deduplication, paging,
+CSV and Excel downloads in app/main.py, app/workspace.py and
+app/static/workspace.js. Added tests/test_listing_panel.py and updated
+USER_GUIDE.md and CHANGELOG.md. Windows targeted tests passed (32),
+including Chromium, synthetic imports and exports. Read-only local validation
+found 82 unique listings and four queued multifamily matches in range.
+No database migration or paid calls. No automated Zillow collection, contact
+lookup or ownership inference. Next step for live updates is a permitted feed.
+
 ## Phase 5 - optional enrichment diagnostics
 
 scripts/enrich_phones.py now validates the documented Apify address array,

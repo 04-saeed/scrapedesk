@@ -854,6 +854,44 @@ def run_log(run_id: int):
     return {"log": text[-20_000:]}
 
 
+@app.post("/api/property/listings")
+def listing_view(request: workspace.ListingQuery, offset: int = Query(0, ge=0, le=10000),
+                 format: str = Query("", pattern="^(csv|xlsx)?$")):
+    from app.files.errors import FileProblem
+    import csv
+
+    if not request.authorized:
+        raise HTTPException(403, "Confirm permission to process this workbook.")
+    table = None
+    if request.run_id:
+        from app.files.tabular import Table
+
+        run = require_run(request.run_id)
+        if run["status"] not in ("completed", "partial", "stopped"):
+            raise HTTPException(409, "Choose a finished run.")
+        fields = output_columns(run["config"], request.run_id)[:-2]
+        extras = vault.values_for(run["scraper_id"])
+        keys = [k for k in fields if k in ("address", "price", "home_type", "detail_url", "zpid")]
+        items = db.iter_items(request.run_id)
+        table = Table(keys, ([redact.redact_data(str(row.get(k) or ""), extra=extras) for k in keys]
+                             for row in items), close=items.close)
+    try:
+        result = workspace.listing_report(config.DATA_DIR, request, table)
+    except (OSError, FileProblem, csv.Error, UnicodeError):
+        raise HTTPException(422, "Cannot read the listing workbook or review queue.") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    headers = {"Cache-Control": "no-store"}
+    rows = result.pop("rows")
+    columns = workspace.LISTING_FIELDS
+    if format:
+        writer = export.to_csv if format == "csv" else export.to_xlsx
+        headers["Content-Disposition"] = f'attachment; filename="property-listings.{format}"'
+        return Response(writer(redact.redact_data(rows), columns), media_type=export.MEDIA[format], headers=headers)
+    return JSONResponse({**result, "columns": columns, "rows": redact.redact_data(rows[offset:offset + 25])},
+                        headers=headers)
+
+
 @app.get("/api/workspaces/{kind}")
 def workspace_sources(kind: workspace.Kind, before: int | None = Query(None, ge=1, le=2**63-1),
                       limit: int = Query(500, ge=1, le=500)):
