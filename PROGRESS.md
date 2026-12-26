@@ -1,5 +1,17 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5 - optional enrichment diagnostics
+
+scripts/enrich_phones.py now validates the documented Apify address array,
+reports empty/unmapped results without exposing response values, and retries
+blank cache entries. tests/test_enrich_phones.py passed 8 offline tests with
+the pipeline Python. The single queued sample produced the expected request
+under a mocked 201 empty response. Input queue, cache and workbook unchanged.
+Live check blocked by missing environment settings and possible per-hit charges.
+Address history cannot prove ownership. Batch writes require an independent
+verified_business_phone in the queue. Next step is an authorized business
+fixture and provider verification before any paid batch. No data committed.
+
 ## Web components and news-style lists (branch feature/scrapedesk-v2, after 60edb09)
 
 Reported from the Wake County and Hacker News checks: Browser mode drew the Wake County catalogue (12 of 108

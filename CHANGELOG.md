@@ -5,6 +5,10 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Updated the optional enrichment script with a single-address diagnostic,
+  explicit provider selection, retryable empty results and verified-only
+  cache writes. BatchData now requires explicit selection (batchdata).
+
 - The phone field now reads American numbers written the usual way, such as `(414) 286-5840` or `414-286-5840`.
   Before, numbers without a country code were read only as Jordanian ones, so a page of US listings gave an empty
   phone column unless every number started with `+1`. The new setting `PHONE_REGIONS` (default `JO,US`) lists the
