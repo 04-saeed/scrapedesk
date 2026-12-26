@@ -5,6 +5,9 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Added Scrape.do to General settings with an encrypted token, connection
+  testing, remaining monthly credits, available slots and credential removal.
+
 - Added a listing browser to Properties for local FSBO data and compatible
   runs, with review queue matching, location and price filters, and exports.
 

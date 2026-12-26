@@ -1,5 +1,19 @@
 # Optional services
 
+## Scrape.do account checks
+
+Restart ScrapeDesk and open General settings. Paste the token into the masked
+Scrape.do field. Test connection checks the typed token without saving it.
+Verify and save token performs its own check before encrypting the token
+in the local vault. Refresh credits uses the stored token. Remove saved
+token clears the local value without revoking it at the provider.
+
+The [usage endpoint](https://scrape.do/documentation/api-response/usage-stats/)
+receives the token in its HTTPS query. ScrapeDesk refuses redirects, suppresses
+HTTP client request logging for the check and limits checks to ten per minute
+per server process. Usage is fetched on demand. The settings panel does not
+send listing requests or change the transport used by existing jobs.
+
 ## Sending selected rows
 
 In a completed run, search and choose columns under **Export matching rows

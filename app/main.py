@@ -24,7 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
-from app import diagnostics, explorer, itemquery
+from app import diagnostics, explorer, itemquery, scrapedo
 from app.login import LoginWindow
 from app.demo.datafiles import router as demo_data_router
 from app.demo.routes import router as demo_router
@@ -531,6 +531,16 @@ def preview_file(settings: ScraperConfig) -> dict:
             kept.append(record)
     return {"count": len(kept), "previewed": len(answer["rows"]), "rows": kept[:10], "detail_preview_limit": 0,
             "file": {"kind": answer["kind"], "name": answer["source"]["name"], "notes": answer["notes"]}}
+
+
+@app.get("/api/scrapedo/settings")
+def scrapedo_settings():
+    return scrapedo.settings()
+
+
+@app.post("/api/scrapedo/settings")
+def manage_scrapedo(request: scrapedo.Action):
+    return scrapedo.settings(request)
 
 
 @app.get("/api/proxy/settings")

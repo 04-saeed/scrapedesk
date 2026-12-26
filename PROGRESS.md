@@ -1,5 +1,15 @@
 # ScrapeDesk - PROGRESS
 
+## Phase 5 - Scrape.do account settings
+
+app/scrapedo.py, app/main.py and app/static/library.js add encrypted
+token management and manual usage checks in General settings. Updated
+ARCHITECTURE.md, SERVICE_SETUP.md and CHANGELOG.md. Windows targeted
+tests (test_scrapedo, test_vault, test_docs) passed 40 with one skip.
+Tests use a fake account and isolated vault. No provider traffic or migration.
+Next step is a local account check with the user's token. No scraping
+transport is connected to this account panel.
+
 ## Phase 4 and 6 - property listing dashboard
 
 Properties now reads the local FSBO workbook and review queue by listing ID,

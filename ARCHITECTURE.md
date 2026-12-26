@@ -51,6 +51,7 @@ the run (exploring, cleaning, exporting, comparing) does not care where the rows
 | `app/engine/guard.py` | The scraping engine's side of those rules |
 | `app/engine/browserguard.py`, `browsercap.py`, `browser_handler.py`, `rendered.py` | Chromium may only connect through a small local proxy that applies the same rules and a size limit to every response |
 | `app/tls.py` | Which certificate authorities are trusted when a website's HTTPS certificate is checked |
+| `app/scrapedo.py` | Encrypted account settings and guarded Scrape.do usage checks without redirects |
 | `app/vault.py` | Encrypted storage for API keys and other secrets |
 | `app/redact.py` | Hides secrets in anything that is logged, stored or shown |
 | `app/profiles.py`, `app/login.py` | Encrypted cookie profiles tied to one origin; one manual sign-in window at a time |

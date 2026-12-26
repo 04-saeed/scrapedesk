@@ -31,6 +31,7 @@ async function generalPage() {
     h('section', { class: 'sheet step-body' }, h('h2', { text: 'Dataset defaults' }),
       h('div', { class: 'grid' }, choice('rows', 'Rows per page'), choice('format', 'Default download format')),
       notice, h('p', { class: 'hint', text: 'These preferences affect the Data tab. Use Theme in the top bar to change appearance.' })),
+    scrapedoPanel(),
     h('section', { class: 'sheet' }, h('h2', { text: 'Local installation' }),
       h('p', { text: 'ScrapeDesk ' + meta.version + ' · Credential storage: ' + meta.secret_store })));
 }
@@ -99,4 +100,59 @@ async function indexPage(id, datasets) {
       busy(find, 'Searching…', () => load(search.value.trim(), []));
     } }, search, find), results);
   await load('', []);
+}
+
+function scrapedoPanel() {
+  const path = '/scrapedo/settings';
+  const input = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512 });
+  const state = h('p', { class: 'hint', text: 'Reading local settings…' });
+  const report = h('div', { role: 'status' });
+  const controls = h('fieldset', { class: 'step-body', disabled: true });
+  let configured = false;
+  function enable() {
+    test.disabled = save.disabled = !input.value.trim();
+    refresh.disabled = remove.disabled = !configured;
+  }
+  input.oninput = () => { enable(); report.replaceChildren(); };
+  function button(action, text, primary = false) {
+    return h('button', { class: primary ? 'btn primary' : 'btn', type: 'button', text, onclick: () => update(action) });
+  }
+  const test = button('test', 'Test connection');
+  const save = button('save', 'Verify and save token', true);
+  const refresh = button('refresh', 'Refresh credits');
+  const remove = button('remove', 'Remove saved token');
+  async function update(action) {
+    if (action === 'remove' && !confirm('Remove the saved Scrape.do token from this installation?')) return;
+    controls.disabled = true;
+    report.textContent = action ? 'Updating…' : '';
+    try {
+      const body = { action };
+      if (action === 'test' || action === 'save') body.token = input.value.trim();
+      const result = await api(path, action ? { method: 'POST', body } : {});
+      configured = result.configured;
+      state.textContent = configured ? 'Token saved in the encrypted vault.' : 'No token saved.';
+      if (action === 'save' || action === 'remove') input.value = '';
+      report.replaceChildren();
+      const u = result.usage;
+      if (u) {
+        const label = action === 'test' ? 'Test only · unsaved input' : 'Saved account';
+        report.append(h('strong', { text: label + (u.active ? ' · Active' : ' · Inactive') }),
+          h('p', { text: u.remaining.toLocaleString() + ' of ' + u.limit.toLocaleString() + ' monthly credits remaining' }),
+          h('p', { class: 'hint', text: u.available + ' of ' + u.concurrency + ' concurrent slots available · Checked ' +
+            new Date().toLocaleTimeString() }));
+      }
+    } catch (error) {
+      if (!action) state.textContent = 'Local settings unavailable. Reopen General settings to retry.';
+      report.textContent = error.message;
+    } finally {
+      controls.disabled = false;
+      enable();
+    }
+  }
+  controls.append(h('label', { class: 'labeled' }, 'Scrape.do API token', input),
+    h('div', { class: 'toolbar' }, test, save, refresh, remove));
+  update();
+  return h('section', { class: 'sheet step-body' }, h('h2', { text: 'Scrape.do' }), state,
+    h('p', { class: 'hint', text: 'Account checks only. Testing and saving each query Scrape.do once. No listing requests are sent.' }),
+    controls, report);
 }
