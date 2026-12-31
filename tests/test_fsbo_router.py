@@ -69,3 +69,16 @@ def test_card(server):
             form.get_by_text("Download cleaned CSV").wait_for()
         finally:
             browser.close()
+
+
+def test_prepared_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(fsbo.config, "ROOT", tmp_path)
+    app = FastAPI()
+    app.include_router(fsbo.router)
+    client = TestClient(app)
+    assert client.get("/api/fsbo/prepared").status_code == 404
+    original = b'norm_address,extra,isFsbo\r\n"1 main\nst",value,true\r\n'
+    (tmp_path / "fsbo_ready_for_filter.csv").write_bytes(original)
+    info = client.get("/api/fsbo/status").json()["prepared"]
+    assert (info["row_count"], info["column_count"]) == (1, 3)
+    assert client.get(info["csv_url"]).content == original
