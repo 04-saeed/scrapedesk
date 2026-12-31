@@ -206,3 +206,10 @@ Check the [license agreement](https://brightdata.com/license) and specific
 order for authorized users, redistribution and retention before using any
 records. Exclude private contacts. No order, account provisioning, API
 call or paid connector implementation was performed for this evaluation.
+
+## FSBO dataset import
+Set APIFY_TOKEN and APIFY_DATASET_ID in the private project .env and restart with start.bat.
+Use Properties > FSBO Pull with a completed, authorized owner-only dataset.
+Location matches consecutive address words. Only the first 500 items (16 MiB maximum)
+are checked. Max results limits unique matches. Ownership is unverified.
+The latest status resets on restart. Files remain in data/fsbo under separate IDs.

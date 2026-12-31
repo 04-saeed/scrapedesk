@@ -6,7 +6,7 @@ async function workspacePage(id, kind) {
   const { fields, sources, more } = await api(path + '?limit=100');
   if (id !== pageId) return;
   const title = h('h1', { text: business ? 'Business data' : 'Property data' });
-  const heading = business ? [title] : [title, cardExtractor(), areaSearch(), listingPanel(sources)];
+  const heading = business ? [title] : [title, fsboPull(id), cardExtractor(), areaSearch(), listingPanel(sources)];
   if (!sources.length) {
     view.replaceChildren(...heading, emptyState('Collect authorized records in a run first.', 'New scraper', '#/new'));
     return;
@@ -446,4 +446,37 @@ function cardExtractor() {
       h('label', { class: 'check' }, owner, 'Only cards with an explicit owner label (FSBO, For sale by owner or Owner posted)'),
       h('label', { class: 'check' }, consent, 'I am authorized to extract and reuse these property cards.'),
       check, preview));
+}
+
+function fsboPull(id) {
+  const city = h('input', { required: true, placeholder: 'Austin, TX', maxlength: 100 });
+  const limit = h('input', { type: 'number', min: 1, max: 500, value: 50, required: true });
+  const start = h('button', { class: 'btn primary', text: 'Pull FSBO', type: 'submit' });
+  const result = h('div', { 'aria-live': 'polite' });
+  async function check(body) {
+    if (id !== pageId) return;
+    start.disabled = true;
+    try {
+      const data = await api(body ? '/fsbo/pull' : '/fsbo/status', body ? { method: 'POST', body } : {});
+      start.disabled = data.state === 'running';
+      result.textContent = data.error || [data.location, data.state, data.row_count + ' read',
+        data.dedup_count + ' unique matches'].filter(Boolean).join(' / ');
+      if (data.csv_url) result.append(' ', h('a', { href: data.csv_url, text: 'Download cleaned CSV' }));
+      if (start.disabled) setTimeout(() => check(), 1500);
+    } catch (err) {
+      result.textContent = err.message;
+      start.disabled = false;
+    }
+  }
+  const form = h('form', { class: 'step-body' },
+    h('label', { class: 'labeled' }, 'Location', city),
+    h('label', { class: 'labeled' }, 'Max results', limit), start, result);
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!start.disabled) check({ location: city.value.trim(), max_results: Number(limit.value) });
+  };
+  const panel = h('details', { class: 'card' }, h('summary', { text: 'FSBO Pull / Apify dataset' }),
+    h('p', { text: 'Use an authorized owner-only dataset. Checks the first 500 saved items for matching addresses. No live search or ownership verification. Configure APIFY_DATASET_ID and APIFY_TOKEN in .env.' }), form);
+  panel.ontoggle = () => { if (panel.open && !start.disabled) check(); };
+  return panel;
 }

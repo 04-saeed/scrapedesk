@@ -275,3 +275,4 @@ a step fails `workflow.explain()` says whether nothing matched, nothing was visi
 `/demo/components` (`app/demo/routes.py`) is the practice page for all of this, and `tests/test_component_pages.py`
 drives it through the API with a real browser.
 
+app/fsbo_router.py reads a completed Apify dataset in one background thread per server, with in-memory status and separate CSV folders.

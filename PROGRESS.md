@@ -1068,3 +1068,9 @@ Not checked: Windows behaviour; `start.bat` on the PC; any live website or API; 
 **Redaction.** `app/redact.py` hides registered secret values (in every spelling: raw, percent-encoded, JSON-escaped, and the token part of `Bearer ...` or the user and password inside `Basic ...`), configured proxy and AI keys, and common patterns (`Authorization`, cookies, `api_key=...`, `Bearer ...`, passwords in addresses, AWS, GitHub, Slack and Google keys, JWTs, private-key blocks). It is used for logs, run messages, error responses, Test output and worker output. Sample rows shown on screen hide only the exact secrets (`hide_known`), so a server that echoes the login back does not show it, while a column that is merely called `token` stays readable. `redact_data` is ready for the diagnostic report of milestone 6F.
 
 **Local testing.** Tests run local servers, so the guard has one explicit test-only exemption: the environment variable `SCRAPEDESK_TEST_ALLOW_LOCAL` (a list of `host:port`). It is read at the moment of each request, only exempts the listed ports, and `run.py` prints a warning on the error stream when it is set. The suite sets it to `127.0.0.1:1` (a port nothing listens on); individual tests add the one server they need. Tests also use `SECRET_STORE=file` and a throw-away data folder, so they never touch the real credential store or the real `data/` folder. The tests that need certificates create their own certificate authority and tell the app to trust it through `CA_BUNDLE`, the way a person would.
+
+## Phase 5 - Apify saved dataset import
+app/fsbo_router.py, app/main.py and app/static/workspace.js add background import,
+address normalization and CSV downloads. See ARCHITECTURE.md and SERVICE_SETUP.md.
+tests/test_fsbo_router.py, listing panel and docs passed (25 tests, mocked provider).
+Live proxy Actor excluded. Next verify with an authorized dataset and check field coverage.

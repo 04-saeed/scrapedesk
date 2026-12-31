@@ -29,6 +29,7 @@ from app.engine.extract import keep_property_card
 from app.login import LoginWindow
 from app.demo.datafiles import router as demo_data_router
 from app.demo.routes import router as demo_router
+from app.fsbo_router import router as fsbo_router
 from app.engine import ai, api_extract, assistant, details, picker, proxy, smart, snapshot
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
@@ -59,6 +60,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ScrapeDesk", version=__version__, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
 app.include_router(demo_router)
+app.include_router(fsbo_router)
 app.include_router(demo_data_router)
 
 

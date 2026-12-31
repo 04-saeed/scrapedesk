@@ -417,3 +417,4 @@ First working version, 43 automated tests.
 - robots.txt obeyed by default; blocks and CAPTCHAs are reported, never bypassed; no logins.
 - Optional AI field suggestions and optional proxy (DataImpulse), both configured in `.env`.
 - Built-in demo website used by the tests; Windows and Linux launchers.
+- Properties can import and deduplicate an existing Apify dataset and download a separate CSV per pull.
