@@ -1,5 +1,37 @@
 # Optional services
 
+## RentCast sale listings
+
+Open Properties → New area search · RentCast. Supply a case-sensitive city
+and two-letter state or a five-digit ZIP. Optional filters cover property
+type and inclusive price limits. A separate RentCast API key is required.
+It is encrypted with the saved scraper. Saving alone makes no provider call.
+Select Start now to run, or rerun from Scrapers. Successful API requests
+count toward provider usage. Begin with one page. Each page requests 100
+records and offset advances by 100. A page limit is not a billing cap.
+
+Select a finished run in Properties → Listing source and confirm permission
+to review it. Data and exports are also available from the run. Listings
+are active sale records, not verified FSBO results. The integration selects
+property fields only and does not populate the local Zillow review queue.
+
+[Sale endpoint](https://developers.rentcast.io/reference/sale-listings)
+and [search syntax](https://developers.rentcast.io/reference/search-queries).
+
+## Scrape.do account checks
+
+Restart ScrapeDesk and open General settings. Paste the token into the masked
+Scrape.do field. Test connection checks the typed token without saving it.
+Verify and save token performs its own check before encrypting the token
+in the local vault. Refresh credits uses the stored token. Remove saved
+token clears the local value without revoking it at the provider.
+
+The [usage endpoint](https://scrape.do/documentation/api-response/usage-stats/)
+receives the token in its HTTPS query. ScrapeDesk refuses redirects, suppresses
+HTTP client request logging for the check and limits checks to ten per minute
+per server process. Usage is fetched on demand. The settings panel does not
+send listing requests or change the transport used by existing jobs.
+
 ## Sending selected rows
 
 In a completed run, search and choose columns under **Export matching rows
@@ -174,3 +206,10 @@ Check the [license agreement](https://brightdata.com/license) and specific
 order for authorized users, redistribution and retention before using any
 records. Exclude private contacts. No order, account provisioning, API
 call or paid connector implementation was performed for this evaluation.
+
+## FSBO dataset import
+Set APIFY_TOKEN and APIFY_DATASET_ID in the private project .env and restart with start.bat.
+Use Properties > FSBO Pull with a completed, authorized owner-only dataset.
+Location matches consecutive address words. Only the first 500 items (16 MiB maximum)
+are checked. Max results limits unique matches. Ownership is unverified.
+The latest status resets on restart. Files remain in data/fsbo under separate IDs.

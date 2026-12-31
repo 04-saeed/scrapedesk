@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from app import clean, db, redact, vault
+from app.engine.extract import owner_label
 
 Kind = Literal["business", "property"]
 FIELDS = {
@@ -162,3 +163,204 @@ def crm_rows(rows, profile: str):
 def results(connection, limit=-1, offset=0):
     for row in connection.execute("SELECT data FROM merged ORDER BY rowid LIMIT ? OFFSET ?", (limit, offset)):
         yield json.loads(row[0])
+
+# Local listing overview. Only fixed files and allowlisted property fields are read.
+LISTING_FIELDS = ["Address", "FSBO status", "Price", "Home type", "Evidence", "Reviewed UTC",
+                  "MLS", "MLS number", "Review", "Listing", "Listing label", "Beds", "Baths", "Area"]
+STATUS = Literal["Confirmed FSBO", "Possible FSBO", "Agent-listed", "Unknown"]
+SIGNALS = ("agent_present", "office_present", "mls_name", "mls_number", "listing_label", "beds", "baths", "area")
+
+
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    authorized: Literal[True]
+    run_id: int | None = Field(default=None, ge=1, le=2**63-1)
+    record: str = Field(pattern="^[a-f0-9]{64}$")
+    decision: Literal["Confirmed FSBO", "Agent-listed", "Unknown", "Reset"]
+    source: str = Field(default="", max_length=150)
+
+
+def review_key(run_id, record):
+    return f"listing-review:{run_id or 0}:{record}"
+
+
+def reviews(run_id):
+    prefix = review_key(run_id, "")
+    with db.connect() as conn:
+        return {key[len(prefix):]: json.loads(value) for key, value in
+                conn.execute("SELECT key,value FROM meta WHERE key GLOB ?", (prefix + "*",)) if value}
+
+
+def classify(row, manual=None):
+    flags = [str(row.get(k, "")).lower() for k in SIGNALS[:2]]
+    agent = "true" in flags
+    if manual:
+        if agent and manual["decision"] == "Confirmed FSBO":
+            return "Unknown", "Conflict with reported agent or office", manual["date"]
+        return manual["decision"], manual["source"], manual["date"]
+    if agent:
+        return "Agent-listed", "Agent or office reported", ""
+    if owner_label(row.get("listing_label", "")):
+        return "Possible FSBO", "Owner label on card - verify source", ""
+    if flags == ["false", "false"]:
+        return "Possible FSBO", "Neither agent nor office reported", ""
+    return "Unknown", "Missing representation data", ""
+
+
+
+class ListingQuery(BaseModel):
+    run_id: int | None = Field(default=None, ge=1, le=2**63-1)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    authorized: bool = False
+    search: str = Field(default="", max_length=120)
+    home: str = Field(default="", max_length=80)
+    minimum: int | None = Field(default=None, ge=0, le=10**12)
+    maximum: int | None = Field(default=None, ge=0, le=10**12)
+    queued: bool = False
+    fsbo: STATUS | None = None
+    exclude_agents: bool = False
+    order: Literal["low", "high", "address"] = "low"
+
+
+def listing_price(value):
+    from decimal import Decimal
+
+    match = re.fullmatch(r"\$?([0-9]{1,12}(?:\.\d{1,4})?)\s*([KM]?)", value.upper().replace(",", "").strip())
+    if match:
+        return int(Decimal(match[1]) * {"": 1, "K": 1000, "M": 1000000}[match[2]])
+
+
+def listing_report(folder, query, run_table=None, decisions=None):
+    import csv
+    from app.files import xlsxfile
+
+    if query.minimum is not None and query.maximum is not None and query.minimum > query.maximum:
+        raise ValueError("Minimum price exceeds maximum price.")
+    book = folder / "zillow_fsbo.xlsx"
+    queue = folder / "skip_trace_queue.csv"
+    local_ids = run_table is None or "zpid" in run_table.columns
+    paths = (book, queue) if run_table is None else ((queue,) if local_ids else ())
+    for path in paths:
+        if path.is_symlink() or (path.exists() and path.resolve().parent != folder.resolve()):
+            raise ValueError("Use regular files in the data folder.")
+    if run_table is None and not book.is_file():
+        raise ValueError("No saved FSBO workbook found. Use Data imports to add an authorized property dataset.")
+    queued = set()
+    if local_ids and queue.is_file():
+        if queue.stat().st_size > 5_000_000:
+            raise ValueError("Review queue exceeds 5 MB.")
+        with queue.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if "zpid" not in (reader.fieldnames or []):
+                raise ValueError("The review queue needs a zpid column.")
+            queued = {r["zpid"].strip() for r in reader if r.get("zpid")}
+    table = run_table if run_table is not None else xlsxfile.open_table(book)
+    seen, types, matches = set(), set(), []
+    count = duplicates = pending = 0
+    try:
+        id_field = "zpid" if local_ids else "listing_id"
+        if not {"address", "home_type", "price", id_field} <= set(table.columns):
+            raise ValueError("Expected address, home_type, price and zpid in the listing workbook.")
+        for cells in table.rows():
+            count += 1
+            if count > 10000:
+                raise ValueError("Use Data imports for workbooks over 10,000 rows.")
+            row = dict(zip(table.columns, cells))
+            address = row["address"].strip()[:300]
+            identifier = row[id_field].strip()
+            key = ("id", identifier) if identifier else ("address", normalize(address))
+            if key in seen:
+                duplicates += 1
+                continue
+            seen.add(key)
+            home = row["home_type"].replace("_", " ").replace("-", " ").strip().title()[:80] or "Unknown"
+            types.add(home)
+            price = listing_price(row["price"])
+            review = bool(identifier and identifier in queued)
+            pending += review
+            if (query.home and home != query.home or query.queued and not review
+                    or normalize(query.search) not in normalize(address)
+                    or query.minimum is not None and (price is None or price < query.minimum)
+                    or query.maximum is not None and (price is None or price > query.maximum)):
+                continue
+            record = hashlib.sha256(json.dumps([query.run_id, identifier, normalize(address)]).encode()).hexdigest()
+            status, evidence, date = classify(row, (decisions or {}).get(record))
+            if (query.fsbo and query.fsbo != status) or (query.exclude_agents and status == "Agent-listed"):
+                continue
+            link = row.get("detail_url", "").split("?")[0].split("#")[0]
+            if not local_ids:
+                try:
+                    parsed = urlsplit(link)
+                    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                        link = ""
+                except ValueError:
+                    link = ""
+            elif not re.fullmatch(r"https://(?:www\.)?zillow\.com/homedetails/[A-Za-z0-9._%/-]{1,500}", link):
+                link = ""
+            matches.append({"record": record, "FSBO status": status, "Evidence": evidence, "Reviewed UTC": date,
+                            "Listing label": row.get("listing_label", ""), "Beds": row.get("beds", ""),
+                            "Baths": row.get("baths", ""), "Area": row.get("area", ""),
+                            "MLS": row.get("mls_name", ""), "MLS number": row.get("mls_number", ""),
+                            "Address": address, "Price": price, "Home type": home,
+                            "Review": ("Queued" if review else "Not queued") if local_ids else "N/A", "Listing": link})
+    finally:
+        if table.close:
+            table.close()
+    if query.order == "address":
+        matches.sort(key=lambda r: normalize(r["Address"]))
+    else:
+        sign = -1 if query.order == "high" else 1
+        matches.sort(key=lambda r: (r["Price"] is None, sign * (r["Price"] or 0)))
+    for match in matches:
+        if match["Price"] is None:
+            match["Price"] = ""
+    return {"total": len(seen), "duplicates": duplicates, "queued": pending, "queue_available": local_ids and queue.is_file(),
+            "types": sorted(types), "matched": len(matches), "rows": matches}
+
+
+class Cards(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    authorized: Literal[True]
+    url: str = Field(max_length=2000)
+    mode: Literal["http", "browser", "snapshot"]
+    html: str = Field(default="", max_length=3000000)
+    selector: str = Field(default="", max_length=200)
+    selectors: dict[str, str] = Field(default_factory=dict, max_length=10)
+    pages: int = Field(default=1, ge=1, le=20)
+    owner_only: bool = False
+
+
+CARD_COLUMNS = {
+    "address": "address, [itemprop=streetAddress], .address, .property-address, .listing-address",
+    "price": "[itemprop=price], .price, .listing-price, .property-price",
+    "home_type": ".home-type, .property-type, [data-field=property-type]",
+    "listing_label": ".listing-type, .listing-label, .badge, .status, [data-field=listing-type]",
+    "beds": ".beds, .bedrooms, [itemprop=numberOfBedrooms]",
+    "baths": ".baths, .bathrooms, [itemprop=numberOfBathroomsTotal]",
+    "area": ".sqft, .area, [itemprop=floorSize]",
+    "detail_url": "h2 a[href], h3 a[href], a[href]",
+}
+
+
+def card_rules(request, html):
+    from parsel import Selector
+    from app.engine.detect import detect
+    from app.models import FieldRule
+
+    page = Selector(text=html)
+    selectors = {**CARD_COLUMNS, **{k: v for k, v in request.selectors.items() if v.strip()}}
+    if selectors.keys() != CARD_COLUMNS.keys():
+        raise ValueError("Unexpected column.")
+    rules = [FieldRule(name=name, selector=css, type="link" if name == "detail_url" else "text")
+             for name, css in selectors.items()]
+    rules.append(FieldRule(name="listing_id", selector=selectors["detail_url"], type="link"))
+    selector = request.selector
+    if not selector:
+        candidates = ["[data-property-card]", ".property-card", ".listing-card", "article"]
+        selector = next((c for c in candidates if any(node.css(selectors["address"]) for node in page.css(c))), "")
+    if not selector:
+        selector = next((r["item_selector"] for r in detect(html, request.url)
+                         if any(node.css(selectors["address"]) for node in page.css(r["item_selector"])[:5])), "")
+    if not selector:
+        raise ValueError("No cards.")
+    return selector, rules

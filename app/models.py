@@ -291,6 +291,7 @@ class ScraperConfig(PageSource):
     mode: Literal["http", "browser", "api", "file"] = "http"
     name: str = Field(default="Untitled scraper", max_length=100)
     # Required for http/browser mode, not for api mode - see consistent() below.
+    property_cards: Literal["", "all", "owner"] = ""
     item_selector: str = Field(default="", max_length=500)
     fields: list[FieldRule] = Field(default_factory=list, max_length=40)
     next_selector: str = Field(default="", max_length=500)

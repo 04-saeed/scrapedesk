@@ -1,5 +1,71 @@
 # ScrapeDesk - PROGRESS
 
+## Phases 2 and 4 - property card extraction
+
+app/main.py, app/models.py, app/engine/extract.py, app/engine/spider.py,
+app/workspace.py and app/static/workspace.js add authorized page previews,
+saved HTML extraction, owner-label filtering and property review. Added
+tests/test_property_cards.py and updated USER_GUIDE.md and CHANGELOG.md.
+72 targeted Windows tests passed including Chromium, offline import and
+same-site pagination. Local server preview returned one synthetic match.
+No external source or paid call. No migrations. Next validate selectors
+against each permitted source. Live Zillow collection remains unverified
+and outside this workflow without permission.
+
+## Phases 4 and 5 - FSBO review
+
+app/workspace.py, app/main.py and app/static/workspace.js add scoped manual
+reviews in existing SQLite metadata, four statuses, MLS evidence, filters
+and exports. No schema migration. tests/test_listing_panel.py passed all five
+tests after fixing dialog input bubbling and the status label. Other workspace
+and documentation tests passed in the broader run. See TEST_REPORT.md.
+Next use a provider explicitly covering owner-listed properties. RentCast
+absence of representation is insufficient to confirm seller identity.
+
+## Phases 4 and 5 - US sale listing searches
+
+Properties now creates RentCast jobs through the existing encrypted API
+scraper, with city/state or ZIP, price, type and offset pagination. Updated
+app/static/workspace.js, app/main.py and app/workspace.py. Property review
+keeps listing_id separate from the local Zillow queue. tests/test_listing_panel.py
+covers Chromium configuration and simulated results. All 29 targeted tests passed. See SERVICE_SETUP.md.
+No live provider run or FSBO attribution. Next verify one authorized page
+with a RentCast key and usage allowance.
+
+## Phase 5 - Scrape.do account settings
+
+app/scrapedo.py, app/main.py and app/static/library.js add encrypted
+token management and manual usage checks in General settings. Updated
+ARCHITECTURE.md, SERVICE_SETUP.md and CHANGELOG.md. Windows targeted
+tests (test_scrapedo, test_vault, test_docs) passed 40 with one skip.
+Tests use a fake account and isolated vault. No provider traffic or migration.
+Next step is a local account check with the user's token. No scraping
+transport is connected to this account panel.
+
+## Phase 4 and 6 - property listing dashboard
+
+Properties now reads the local FSBO workbook and review queue by listing ID,
+or compatible completed runs. Added filters, sorting, deduplication, paging,
+CSV and Excel downloads in app/main.py, app/workspace.py and
+app/static/workspace.js. Added tests/test_listing_panel.py and updated
+USER_GUIDE.md and CHANGELOG.md. Windows targeted tests passed (32),
+including Chromium, synthetic imports and exports. Read-only local validation
+found 82 unique listings and four queued multifamily matches in range.
+No database migration or paid calls. No automated Zillow collection, contact
+lookup or ownership inference. Next step for live updates is a permitted feed.
+
+## Phase 5 - optional enrichment diagnostics
+
+scripts/enrich_phones.py now validates the documented Apify address array,
+reports empty/unmapped results without exposing response values, and retries
+blank cache entries. tests/test_enrich_phones.py passed 8 offline tests with
+the pipeline Python. The single queued sample produced the expected request
+under a mocked 201 empty response. Input queue, cache and workbook unchanged.
+Live check blocked by missing environment settings and possible per-hit charges.
+Address history cannot prove ownership. Batch writes require an independent
+verified_business_phone in the queue. Next step is an authorized business
+fixture and provider verification before any paid batch. No data committed.
+
 ## Web components and news-style lists (branch feature/scrapedesk-v2, after 60edb09)
 
 Reported from the Wake County and Hacker News checks: Browser mode drew the Wake County catalogue (12 of 108
@@ -1002,3 +1068,9 @@ Not checked: Windows behaviour; `start.bat` on the PC; any live website or API; 
 **Redaction.** `app/redact.py` hides registered secret values (in every spelling: raw, percent-encoded, JSON-escaped, and the token part of `Bearer ...` or the user and password inside `Basic ...`), configured proxy and AI keys, and common patterns (`Authorization`, cookies, `api_key=...`, `Bearer ...`, passwords in addresses, AWS, GitHub, Slack and Google keys, JWTs, private-key blocks). It is used for logs, run messages, error responses, Test output and worker output. Sample rows shown on screen hide only the exact secrets (`hide_known`), so a server that echoes the login back does not show it, while a column that is merely called `token` stays readable. `redact_data` is ready for the diagnostic report of milestone 6F.
 
 **Local testing.** Tests run local servers, so the guard has one explicit test-only exemption: the environment variable `SCRAPEDESK_TEST_ALLOW_LOCAL` (a list of `host:port`). It is read at the moment of each request, only exempts the listed ports, and `run.py` prints a warning on the error stream when it is set. The suite sets it to `127.0.0.1:1` (a port nothing listens on); individual tests add the one server they need. Tests also use `SECRET_STORE=file` and a throw-away data folder, so they never touch the real credential store or the real `data/` folder. The tests that need certificates create their own certificate authority and tell the app to trust it through `CA_BUNDLE`, the way a person would.
+
+## Phase 5 - Apify saved dataset import
+app/fsbo_router.py, app/main.py and app/static/workspace.js add background import,
+address normalization and CSV downloads. See ARCHITECTURE.md and SERVICE_SETUP.md.
+tests/test_fsbo_router.py, listing panel and docs passed (25 tests, mocked provider).
+Live proxy Actor excluded. Next verify with an authorized dataset and check field coverage.

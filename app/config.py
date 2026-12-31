@@ -99,6 +99,32 @@ MAX_JSON_MB = _limit("MAX_JSON_MB", 64, 1, 2048)
 # Optional OCR for scanned PDFs: the full path of the Tesseract program, if it is not found on its own.
 TESSERACT_PATH = os.getenv("TESSERACT_PATH", "").strip().strip('"')
 
+DEFAULT_PHONE_REGIONS = ("JO", "US")
+
+
+def _phone_regions(raw: str) -> tuple[str, ...]:
+    """The countries whose phone numbers are read when they are written without a country code, such as
+    "(414) 286-5840" (United States) or "079 123 4567" (Jordan). A comma-separated list of two-letter country
+    codes, tried in order. A code the phone library does not know is reported once and skipped."""
+    wanted = list(dict.fromkeys(code.strip().upper() for code in raw.split(",") if code.strip()))
+    if not wanted:
+        return DEFAULT_PHONE_REGIONS
+    import phonenumbers  # only needed here, so everything else that imports this file stays light
+
+    known = tuple(code for code in wanted if code in phonenumbers.SUPPORTED_REGIONS)
+    for code in wanted:
+        if code not in known:
+            CONFIG_WARNINGS.append(f"PHONE_REGIONS has {code!r}, which is not a country code ScrapeDesk knows; skipping it.")
+    if not known:
+        CONFIG_WARNINGS.append(f"PHONE_REGIONS={raw!r} has no usable country code; using {','.join(DEFAULT_PHONE_REGIONS)} instead.")
+        return DEFAULT_PHONE_REGIONS
+    return known
+
+
+# A phone number written without a country code is read as a number of these countries, tried in order. A number that
+# starts with "+" is read correctly whatever this says. For example PHONE_REGIONS=US if you only scrape American sites.
+PHONE_REGIONS = _phone_regions(os.getenv("PHONE_REGIONS", ""))
+
 MAX_RESPONSE_BYTES = int(MAX_RESPONSE_MB * 1024 * 1024)
 MAX_DOWNLOAD_BYTES = int(MAX_DOWNLOAD_MB * 1024 * 1024)
 MAX_RUN_BYTES = int(MAX_RUN_MB * 1024 * 1024)

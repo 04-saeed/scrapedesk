@@ -5,6 +5,31 @@ Details of what is finished and what is open are in `PROGRESS.md`.
 
 ## [Unreleased] - branch `feature/scrapedesk-v2`
 
+- Properties now previews authorized listing pages or saved HTML and
+  imports card fields. An optional owner-label filter uses exact matches.
+
+- Added FSBO review with evidence and timestamps, status filters, agent
+  exclusion and exports. New RentCast jobs capture agent and office presence
+  and MLS metadata without collecting contact fields.
+
+- Properties can save and start US sale listing searches through RentCast.
+  Review compatible API results separately from the local Zillow queue.
+
+- Added Scrape.do to General settings with an encrypted token, connection
+  testing, remaining monthly credits, available slots and credential removal.
+
+- Added a listing browser to Properties for local FSBO data and compatible
+  runs, with review queue matching, location and price filters, and exports.
+
+- Updated the optional enrichment script with a single-address diagnostic,
+  explicit provider selection, retryable empty results and verified-only
+  cache writes. BatchData now requires explicit selection (batchdata).
+
+- The phone field now reads American numbers written the usual way, such as `(414) 286-5840` or `414-286-5840`.
+  Before, numbers without a country code were read only as Jordanian ones, so a page of US listings gave an empty
+  phone column unless every number started with `+1`. The new setting `PHONE_REGIONS` (default `JO,US`) lists the
+  countries to try, in order; the number that comes first in the text wins, a number with `+` is read the same
+  everywhere, and Jordanian numbers are read as before. Tests: `tests/test_phone_regions.py`.
 - Pages built from web components (open Shadow DOM, nested several levels) now work in Browser mode. The
   cause was not a timeout: `page.content()` stops at the first shadow root, so the snapshot that detection,
   Smart Mode, the visual sample, previews, Load more, deep scraping and the column selectors all read had no
@@ -392,3 +417,4 @@ First working version, 43 automated tests.
 - robots.txt obeyed by default; blocks and CAPTCHAs are reported, never bypassed; no logins.
 - Optional AI field suggestions and optional proxy (DataImpulse), both configured in `.env`.
 - Built-in demo website used by the tests; Windows and Linux launchers.
+- Properties can import and deduplicate an existing Apify dataset and download a separate CSV per pull.

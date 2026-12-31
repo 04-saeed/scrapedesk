@@ -1,5 +1,62 @@
 # First extraction and recovery
 
+## Property card extractor
+
+Open Properties → Property card extractor. Use only pages you have
+permission to extract and reuse. Enter the full filtered URL, then choose
+Static HTML or Browser for a live source. Browser renders JavaScript.
+Online runs follow same-site Next links up to the page limit. The preview
+and the subsequent run each load the first page. Avoid URLs with secrets.
+
+For offline processing select Local HTML file and a UTF-8 snapshot under
+3 MB. The original URL resolves relative links. Scripts are not executed.
+The file must already contain the rendered card markup. Up to 1,000 unique
+cards can be imported from one snapshot. Import stores extracted JSON.
+
+Under Adjust card and field selectors, use CSS relative to each card.
+Check authorization and preview the first five matches. The owner filter
+accepts only FSBO, For sale by owner or Owner posted in the listing label.
+Verify ambiguous labels before making decisions. Start scraping or import
+the extracted cards, then use the run's Excel or CSV downloads. Review the
+finished source under Properties for deduplication and manual FSBO review.
+
+## Check FSBO status
+
+In Properties choose a finished listing source, authorize review and show
+listings. New RentCast searches store agent and office presence plus MLS
+metadata. Old saved scraper definitions keep their original fields. Create
+a new search for the new columns. An agent or office signal yields Agent-listed.
+Two negative checks yield Possible FSBO. Missing checks yield Unknown.
+MLS numbers and Standard listing type do not establish representation.
+
+Use Review FSBO only after checking a current authorized listing. For
+Confirmed FSBO the evidence must explicitly identify a sale by owner.
+Record a public source name and reference without private information.
+Conflicting representation evidence yields Unknown. Manual reviews apply
+to that run and listing only, or the local workbook ID and address. They
+do not automatically expire. Recheck before use or remove the manual review.
+Select a status and Show listings before exporting Excel or CSV from
+Properties. Excluding agent-listed properties alone also keeps Unknown rows.
+
+## Review saved property listings
+
+Open **Properties** and choose the saved FSBO workbook or a compatible
+finished run under **Listing source**. Confirm authorization and select
+**Show listings**. The initial filter selects Multi Family from $150,000
+through $1,500,000 inclusive. **Clear filters** then **Show listings**
+includes all home types and unknown prices. Location searches the address.
+**Review queue only** matches listing IDs in the saved queue. Exports
+contain all matches, including those beyond the current page.
+
+The workbook and queue are read from the configured data folder as
+`zillow_fsbo.xlsx` and `skip_trace_queue.csv`. They stay unchanged.
+For new authorized files, use **Data imports**, finish a run with columns
+`zpid`, `address`, `price`, `home_type` and optionally `detail_url`, then
+return to Properties. The selector lists compatible runs among the most
+recent 100. Use the existing run mapping tools for other property schemas.
+The listing browser supports 10,000 rows per source. It omits contact fields
+and does not refresh listings from external websites.
+
 ## Checking for missing values
 
 Open the data for a finished run and choose **Check column completeness**.

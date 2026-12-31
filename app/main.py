@@ -24,10 +24,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, clean, compare, config, db, delivery, export, profiles, redact, vault, workspace
-from app import diagnostics, explorer, itemquery
+from app import diagnostics, explorer, itemquery, scrapedo
+from app.engine.extract import keep_property_card
 from app.login import LoginWindow
 from app.demo.datafiles import router as demo_data_router
 from app.demo.routes import router as demo_router
+from app.fsbo_router import router as fsbo_router
 from app.engine import ai, api_extract, assistant, details, picker, proxy, smart, snapshot
 from app.engine.detect import detect, find_load_more, find_next_button
 from app.engine.extract import extract_rows, extract_rows_with_links, looks_like_challenge
@@ -58,6 +60,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ScrapeDesk", version=__version__, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
 app.include_router(demo_router)
+app.include_router(fsbo_router)
 app.include_router(demo_data_router)
 
 
@@ -451,6 +454,7 @@ def preview(settings: ScraperConfig, scraper_id: int | None = None):
     page = load(settings, settings.item_selector)
     link_selector = settings.detail_link_selector if settings.detail_depth else ""
     pairs = extract_rows_with_links(page["html"], page["url"], settings.item_selector, settings.fields, link_selector)
+    pairs = [(row, link) for row, link in pairs if keep_property_card(row, settings.property_cards)]
     rows = [row for row, _ in pairs]
     read_details = set()  # the rows whose detail page was really read, the only ones a detail column can be judged on
     if settings.detail_depth and settings.detail_fields:
@@ -531,6 +535,16 @@ def preview_file(settings: ScraperConfig) -> dict:
             kept.append(record)
     return {"count": len(kept), "previewed": len(answer["rows"]), "rows": kept[:10], "detail_preview_limit": 0,
             "file": {"kind": answer["kind"], "name": answer["source"]["name"], "notes": answer["notes"]}}
+
+
+@app.get("/api/scrapedo/settings")
+def scrapedo_settings():
+    return scrapedo.settings()
+
+
+@app.post("/api/scrapedo/settings")
+def manage_scrapedo(request: scrapedo.Action):
+    return scrapedo.settings(request)
 
 
 @app.get("/api/proxy/settings")
@@ -852,6 +866,108 @@ def run_log(run_id: int):
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     text = redact.redact(text, extra=vault.values_for(run["scraper_id"]))  # again, though the worker hid them already
     return {"log": text[-20_000:]}
+
+
+@app.post("/api/property/cards")
+def property_cards(request: workspace.Cards):
+    from urllib.parse import urlsplit
+    from cssselect import SelectorError
+    from lxml.etree import XPathError
+
+    offline = request.mode == "snapshot"
+    try:
+        url = urlsplit(request.url)
+        if url.scheme not in ("https", "http") or not url.hostname or url.username or url.password:
+            raise ValueError
+        if offline:
+            if not request.html:
+                raise ValueError
+            html, base = request.html, request.url
+        else:
+            if request.html:
+                raise ValueError
+            source = PageSource(start_url=request.url, mode=request.mode, restrict_redirects_to_origin=True)
+            result = load(source, request.selector)
+            html, base = result["html"], result["url"]
+            if result["status"] >= 400 or looks_like_challenge(html):
+                raise HTTPException(422, "Source unavailable or verification required. Collection stopped.")
+        selector, fields = workspace.card_rules(request, html)
+        if len(selector) > 500:
+            raise ValueError
+        pairs = extract_rows_with_links(html, base, selector, fields)
+        if not pairs or not any(row["address"] for row, _ in pairs):
+            raise ValueError
+    except (ValueError, SelectorError, XPathError):
+        raise HTTPException(422, "No matching property addresses. Check URL, card CSS, fields and owner filter.") from None
+    mode = "owner" if request.owner_only else "all"
+    rows = [row for row, _ in pairs if keep_property_card(row, mode)]
+    if offline and not rows:
+        raise HTTPException(422, "No cards matched the selected listing label.")
+    if offline:
+        unique = {}
+        for row in rows:
+            unique.setdefault(row["listing_id"] or workspace.normalize(row["address"]), row)
+        rows = list(unique.values())
+        if len(rows) > 1000:
+            raise HTTPException(422, "Use a smaller snapshot (up to 1,000 cards).")
+    return JSONResponse({"count": len(rows), "rows": redact.redact_data(rows if offline else rows[:5]),
+                         "selector": selector, "fields": [f.model_dump() for f in fields]},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/property/listings")
+def listing_view(request: workspace.ListingQuery, offset: int = Query(0, ge=0, le=10000),
+                 format: str = Query("", pattern="^(csv|xlsx)?$")):
+    from app.files.errors import FileProblem
+    import csv
+
+    if not request.authorized:
+        raise HTTPException(403, "Confirm permission to process this workbook.")
+    table = None
+    if request.run_id:
+        from app.files.tabular import Table
+
+        run = require_run(request.run_id)
+        if run["status"] not in ("completed", "partial", "stopped"):
+            raise HTTPException(409, "Choose a finished run.")
+        fields = output_columns(run["config"], request.run_id)[:-2]
+        extras = vault.values_for(run["scraper_id"])
+        keys = [k for k in fields if k in ("address", "price", "home_type", "detail_url", "zpid", "listing_id", *workspace.SIGNALS)]
+        items = db.iter_items(request.run_id)
+        table = Table(keys, ([redact.redact_data(str(row.get(k) or ""), extra=extras) for k in keys]
+                             for row in items), close=items.close)
+    try:
+        result = workspace.listing_report(config.DATA_DIR, request, table, workspace.reviews(request.run_id))
+    except (OSError, FileProblem, csv.Error, UnicodeError):
+        raise HTTPException(422, "Cannot read the listing workbook or review queue.") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    headers = {"Cache-Control": "no-store"}
+    rows = result.pop("rows")
+    columns = workspace.LISTING_FIELDS
+    if format:
+        writer = export.to_csv if format == "csv" else export.to_xlsx
+        headers["Content-Disposition"] = f'attachment; filename="property-listings.{format}"'
+        return Response(writer(redact.redact_data(rows), columns), media_type=export.MEDIA[format], headers=headers)
+    return JSONResponse({**result, "columns": columns, "rows": redact.redact_data(rows[offset:offset + 25])},
+                        headers=headers)
+
+
+@app.post("/api/property/review")
+def review_listing(request: workspace.Review):
+    from datetime import datetime, timezone
+
+    if request.run_id:
+        require_run(request.run_id)
+    value = ""
+    if request.decision != "Reset":
+        source = request.source
+        if len(source) < 4 or not re.fullmatch(r"[\w .,#()/-]+", source) or redact.redact(source) != source:
+            raise HTTPException(422, "Provide a public source name and reference without links or contact details.")
+        value = json.dumps({"decision": request.decision, "source": source,
+                            "date": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")})
+    db.meta_set(workspace.review_key(request.run_id, request.record), value)
+    return {"saved": bool(value)}
 
 
 @app.get("/api/workspaces/{kind}")

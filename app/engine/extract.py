@@ -11,15 +11,17 @@ from urllib.parse import unquote, unquote_plus, urljoin, urlsplit
 import phonenumbers
 from parsel import Selector
 
+from app import config
+
 # A one-off field rule for internal use (the detail-page link), without importing
 # FieldRule from app.models - that module imports from here, so importing back
 # would create a circular import. extract_value only needs these three attributes.
 _Rule = namedtuple("_Rule", "selector type attribute")
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-# Default region for phone numbers written without a country code. A number
-# written with a leading "+" is read correctly regardless of this setting.
-PHONE_REGION = "JO"
+# Countries whose phone numbers are read when they are written without a country code (PHONE_REGIONS in
+# the settings, "JO,US" unless changed). A number written with a leading "+" is read correctly regardless.
+PHONE_REGIONS = config.PHONE_REGIONS
 
 SKIPPED_TAGS = {"script", "style", "noscript", "template"}
 BLOCK_TAGS = {
@@ -108,16 +110,32 @@ def find_email(text: str) -> str:
 
 
 def find_phone(text: str) -> str:
-    for match in phonenumbers.PhoneNumberMatcher(text, PHONE_REGION):
-        return phonenumbers.format_number(match.number, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
-    return ""
+    """The first phone number in the text. Each country in PHONE_REGIONS is tried, and the number that
+    comes first in the text wins (the earlier country in the list wins a tie)."""
+    first = None
+    for region in PHONE_REGIONS:
+        for match in phonenumbers.PhoneNumberMatcher(text, region):
+            if first is None or match.start < first.start:
+                first = match
+            break
+    if first is None:
+        return ""
+    return phonenumbers.format_number(first.number, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
 
 
 def normalize_phone(raw: str) -> str:
     """Format a phone number consistently. Falls back to the original text if it
     doesn't parse as a number (a tel: link can hold anything)."""
+    for region in PHONE_REGIONS:
+        try:
+            parsed = phonenumbers.parse(raw, region)
+        except phonenumbers.NumberParseException:
+            continue
+        if phonenumbers.is_valid_number(parsed):
+            return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
+    # Not a real number in any of those countries: keep the old, more forgiving rule for the first one.
     try:
-        parsed = phonenumbers.parse(raw, PHONE_REGION)
+        parsed = phonenumbers.parse(raw, PHONE_REGIONS[0])
     except phonenumbers.NumberParseException:
         return raw.strip()
     if not phonenumbers.is_possible_number(parsed):
@@ -335,3 +353,12 @@ def looks_js_rendered(html: str) -> bool:
     # Sparse text plus any script at all is enough: a real content page this
     # short wouldn't be a useful scraping target anyway, framework or not.
     return any(marker in lowered for marker in SPA_SHELL_MARKERS) or "<script" in lowered
+
+
+def owner_label(value):
+    return " ".join(value.casefold().split()) in {"fsbo", "for sale by owner", "owner posted"}
+
+
+def keep_property_card(row, mode):
+    return not mode or (bool(row.get("address", "").strip()) and
+                        (mode != "owner" or owner_label(row.get("listing_label", ""))))
